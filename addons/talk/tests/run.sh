@@ -12,6 +12,8 @@ for f in talkApi talkAccount talkFiles talkAvatars talkStatus talkProtocol talkU
     "$HERE/modules/$f.sys.mjs" > "$W/$f.js"
 done
 printf 'import { selfTest } from "./talkFormat.js";\nconst r = selfTest();\nprint("format self-test:", r.passed, "passed,", r.failed.length, "failed");\nif (r.failed.length) print(JSON.stringify(r.failed));\n' > "$W/format-test.js"
+# data/emoji.json is a build output (not in git). Make it here, so that the tests do not need a build first.
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import build; build.build_emoji()' "$HERE"
 cp "$HERE/data/emoji.json" "$W/emoji.json"
 cp "$HERE/data/noto-stickers.json" "$W/noto-stickers.json"
 cp "$HERE/tests/hostile.json" "$W/hostile.json"
