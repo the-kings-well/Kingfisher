@@ -294,6 +294,9 @@ export const bars = new WeakMap(); // content document -> hover bar state
 const BAR_OVERLAP = 6;
 // A move onto another message waits this long: on the way to the bar the mouse can touch a neighbour.
 const SWITCH_MS = 150;
+// The bar hides this long after the mouse leaves its message. The time starts when the mouse leaves: more movement
+// does not make it longer.
+const HIDE_MS = 200;
 
 function bubbleId(b) {
   const id = b.dataset.remoteId || b.closest(".msg")?.dataset.remoteId || "";
@@ -320,6 +323,7 @@ function ensureHoverBar({ browser, doc }) {
   const stay = () => {
     cwin.clearTimeout(state.timer);
     cwin.clearTimeout(state.switchTimer);
+    state.timer = null;
   };
   const hide = () => {
     stay();
@@ -328,8 +332,7 @@ function ensureHoverBar({ browser, doc }) {
     state.id = 0;
   };
   const hideSoon = () => {
-    cwin.clearTimeout(state.timer);
-    state.timer = cwin.setTimeout(hide, 200);
+    state.timer ??= cwin.setTimeout(hide, HIDE_MS);
   };
   const button = (label, title, onClick, cls = "") => {
     const b = doc.createElement("span");
@@ -469,8 +472,10 @@ function ensureHoverBar({ browser, doc }) {
       if (b && b === state.bubble) {
         stay();
       } else if (b && state.bubble && !bar.hidden) {
-        // Another message while the bar is open: move only when the mouse stays there.
-        stay();
+        // Another message while the bar is open: move only when the mouse stays there. When the mouse moves on,
+        // the bar hides.
+        cwin.clearTimeout(state.switchTimer);
+        hideSoon();
         state.switchTimer = cwin.setTimeout(() => {
           if (state.over === b && b.isConnected) {
             show(b);
@@ -513,6 +518,7 @@ function muteBar(state, id) {
   }
   state.bar.ownerDocument.defaultView?.clearTimeout(state.timer);
   state.bar.ownerDocument.defaultView?.clearTimeout(state.switchTimer);
+  state.timer = null;
   state.muteId = id;
   state.bar.hidden = true;
   state.bubble = null;

@@ -386,6 +386,43 @@ resolve({ shownFor: !!shownFor, overlap, stayed, moved, top0, top1 });""")
     assert r["moved"], "the bar moves when the mouse rests on another message"
 
 
+def test_hover_bar_hides_while_the_mouse_moves_away_and_fades_in(tb):
+    r = tb.js("""
+const c = acc._convs.get("GroupTeam1");
+const d = (await select(c)).convBrowser.contentDocument;
+const dwin = d.defaultView;
+const bubbles = [...d.querySelectorAll(".bubble")];
+const i = bubbles.findIndex(b => b.querySelector(".text")?.textContent.trim() === "ok");
+const [upper, small, lower] = [bubbles[i - 1], bubbles[i], bubbles[i + 1]];
+const over = el => el.dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
+const bar = d.getElementById("nctalk-hoverbar");
+const opacity = () => Number(dwin.getComputedStyle(bar).opacity);
+// The mouse crosses other elements all the time and does not stop.
+const moveOn = async targets => {
+  for (let k = 0; k < 8; k++) {
+    over(targets[k % targets.length]);
+    await sleep(50);
+  }
+};
+over(small.querySelector(".text"));
+const startOpacity = opacity();
+const topOnSmall = bar.style.top;
+await sleep(300);
+const endOpacity = opacity();
+await moveOn([d.body, d.documentElement]);
+const hiddenOffMessages = bar.hidden;
+over(small.querySelector(".text"));
+await sleep(50);
+await moveOn([upper.querySelector(".text"), lower.querySelector(".text")]);
+const leftSmall = bar.hidden || bar.style.top !== topOnSmall;
+bar.hidden = true;
+resolve({ startOpacity, endOpacity, hiddenOffMessages, leftSmall });""")
+    assert r["startOpacity"] < 1, "the bar fades in"
+    assert r["endOpacity"] == 1, r
+    assert r["hiddenOffMessages"], "the bar hides when the mouse leaves the message, also while the mouse moves"
+    assert r["leftSmall"], "the bar does not stay on a message when the mouse moves on over other messages"
+
+
 def test_more_reactions_is_the_same_emoji_list_as_the_picker(tb):
     tb.js('await select(acc._convs.get("GroupTeam1")); resolve(0);')
     tb.say("GroupTeam1", "bo", "React to this one")

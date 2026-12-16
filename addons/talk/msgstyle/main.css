@@ -383,6 +383,21 @@ img.nctalk-media {
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
   user-select: none;
+  /* The bar fades in and moves up a little when it appears. A move to another message does not animate. */
+  transition:
+    opacity 150ms ease-out,
+    translate 150ms ease-out;
+}
+@starting-style {
+  #nctalk-hoverbar {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #nctalk-hoverbar {
+    transition: none;
+  }
 }
 #nctalk-hoverbar[hidden] {
   display: none;
