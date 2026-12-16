@@ -2417,4 +2417,77 @@ ok("no POST body contains Finance text", !posts.some(p => JSON.stringify(p.body 
   );
 }
 
+// 54. network errors in a tick: the account stays connected and tries again; it disconnects only after 3 minutes
+{
+  const a = Object.create(TalkAccount.prototype);
+  let error = null;
+  const scheduled = [];
+  const failed = [];
+  Object.assign(a, {
+    _api: {},
+    _stopped: false,
+    _failingSince: 0,
+    _failures: 0,
+    _lastSweep: Date.now(),
+    _maybeFetchOwnStatus() {},
+    async _refreshRooms() {
+      if (error) {
+        throw error;
+      }
+    },
+    async _catchUpAll() {
+      return 0;
+    },
+    _scheduleTick(startedAt, ms) {
+      scheduled.push(ms);
+    },
+    _fail(e) {
+      failed.push(e);
+    },
+    _opts: {},
+    WARN() {},
+  });
+  error = new TalkError("network", 502, "Server busy or unavailable (HTTP 502)");
+  for (let i = 0; i < 4; i++) {
+    await a._tick();
+  }
+  ok("tick network error: no disconnect", failed.length === 0);
+  ok(
+    "tick network error: tries again after 10, 30, 60, 60 s",
+    scheduled.join() === "10000,30000,60000,60000",
+    scheduled.join(),
+  );
+  ok("tick network error: next tick checks every open conversation", a._lastSweep === 0);
+  error = null;
+  scheduled.length = 0;
+  await a._tick();
+  ok(
+    "tick after network errors: normal interval again",
+    scheduled.length === 1 && scheduled[0] === undefined && a._failures === 0 && a._failingSince === 0,
+  );
+  error = new TalkError("network", 0, "Network error: timeout");
+  scheduled.length = 0;
+  await a._tick();
+  ok("tick network error after a recovery: first wait again", scheduled.join() === "10000", scheduled.join());
+  a._failingSince = Date.now() - 3 * 60 * 1000;
+  await a._tick();
+  ok("tick network errors for 3 minutes: disconnect", failed.length === 1 && failed[0] === error);
+
+  failed.length = 0;
+  a._failingSince = 0;
+  a._failures = 0;
+  error = new TalkError("auth", 401, "Login failed.");
+  await a._tick();
+  ok("tick login error: disconnect at once", failed.length === 1);
+  failed.length = 0;
+  error = new Error("bug");
+  await a._tick();
+  ok("tick other error: disconnect at once", failed.length === 1 && a._failures === 0);
+  failed.length = 0;
+  scheduled.length = 0;
+  error = new TalkError("client", 404, "HTTP 404");
+  await a._tick();
+  ok("tick client error: no disconnect, normal interval", failed.length === 0 && scheduled.join() === "");
+}
+
 print(fails ? `${fails} FAILED` : "all passed");

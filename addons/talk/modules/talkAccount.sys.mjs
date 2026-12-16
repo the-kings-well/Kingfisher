@@ -70,6 +70,11 @@ const PARTICIPANTS_TTL = 5 * 60 * 1000;
 // New messages come with the room list. The catch-up only finds edits, reactions and deletions: it checks the
 // rooms that the room list reports as changed at each tick, and every open room once in this interval.
 const SWEEP_MS = 60 * 1000;
+// A tick with a network error (no connection, timeout, HTTP 429 or 5xx) does not disconnect the account: at each
+// disconnect, Thunderbird writes "Your account is disconnected." into every open one-to-one conversation. The tick
+// tries again after RETRY_MS. The account disconnects only after OUTAGE_MS of network errors in sequence.
+const RETRY_MS = [10000, 30000, 60000];
+const OUTAGE_MS = 3 * 60 * 1000;
 // System messages after which the participant list is loaded again.
 const PARTICIPANT_EVENTS = new Set([
   "user_added",
@@ -811,6 +816,8 @@ export function TalkAccount(protocol, imAccount) {
   this._partAt = new Map(); // token -> time of the last participant request
   this._partBusy = new Set();
   this._stopped = true;
+  this._failingSince = 0; // time of the first network error in sequence (0: no error)
+  this._failures = 0; // number of ticks with a network error in sequence
 }
 
 TalkAccount.prototype = {
@@ -877,6 +884,8 @@ TalkAccount.prototype = {
     }
     this._modifiedSince = null;
     this._lastFull = 0;
+    this._failingSince = 0;
+    this._failures = 0;
     this.LOG(`connected, talk features: ${this._features.size}`);
 
     this.reportConnected();
@@ -1003,13 +1012,14 @@ TalkAccount.prototype = {
 
   // --- polling ---
 
-  /** Next tick `pollSeconds` after the start of the last one (not after its end). Ticks never overlap. */
-  _scheduleTick(startedAt = Date.now()) {
+  /**
+   * Next tick `pollSeconds` (or `ms`) after the start of the last one (not after its end). Ticks never overlap.
+   */
+  _scheduleTick(startedAt = Date.now(), ms = Math.max(5, this.getInt("pollSeconds") || 10) * 1000) {
     clearTimeout(this._tickTimer);
     if (this._stopped) {
       return;
     }
-    const ms = Math.max(5, this.getInt("pollSeconds") || 10) * 1000;
     this._tickTimer = setTimeout(() => this._tick(), Math.max(0, startedAt + ms - Date.now()));
   },
 
@@ -1057,11 +1067,18 @@ TalkAccount.prototype = {
         this.WARN(`room list: HTTP ${e.status}`);
       } else {
         this._ticking = false;
-        this._fail(e);
+        if (!this._retryLater(e)) {
+          this._fail(e);
+        }
         return;
       }
     }
     this._ticking = false;
+    if (this._failures) {
+      this.LOG(`tick: connection is back after ${this._failures} network errors`);
+      this._failures = 0;
+      this._failingSince = 0;
+    }
     if (this.getBool("debugLog")) {
       console.log(`nctalk: tick ${Date.now() - started} ms, ${rooms} rooms checked`);
     }
@@ -1071,6 +1088,28 @@ TalkAccount.prototype = {
       return;
     }
     this._scheduleTick(started);
+  },
+
+  /**
+   * A network error in a tick: the account stays connected and the tick tries again after RETRY_MS (see there).
+   * Returns false when the account must disconnect: another kind of error, or network errors for OUTAGE_MS.
+   */
+  _retryLater(e) {
+    if (!(e instanceof TalkError) || e.kind !== "network" || this._stopped) {
+      return false;
+    }
+    const now = Date.now();
+    this._failingSince ||= now;
+    if (now - this._failingSince >= OUTAGE_MS) {
+      return false;
+    }
+    const wait = RETRY_MS[Math.min(this._failures, RETRY_MS.length - 1)];
+    this._failures++;
+    this._lastSweep = 0; // the next tick checks every open conversation: an error can stop a catch-up
+    this._tickAgain = false;
+    this.WARN(`tick: network error ${e.status || ""}, next try in ${wait / 1000} s`);
+    this._scheduleTick(now, wait);
+    return true;
   },
 
   async _refreshRooms(initial) {
