@@ -4,3 +4,4 @@ node_modules/
 .ruff_cache/
 config.mk
 .cache/
+.claude/settings.local.json

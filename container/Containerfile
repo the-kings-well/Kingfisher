@@ -53,4 +53,6 @@ FROM ci AS dev
 ARG CLAUDE_CODE_VERSION=2.1.347
 USER root
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cache clean --force
+# CLAUDE_CODE_VERSION pins the version. Change it to update the CLI.
+ENV DISABLE_AUTOUPDATER=1
 USER node
