@@ -1,10 +1,10 @@
-# Exceptions for Trivy (tools/security.sh). Each one needs a reason (statement) and an expiry date (expired_at):
-# after that date the finding blocks again. Prefer a package update to an exception.
+# Exceptions for Trivy (tools/security.sh). Each exception needs a reason (statement) and an expiry date
+# (expired_at). After that date, the finding blocks again. Update the package if possible.
 #
 # vulnerabilities:
 #   - id: CVE-2026-12345
 #     paths: ["usr/local/lib/node_modules/npm/node_modules/example/package.json"]
-#     statement: Only in npm itself; the checks never run npm with untrusted input. No fixed npm release yet.
+#     statement: Only in npm itself. The checks never run npm with untrusted input. No fixed npm release yet.
 #     expired_at: 2027-01-31
 vulnerabilities:
   # gitleaks: 44 findings
