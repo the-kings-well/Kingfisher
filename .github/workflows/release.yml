@@ -1,6 +1,6 @@
-# Release one add-on. Tag: <addon>-v<version>, for example talk-v1.0.0 (push it after you checked the build).
-# Makes the GitHub release with the XPI and updates the add-on's update feed (release <addon>-updates).
-# Thunderbird reads the feed and updates the add-on by itself, when the repo is public.
+# Releases one add-on. Trigger: the tag <addon>-v<version>, for example talk-v1.0.0.
+# Makes the GitHub release with the XPI and updates the update feed of the add-on (release <addon>-updates).
+# Thunderbird reads the feed only when the repository is public.
 name: Release
 
 on:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   check:
-    # The same commit's workflow. (zizmor suggests GitHub's newer "$/" form; "./" is equal for a reusable workflow.)
+    # CI of the same commit.
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
 
   release:
@@ -35,14 +35,14 @@ jobs:
           echo "ADDON=${tag%-v*}" >> "$GITHUB_ENV"
           echo "VERSION=${tag##*-v}" >> "$GITHUB_ENV"
 
-      # No caches in a release (cache poisoning): the image is built fresh, the fonts are downloaded again (with
-      # their SHA-256 checks, tools/fetch_fluent.py).
+      # No caches in a release, to prevent cache poisoning. The image is built again. The fonts are downloaded
+      # again and checked against their SHA-256 (tools/fetch_fluent.py).
       - name: Build
         run: |
           TARGET=ci tools/dev.sh image
           prepare="addons/$ADDON/tools/prepare.sh"
           tools/dev.sh run sh -c "[ ! -x $prepare ] || $prepare"
-          # A generic build: organisation settings (config.mk) never go into public releases.
+          # A generic build. Public releases never contain organisation settings (config.mk).
           tools/dev.sh run env GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
             python3 -I tools/release.py build "$ADDON" "$VERSION"
 

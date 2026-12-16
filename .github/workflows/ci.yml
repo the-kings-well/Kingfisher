@@ -26,8 +26,8 @@ jobs:
           RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
         run: tools/check-commits.sh "$RANGE"
 
-      # The image and the vulnerability database are kept for a week and a day: the image then gets the Debian
-      # security updates again (apt-get upgrade), and Trivy a fresh database.
+      # The image cache key changes each week, and the vulnerability database key each day. A new image gets the
+      # latest Debian security updates (apt-get upgrade). Trivy gets a new database.
       - name: Week and day
         id: when
         run: |

@@ -1,5 +1,5 @@
-# Weekly update pull requests: the pinned actions (commit SHAs), the dev tools (npm, pip with hashes) and the base
-# image digest. Dependabot also opens security updates when GitHub knows a CVE in one of them.
+# Weekly update pull requests for the pinned actions (commit SHAs), the dev tools (npm, pip with hashes) and the
+# base image digest. Dependabot also opens security updates for known CVEs. Cooldown: 7 days.
 version: 2
 updates:
   - package-ecosystem: github-actions

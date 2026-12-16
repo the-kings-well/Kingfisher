@@ -68,7 +68,7 @@ def main(paths):
         print(f"BLOCKS {f['severity']} {f['id']}: {f['what']}{fix} in {f['target']}. {f['title'][:100]}")
     if failed:
         print(f"{len(failed)} finding(s) block. Update the package, or add an exception with a reason and an expiry")
-        print("date to .trivyignore.yaml (README, Security).")
+        print("date to .trivyignore.yaml (CONTRIBUTING.md, Security).")
     return 1 if failed else 0
 
 

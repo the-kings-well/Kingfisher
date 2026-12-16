@@ -1,14 +1,14 @@
-# Build settings for your organisation. Copy this file to config.mk (git ignores config.mk) and set the values.
-# make talk then builds Kingfisher Talk with them.
+# Organisation settings. Copy this file to config.mk and set the values. Git ignores config.mk.
+# Then run make talk to build Kingfisher Talk with these settings.
 
-# A value is greyed out in the account settings, and the account always uses it. Leave a setting out to let each user
-# set it. These values are not secret, but never put passwords or API keys here.
+# A setting with a value is locked in the account settings. Remove a setting to let each user set it.
+# Never put passwords or API keys here.
 
 # The Nextcloud server of all Talk accounts.
 TALK_DEFAULT_SERVER = https://cloud.example.com
 
-# Your own sticker and GIF library: a folder in each user's Nextcloud files (gifkit makes it).
+# The sticker and GIF library: a folder in each user's Nextcloud files. gifs/gifkit.py makes it.
 TALK_LIBRARY_FOLDER = Talk/GIFs
 
-# Custom emoji: a folder in each user's Nextcloud files that all users can write, for example a Team folder.
+# The custom emoji folder in each user's Nextcloud files. All users must have write access, for example a Team folder.
 TALK_EMOJI_FOLDER = Kingfisher/Emoji

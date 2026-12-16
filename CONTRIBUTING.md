@@ -1,0 +1,116 @@
+# Contributing to Kingfisher
+
+## Development environment
+
+All tools run in a Podman container (`tools/dev.sh`): Thunderbird, Node, gjs, Python, make and the Claude CLI. Run
+the commands in the root of the repository.
+
+| Command       | Function                                              |
+| ------------- | ----------------------------------------------------- |
+| `make shell`  | Open a shell in the container.                        |
+| `make check`  | Run all checks that CI runs.                          |
+| `make claude` | Run the Claude CLI in the repository.                 |
+| `make image`  | Build the image again after a change in `container/`. |
+| `make talk`   | Build the Kingfisher Talk XPI.                        |
+
+## Checks
+
+`make check` and CI run these steps:
+
+```mermaid
+flowchart TD
+  lint["Lint: ESLint (with no-unsanitized), Prettier, ruff, shellcheck"] --> secrets["Secret scan: gitleaks"]
+  secrets --> security["Security: Trivy (CVEs, Containerfile), zizmor (workflows)"]
+  security --> tools["Tool tests: pytest"]
+  tools --> unit
+  subgraph addon["Each add-on"]
+    unit["Unit tests: gjs"] --> build["Build the XPI"]
+    build --> e2e["E2E tests: headless Thunderbird and the fake Nextcloud server,<br>hostile content, only the server contacted"]
+  end
+```
+
+The tests use only the fake Nextcloud server. Never test with a real account.
+
+## Security
+
+A finding from these checks stops `make check` and CI. The weekly job `security.yml` runs `tools/security.sh` again
+to find new CVEs.
+
+| Check                                              | Finds                                                                                   |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Trivy (`tools/security.sh`)                        | HIGH and CRITICAL CVEs with a fix, in the dev tools and the image. Containerfile errors |
+| zizmor                                             | Unsafe GitHub workflows                                                                 |
+| gitleaks                                           | Secrets in the repository                                                               |
+| ESLint `no-unsanitized`                            | HTML from strings into the DOM                                                          |
+| Hostile content (`addons/talk/tests/hostile.json`) | Scripts, bad links, HTML and direction overrides in messages, names and reactions       |
+| Privacy (e2e `test_zz_…`)                          | Requests to a host other than the Talk server                                           |
+
+### Exceptions
+
+Put a Trivy exception into `.trivyignore.yaml`. Each exception needs a reason (`statement`) and an expiry date
+(`expired_at`). Update the package if possible.
+
+### Pinned dependencies
+
+| Dependency                     | Pinned by  | File                         |
+| ------------------------------ | ---------- | ---------------------------- |
+| GitHub Actions                 | Commit SHA | `.github/workflows/*.yml`    |
+| Base image                     | Digest     | `container/Containerfile`    |
+| Downloads (Thunderbird, tools) | SHA-256    | `container/Containerfile`    |
+| Python packages                | Hash       | `container/requirements.txt` |
+
+Dependabot proposes updates after 7 days. To change the Python packages, edit `container/requirements.in` and follow
+the instructions at the top of that file.
+
+### Update Trivy
+
+Verify the signature of each new Trivy version before you pin it (advisory GHSA-69fq-xp46-6x23).
+
+1. Download `trivy_<v>_Linux-64bit.tar.gz` and `trivy_<v>_Linux-64bit.tar.gz.sigstore.json` from the Trivy release.
+2. Verify the signature:
+
+   ```sh
+   cosign verify-blob --bundle trivy_<v>_Linux-64bit.tar.gz.sigstore.json \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+     --certificate-identity-regexp '^https://github.com/aquasecurity/trivy/\.github/workflows/.+@refs/tags/v<v>$' \
+     trivy_<v>_Linux-64bit.tar.gz
+   ```
+
+3. Set `TRIVY_VERSION` and `TRIVY_SHA256` in `container/Containerfile`.
+
+### Signing
+
+Sign commits and tags on your local computer. Never put a private key into CI.
+
+## Release
+
+1. Set the version in `addons/<addon>/manifest.json`. Merge the change into `main`.
+2. Install the build of `main` in your Thunderbird and test it.
+3. Push the tag `<addon>-v<version>`, for example `talk-v1.0.1`.
+
+```mermaid
+flowchart LR
+  tag["Tag<br>talk-v1.0.1"] --> ci["CI: make check"]
+  ci --> xpi["Generic XPI<br>(no organisation settings)"]
+  xpi --> rel["GitHub release<br>talk-v1.0.1"]
+  xpi --> feed["GitHub release talk-updates<br>updates.json"]
+  feed -->|"checks every 24 h"| tb["Thunderbird<br>updates the add-on"]
+```
+
+Thunderbird reads the update feed only when the repository is public. The release notes come from the commit
+messages.
+
+## Coding standards
+
+These rules apply to all changes, also to changes made with AI tools. Review generated text and code, and remove
+what is not necessary.
+
+- **Names:** Use clear names. The code is the primary documentation.
+- **Module header:** Start each module with a short comment. It tells what the module does and why.
+- **Comments:** Tell why. Do not repeat the code. Do not tell its history or the discussions about it.
+- **Docs:** Write comments and docs in Simplified Technical English (STE). Write only what a reader needs.
+- **Tests:** Add a test for each fix. Make sure that the test checks the intended behaviour.
+- **Commits:** Use [Conventional Commits](https://www.conventionalcommits.org) (`feat(talk): …`, `fix(talk): …`).
+  Sign each commit.
+- **Logs:** Never log message text, file names or credentials.
+- **Diagrams:** Use Mermaid blocks in the Markdown files. Do not add image files.

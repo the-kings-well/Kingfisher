@@ -1,5 +1,5 @@
-# Weekly security scan (tools/security.sh): new CVEs appear without a change in the repo. The image is built fresh,
-# with the latest Debian security updates. The reports are kept as an artifact.
+# Weekly security scan (tools/security.sh). It finds new CVEs when the repository does not change.
+# The image is built again with the latest Debian security updates. The reports are kept as an artifact.
 name: Security
 
 on:

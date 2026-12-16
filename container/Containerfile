@@ -1,7 +1,7 @@
 # Kingfisher development and CI image: Thunderbird (headless e2e tests), gjs (unit tests), Node (lint),
 # Python (build, fake server, e2e), gitleaks, Trivy and zizmor (security checks).
-# Two targets: "ci" (CI and releases) and "dev" (ci plus the Claude CLI, for local work: tools/dev.sh image).
-# Everything is pinned: the base image by digest, downloads by SHA-256, Python packages by hash (requirements.txt).
+# Targets: "ci" for CI and releases. "dev" adds the Claude CLI for local work (tools/dev.sh image).
+# Pins: the base image by digest, downloads by SHA-256, Python packages by hash (requirements.txt).
 FROM docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS ci
 
 ARG TB_VERSION=162.0
@@ -11,7 +11,7 @@ ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f24
 ARG TRIVY_VERSION=0.77.0
 ARG TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
 
-# upgrade: the security fixes that came after the base image (Trivy blocks known, fixed CVEs).
+# upgrade installs the security fixes that are newer than the base image. Trivy blocks known, fixed CVEs.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
       ca-certificates curl git gnupg make openssl xz-utils procps \
       gjs python3 python3-venv shellcheck \
@@ -32,8 +32,8 @@ RUN curl -fsSL -o /tmp/gl.tgz \
     && echo "${GITLEAKS_SHA256}  /tmp/gl.tgz" | sha256sum -c - \
     && tar -xzf /tmp/gl.tgz -C /usr/local/bin gitleaks && rm /tmp/gl.tgz
 
-# Trivy (CVE scan). Its release channel was compromised in March 2026 (GHSA-69fq-xp46-6x23): before a new version
-# goes in here, check its signature once with cosign (README, Security), then pin its SHA-256.
+# Trivy (CVE scan), checked against the pinned SHA-256. Verify the signature of a new version before you pin it
+# (CONTRIBUTING.md, Update Trivy).
 RUN curl -fsSL -o /tmp/trivy.tgz \
       "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
     && echo "${TRIVY_SHA256}  /tmp/trivy.tgz" | sha256sum -c - \
@@ -44,11 +44,11 @@ COPY container/requirements.txt /tmp/requirements.txt
 RUN python3 -m venv /opt/py && /opt/py/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt
 ENV PATH=/opt/py/bin:$PATH
 
-# The user "node" (uid 1000) matches the host user with podman --userns=keep-id.
+# The user "node" (uid 1000) is the host user with podman --userns=keep-id.
 USER node
 WORKDIR /work
 
-# Local work only: the Claude CLI. CI and releases use the "ci" target without it.
+# Local work only: the Claude CLI. CI and releases use the "ci" target.
 FROM ci AS dev
 ARG CLAUDE_CODE_VERSION=2.1.347
 USER root
