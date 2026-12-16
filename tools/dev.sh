@@ -21,7 +21,8 @@ run() {
   podman image exists "$IMAGE" || build_image
   tty=-i
   [ -t 0 ] && tty=-it
-  podman run --rm $tty --userns=keep-id \
+  # The host user is "node" (uid 1000) in the container, also when its host uid is different (CI runner: 1001).
+  podman run --rm $tty --userns=keep-id:uid=1000,gid=1000 \
     -v "$ROOT:/work" -w /work \
     -v kingfisher-claude:/home/node/.claude -e CLAUDE_CONFIG_DIR=/home/node/.claude \
     "$IMAGE" "$@"

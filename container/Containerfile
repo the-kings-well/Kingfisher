@@ -44,7 +44,7 @@ COPY container/requirements.txt /tmp/requirements.txt
 RUN python3 -m venv /opt/py && /opt/py/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt
 ENV PATH=/opt/py/bin:$PATH
 
-# The user "node" (uid 1000) is the host user with podman --userns=keep-id.
+# The user "node" (uid 1000) is the host user with podman --userns=keep-id:uid=1000,gid=1000 (tools/dev.sh).
 USER node
 WORKDIR /work
 
