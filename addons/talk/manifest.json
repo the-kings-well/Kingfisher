@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "Kingfisher Talk",
+  "description": "Nextcloud Talk as a chat protocol in the Thunderbird Chat tab.",
+  "version": "1.0.0",
+  "browser_specific_settings": {
+    "gecko": { "id": "talk@kingfisher", "strict_min_version": "162.0" }
+  },
+  "experiment_apis": {
+    "talkChat": {
+      "schema": "api/schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "paths": [["talkChat"]],
+        "script": "api/implementation.js",
+        "events": ["startup"]
+      }
+    }
+  }
+}

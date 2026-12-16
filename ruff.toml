@@ -1,0 +1,8 @@
+line-length = 120
+target-version = "py313"
+extend-exclude = ["**/vendor", "**/devtest/run"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+# The formatter keeps code within line-length; long strings may stay longer.
+ignore = ["E501"]
