@@ -1,0 +1,66 @@
+# Release one add-on. Tag: <addon>-v<version>, for example talk-v1.0.0 (push it after you checked the build).
+# Makes the GitHub release with the XPI and updates the add-on's update feed (release <addon>-updates).
+# Thunderbird reads the feed and updates the add-on by itself, when the repo is public.
+name: Release
+
+on:
+  push:
+    tags: ["*-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # The same commit's workflow. (zizmor suggests GitHub's newer "$/" form; "./" is equal for a reusable workflow.)
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+
+  release:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Add-on and version from the tag
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          echo "ADDON=${tag%-v*}" >> "$GITHUB_ENV"
+          echo "VERSION=${tag##*-v}" >> "$GITHUB_ENV"
+
+      # No caches in a release (cache poisoning): the image is built fresh, the fonts are downloaded again (with
+      # their SHA-256 checks, tools/fetch_fluent.py).
+      - name: Build
+        run: |
+          TARGET=ci tools/dev.sh image
+          prepare="addons/$ADDON/tools/prepare.sh"
+          tools/dev.sh run sh -c "[ ! -x $prepare ] || $prepare"
+          # A generic build: organisation settings (config.mk) never go into public releases.
+          tools/dev.sh run env GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+            python3 -I tools/release.py build "$ADDON" "$VERSION"
+
+      - name: GitHub release
+        run: |
+          python3 -I tools/release.py notes "$ADDON" "$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" "addons/$ADDON/dist/kingfisher-$ADDON-$VERSION.xpi" \
+            --title "Kingfisher $ADDON $VERSION" --notes-file notes.md
+
+      - name: Update feed
+        run: |
+          feed="$ADDON-updates"
+          mkdir -p feed
+          if gh release view "$feed" > /dev/null 2>&1; then
+            gh release download "$feed" --pattern updates.json --dir feed
+          else
+            gh release create "$feed" --title "Kingfisher $ADDON: update feed" --latest=false \
+              --notes "Thunderbird reads updates.json in this release to find new versions."
+          fi
+          python3 -I tools/release.py updates "$ADDON" "$VERSION" feed/updates.json
+          gh release upload "$feed" feed/updates.json --clobber

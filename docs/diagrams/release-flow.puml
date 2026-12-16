@@ -1,0 +1,16 @@
+@startuml release-flow
+!include style.iuml
+title Release of an add-on (example: Kingfisher Talk)
+left to right direction
+rectangle "Tag\ntalk-v1.0.1" as tag
+rectangle "CI: make check" as ci
+rectangle "Generic XPI\n(no organisation settings)" as xpi
+rectangle "GitHub release\ntalk-v1.0.1" as rel
+rectangle "GitHub release talk-updates\nupdates.json" as feed
+rectangle "Thunderbird\nupdates the add-on" as tb
+tag --> ci
+ci --> xpi
+xpi --> rel
+xpi --> feed
+feed --> tb : checks every 24 h\n(public repo only)
+@enduml

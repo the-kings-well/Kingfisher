@@ -1,0 +1,6 @@
+__pycache__/
+node_modules/
+.pytest_cache/
+.ruff_cache/
+config.mk
+.cache/

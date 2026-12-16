@@ -1,0 +1,58 @@
+#!/bin/sh
+# All checks, in the dev container and in CI: lint, secret scan, security scan (tools/security.sh), then per add-on
+# unit tests, build and e2e tests.
+# Usage: tools/check.sh [--no-e2e]
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+E2E=1
+[ "${1:-}" = "--no-e2e" ] && E2E=0
+
+step() { printf '\n== %s\n' "$*"; }
+
+step lint
+# No install scripts: eslint and prettier need none, and a script of a dependency could run anything.
+[ -d node_modules ] || npm ci --no-audit --no-fund --ignore-scripts
+npx eslint .
+npx prettier --check .
+ruff check .
+ruff format --check .
+git ls-files -co --exclude-standard -z '*.sh' | xargs -0 shellcheck
+
+step diagrams
+tools/diagrams.sh --check
+
+step secrets
+# Only the files git tracks or would add: never ignored folders such as logs/ (real chat data).
+SCAN=$(mktemp -d)
+trap 'rm -rf "$SCAN"' EXIT
+# Files deleted but not yet committed are skipped: git still lists them, and there is nothing to copy.
+git ls-files -co --exclude-standard | while IFS= read -r f; do
+  if [ -e "$f" ]; then
+    cp --parents -t "$SCAN" "$f"
+  fi
+done
+gitleaks dir --no-banner --redact "$SCAN"
+
+step security
+tools/security.sh
+
+step "tools: unit tests"
+pytest -q tools
+
+for addon in addons/*/; do
+  name=$(basename "$addon")
+  if [ -x "$addon/tools/prepare.sh" ]; then
+    step "$name: prepare"
+    "$addon/tools/prepare.sh"
+  fi
+  step "$name: unit tests"
+  sh "$addon/tests/run.sh"
+  step "$name: build"
+  make -C "$ROOT" "$name"
+  if [ "$E2E" = 1 ] && [ -d "$addon/devtest/e2e" ]; then
+    step "$name: e2e tests"
+    pytest -q "$addon/devtest/e2e"
+  fi
+done
+step "all checks passed"

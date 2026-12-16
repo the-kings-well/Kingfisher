@@ -1,0 +1,20 @@
+@startuml check-pipeline
+!include style.iuml
+title make check (the same as CI)
+start
+:Lint: ESLint (with no-unsanitized), Prettier, ruff, shellcheck;
+:Diagrams: SVGs match their sources;
+:Secret scan: gitleaks;
+:Security: Trivy (CVEs, Containerfile),\nzizmor (workflows);
+:Tool tests: pytest;
+partition "Each add-on" {
+  :Unit tests: gjs;
+  :Build the XPI;
+  :E2E tests: headless Thunderbird\nand the fake Nextcloud server,\nhostile content, only the server contacted;
+}
+stop
+note right
+  The tests use the fake server only.
+  Never test with a real account.
+end note
+@enduml

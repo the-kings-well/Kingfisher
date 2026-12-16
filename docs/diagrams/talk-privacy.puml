@@ -1,0 +1,18 @@
+@startuml talk-privacy
+!include style.iuml
+title Kingfisher Talk: what goes where
+left to right direction
+rectangle "Kingfisher Talk\nin Thunderbird" as tb
+rectangle "Your Nextcloud server" as nc
+rectangle "Google\nfonts.gstatic.com" as google
+rectangle "GIPHY\n(Shutterstock)" as giphy
+tb --> nc : messages, files, status, push,\nGIF search (GIPHY app)
+nc ..> giphy : GIF search and images,\nwith the admin's key
+tb ..> google : sticker images and your IP address\n(only after "Enable stickers")
+tb ..> giphy : search words and your IP address\n(only with your own key,\nafter "Enable GIPHY search")
+note bottom of nc
+  Sent stickers and GIFs go to your private
+  attachment folder first. The other people
+  load them from Nextcloud only.
+end note
+@enduml

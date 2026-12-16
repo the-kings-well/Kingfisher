@@ -1,0 +1,9 @@
+**/vendor/
+**/dist/
+**/devtest/run/
+**/logs/
+**/data/emoji.json
+**/msgstyle/fonts/
+**/msgstyle/emoji-font.css
+package-lock.json
+.cache/

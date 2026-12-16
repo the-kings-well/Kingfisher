@@ -1,0 +1,50 @@
+{
+  "comment": "Hostile chat content: the unit tests (features-test.js) and the e2e test (test_talk.py) send each one. A payload that runs sets nctalkPwned on its window. repeat/times: a long text.",
+  "messages": [
+    { "name": "img onerror", "text": "<img src=x onerror=\"window.nctalkPwned=1\"> hi" },
+    { "name": "script", "text": "<script>window.nctalkPwned=1</script> hi" },
+    { "name": "svg onload", "text": "<svg onload=\"window.nctalkPwned=1\"></svg> hi" },
+    { "name": "markdown javascript link", "text": "[click me](javascript:window.nctalkPwned=1)" },
+    { "name": "markdown data link", "text": "[click me](data:text/html,<script>parent.nctalkPwned=1</script>)" },
+    {
+      "name": "markdown link breaks out of href",
+      "text": "[click me](https://a.example/\"onmouseover=\"window.nctalkPwned=1)"
+    },
+    {
+      "name": "markdown link text with html",
+      "text": "[<img src=x onerror=window.nctalkPwned=1>](https://a.example/)"
+    },
+    { "name": "html in inline code", "text": "`<img src=x onerror=window.nctalkPwned=1>`" },
+    { "name": "html in a code block", "text": "```\n<script>window.nctalkPwned=1</script>\n```" },
+    { "name": "stash marker", "text": "\u0000 0\u0000 <b>x</b> \u00001\u0000" },
+    {
+      "name": "mention name with html",
+      "text": "hi {mention-user1}",
+      "params": {
+        "mention-user1": { "type": "user", "id": "alex", "name": "<img src=x onerror=window.nctalkPwned=1>" }
+      }
+    },
+    {
+      "name": "file with a javascript link",
+      "text": "{file}",
+      "params": {
+        "file": { "type": "file", "id": "901", "name": "<b>bold</b>.pdf", "link": "javascript:window.nctalkPwned=1" }
+      }
+    },
+    {
+      "name": "file name with a right-to-left override",
+      "text": "{file}",
+      "params": {
+        "file": { "type": "file", "id": "902", "name": "invoice‮fdp.exe", "link": "https://cloud.example/f/902" }
+      }
+    },
+    {
+      "name": "placeholder with a quote in the link",
+      "text": "{x}",
+      "params": { "x": { "type": "highlight", "id": "1", "name": "n", "link": "https://a.example/\"onclick=\"x" } }
+    },
+    { "name": "long text", "repeat": "<i>a</i> ", "times": 12000 }
+  ],
+  "names": ["<img src=x onerror=window.nctalkPwned=1>", "Mallory ‮gnp.exe", "\"><script>window.nctalkPwned=1</script>"],
+  "reactions": ["<img src=x onerror=window.nctalkPwned=1>", "👍"]
+}

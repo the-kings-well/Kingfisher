@@ -1,0 +1,634 @@
+/* "Talk" message style for Nextcloud Talk conversations (Kingfisher Talk). Light and dark. */
+/* Emoji: Fluent Emoji Color ("Talk Emoji", fonts/), the system emoji font as fallback. */
+@import url("emoji-font.css");
+:root {
+  --bg: #f7f8fa;
+  --fg: #1f2328;
+  --muted: #6b7280;
+  --bubble-in: #ffffff;
+  --bubble-in-border: #e3e6ea;
+  --bubble-out: #e3edff;
+  --bubble-out-border: #c9dafc;
+  --mention: #e8a317;
+  --error: #c62828;
+  --link: #1a5fd0;
+  --self: #2f6fd6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1d21;
+    --fg: #e6e7ea;
+    --muted: #9aa0a8;
+    --bubble-in: #2a2c31;
+    --bubble-in-border: #34373d;
+    --bubble-out: #263a5e;
+    --bubble-out-border: #30487a;
+    --mention: #f2b636;
+    --error: #ef6b6b;
+    --link: #8ab4ff;
+    --self: #8ab4ff;
+  }
+}
+
+:root {
+  /* Fonts as in Teams (your choice). Segoe UI, Cascadia Mono and Bahnschrift are used when installed; else the system font. */
+  --nctalk-font:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Talk Emoji", "Noto Color Emoji", "Apple Color Emoji",
+    "Segoe UI Emoji", sans-serif;
+  --nctalk-mono: "Cascadia Mono", Consolas, ui-monospace, Menlo, Monaco, "Noto Sans Mono", monospace;
+  --nctalk-num:
+    Bahnschrift, "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystemFont, Roboto,
+    "Helvetica Neue", system-ui, sans-serif;
+}
+body {
+  margin: 0;
+  padding: 8px 0 4px;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--nctalk-font);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+a {
+  color: var(--link);
+}
+
+/* A centred column: others on the left, you on the right. */
+#Chat {
+  max-width: 860px;
+  margin: 0 auto;
+}
+/* A message group: avatar on the left (others), then name, time and bubbles. Yours: right, no avatar. */
+.msg {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: 10px;
+  margin: 12px 16px 0;
+}
+.msg > .av {
+  clip-path: circle(50%);
+  position: relative;
+  width: 32px;
+  height: 32px;
+  margin-top: 2px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--fg) 12%, var(--bg));
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  user-select: none;
+}
+.msg > .av > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.msg > .body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.msg.outgoing {
+  grid-template-columns: minmax(0, 1fr);
+}
+.msg.outgoing > .av {
+  display: none;
+}
+.msg.outgoing > .body {
+  align-items: flex-end;
+}
+
+.head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 0 4px 2px;
+}
+/* No nick colours (Teams style). Thunderbird's inline colours are overridden. */
+.nick,
+.nick * {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--fg) !important;
+}
+.ib-nick {
+  color: var(--fg) !important;
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  border-radius: 4px;
+  padding: 0 3px;
+  font-weight: 600;
+}
+.msg.outgoing .nick {
+  display: none; /* your own name is not needed on your own messages */
+}
+.time {
+  font-family: var(--nctalk-num);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.bubble {
+  max-width: min(85%, 680px);
+  padding: 6px 12px;
+  margin-top: 2px;
+  border-radius: 12px;
+  background: var(--bubble-in);
+  border: 1px solid var(--bubble-in-border);
+  overflow-wrap: anywhere;
+}
+.msg.outgoing .bubble,
+.msg.outgoing .bubble.next {
+  background: var(--bubble-out);
+  border-color: var(--bubble-out-border);
+}
+/* Delivery tick in the corner of your own bubble (Talk: ✓ sent, ✓✓ read). */
+.bubble:has(> .nctalk-tick) {
+  position: relative;
+  padding-inline-end: 30px;
+}
+.nctalk-tick {
+  position: absolute;
+  inset-inline-end: 9px;
+  bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -4px;
+  font-family: var(--nctalk-font);
+  font-variant-emoji: text;
+  color: var(--muted);
+  cursor: default;
+  user-select: none;
+}
+.nctalk-tick[data-state="read"] {
+  color: var(--accent, #0082c9);
+}
+.nctalk-tick[data-state="failed"] {
+  letter-spacing: 0;
+  font-weight: 700;
+  color: #d1242f;
+}
+.nctalk-tick[data-state="sending"] {
+  letter-spacing: 0;
+}
+.bubble:has(> .nctalk-tick[data-state="sending"]) > .text {
+  opacity: 0.75;
+}
+/* Reactions: pills on the bottom edge of the bubble (talkUi.decorateReactions). */
+.bubble {
+  position: relative;
+}
+.bubble.has-reactions {
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+}
+.nctalk-reactions {
+  position: absolute;
+  bottom: -13px;
+  inset-inline-end: 10px;
+  display: flex;
+  gap: 4px;
+}
+.msg.outgoing .nctalk-reactions {
+  inset-inline-end: auto;
+  inset-inline-start: 10px;
+}
+.nctalk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  box-sizing: border-box;
+  height: 22px;
+  min-width: 26px;
+  padding: 0 6px;
+  border-radius: 11px;
+  /* The chat background, with the border of the message bubble (also on your own messages). */
+  background: var(--bg);
+  border: 1px solid var(--bubble-in-border);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.nctalk-pill > .e {
+  font-family: "Talk Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 14px;
+  line-height: 1;
+}
+.nctalk-pill > .n {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--muted);
+}
+.nctalk-pill:hover {
+  border-color: var(--self);
+}
+.msg.outgoing .nctalk-pill {
+  border-color: var(--bubble-out-border);
+}
+.msg.outgoing .nctalk-pill:hover {
+  border-color: var(--self);
+}
+/* Hover bar and More reactions: a short line under an emoji that you already reacted with. No coloured box. */
+.nctalk-hb[mine],
+#nctalk-popover .nctalk-emoji[mine] {
+  position: relative;
+}
+.nctalk-hb[mine]::after,
+#nctalk-popover .nctalk-emoji[mine]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 22%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--self);
+}
+.nctalk-hb[mine]::after {
+  bottom: 2px;
+}
+#nctalk-popover .nctalk-emoji[mine]::after {
+  bottom: 2px;
+  inset-inline: 30%;
+}
+.bubble.next {
+  margin-top: 3px;
+}
+.bubble.nick {
+  border-inline-start: 3px solid var(--mention);
+}
+.bubble.error {
+  border-color: var(--error);
+}
+.msg.context {
+  opacity: 0.85;
+}
+
+.text b,
+.text strong {
+  font-weight: 600;
+}
+.text pre,
+.text code {
+  font-family: var(--nctalk-mono);
+  font-size: 12.5px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+.text pre {
+  padding: 6px 8px;
+  white-space: pre-wrap;
+}
+
+/* Inline images and stickers (added by the add-on) */
+.nctalk-media {
+  display: block;
+  max-width: 280px;
+  max-height: 280px;
+  margin: 4px 0 2px;
+  border-radius: 8px;
+}
+/* Only the picture: the file link stays in the message for the click on the picture. */
+a.nctalk-media-link {
+  display: none;
+}
+img.nctalk-media {
+  cursor: pointer;
+}
+.nctalk-media.sticker {
+  max-width: 160px;
+  max-height: 160px;
+  border-radius: 0;
+}
+
+.status {
+  margin: 10px 16px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.status .time {
+  margin-inline-end: 4px;
+}
+.status.error {
+  color: var(--error);
+}
+
+#unread-ruler {
+  border: none;
+  border-top: 2px solid var(--mention);
+  margin: 12px 16px 4px;
+}
+/* Day separator (Teams style): a thin line with the day in the centre. talkUiMessages.updateDaySeparators */
+.nctalk-day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  align-self: stretch; /* also inside a message group (a group that goes over midnight) */
+  margin: 18px 16px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  user-select: none;
+}
+.msg .nctalk-day {
+  margin-inline: 0;
+}
+.nctalk-day::before,
+.nctalk-day::after {
+  content: "";
+  flex: 1 1 0;
+  border-top: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+}
+#lastMessage {
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: 10px 0;
+}
+
+/* Quote line of a reply ("↳ Name: snippet") */
+.nctalk-quote {
+  display: block;
+  margin: 2px 0 4px;
+  padding: 2px 8px;
+  border-inline-start: 3px solid var(--muted);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  color: var(--muted);
+  font-style: normal;
+  font-size: 12.5px;
+}
+
+/* Hover bar (Teams style) above the hovered message */
+#nctalk-hoverbar {
+  position: fixed;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bubble-in);
+  border: 1px solid var(--bubble-in-border);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  user-select: none;
+}
+#nctalk-hoverbar[hidden] {
+  display: none;
+}
+.nctalk-hb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 6px;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--fg);
+  cursor: pointer;
+}
+.nctalk-hb.emoji {
+  font-family: "Talk Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 18px;
+}
+.nctalk-hb.more-reactions {
+  font-size: 13px;
+}
+.nctalk-hb:hover {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+/* "More reactions": outline smiley with a plus */
+.nctalk-hb.more-reactions > svg {
+  display: block;
+}
+
+/* Popovers of the hover bar: More reactions (emoji grid) and More options (menu). talkUi.openPopover */
+#nctalk-popover {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  padding: 6px;
+  background: var(--bubble-in);
+  color: var(--fg);
+  border: 1px solid var(--bubble-in-border);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+  user-select: none;
+}
+#nctalk-popover.react {
+  width: 300px;
+  padding: 8px 8px 4px;
+}
+#nctalk-popover.menu {
+  min-width: 180px;
+  padding: 4px;
+}
+/* More reactions: the emoji list of the emoji picker (talkUiEmojiList), in the same look (ui/chatlist.css). */
+.nctalk-pop-search-box {
+  position: relative;
+  margin-bottom: 4px;
+}
+.nctalk-pop-search-box:has(.nctalk-pop-search:placeholder-shown)::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 9px;
+  top: 7px;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  opacity: 0.7;
+  /* A file, not a data: URL: the view's content security policy allows chrome: only. */
+  mask: url("search.svg") center / contain no-repeat;
+  pointer-events: none;
+}
+.nctalk-pop-search {
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  padding: 0 28px 0 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 4px;
+  outline: none;
+}
+.nctalk-pop-search:focus {
+  border-bottom-color: var(--self);
+}
+#nctalk-popover .nctalk-emoji-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  border-bottom: 1px solid var(--bubble-in-border);
+}
+#nctalk-popover .nctalk-emoji-tab {
+  appearance: none;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 4px 4px 0 0;
+  cursor: pointer;
+  font-family: "Talk Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0.75;
+}
+#nctalk-popover .nctalk-emoji-tab:hover {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+#nctalk-popover .nctalk-emoji-tab[selected] {
+  opacity: 1;
+  box-shadow: inset 0 -3px 0 var(--self);
+}
+#nctalk-popover .nctalk-pop-grid {
+  position: relative; /* the reference of offsetTop: the category bar follows the scrolling */
+  height: 260px;
+  padding: 0 2px 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* Search results: one grid. The full list: one section for each category, painted only near the view. */
+#nctalk-popover .nctalk-pop-grid:not(.nctalk-emoji-list),
+#nctalk-popover .nctalk-emoji-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 32px);
+  justify-content: space-between;
+  align-content: start;
+  gap: 2px;
+}
+#nctalk-popover .nctalk-emoji-section {
+  content-visibility: auto;
+}
+#nctalk-popover .nctalk-grid-label {
+  padding: 10px 0 4px;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+}
+#nctalk-popover .nctalk-emoji {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: "Talk Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 22px;
+  line-height: 1;
+}
+#nctalk-popover .nctalk-emoji-hint {
+  grid-column: 1 / -1;
+  padding-bottom: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+#nctalk-popover .nctalk-emoji:is(:hover, :focus-visible),
+.nctalk-pop-item:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  outline: none;
+}
+.nctalk-pop-item {
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* Picture viewer (a click on a picture in a message) */
+#nctalk-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.82);
+  outline: none;
+}
+.nctalk-viewer-bar {
+  position: absolute;
+  top: 10px;
+  inset-inline: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+}
+.nctalk-viewer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  opacity: 0.9;
+}
+.nctalk-viewer-btn {
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.nctalk-viewer-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+.nctalk-viewer-img {
+  max-width: 100%;
+  max-height: calc(100% - 56px);
+  margin-top: 40px;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+}
+
+/* Custom emoji (":name:") in messages and reaction pills. A message of only emoji shows them large. */
+.nctalk-custom-emoji {
+  height: 1.4em;
+  width: auto;
+  vertical-align: -0.3em;
+}
+.nctalk-jumbo .nctalk-custom-emoji {
+  height: 3em;
+}
+.nctalk-pill .nctalk-custom-emoji {
+  height: 1.15em;
+  vertical-align: -0.2em;
+}
+.nctalk-hb .nctalk-custom-emoji,
+#nctalk-popover .nctalk-emoji .nctalk-custom-emoji {
+  height: 22px;
+  vertical-align: middle;
+}

@@ -1,0 +1,24 @@
+@startuml talk-architecture
+!include style.iuml
+title Kingfisher Talk: the parts
+left to right direction
+package "Thunderbird" {
+  component "Chat tab UI\ntalkUi*" as ui
+  component "Account\ntalkAccount, talkStatus,\ntalkFiles, talkCustomEmoji,\ntalkStickers, talkGifs" as account
+  component "HTTP\ntalkApi" as api
+  component "Image cache\ntalkMedia" as cache
+}
+package "Your Nextcloud server" {
+  component "Talk" as talk
+  component "Files (WebDAV)\nattachments, emoji folder,\nlibrary" as files
+  component "Status, avatars" as status
+  component "GIPHY app\n(optional)" as giphyapp
+}
+ui --> account
+account --> api
+ui --> cache
+api --> talk : HTTPS, app password
+api --> files
+api --> status
+api --> giphyapp
+@enduml

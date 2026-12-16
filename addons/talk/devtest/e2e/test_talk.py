@@ -1,0 +1,924 @@
+"""Regression tests in a real (headless) Thunderbird against the fake Talk server. They run in file order and share
+one Thunderbird; each test uses its own conversations."""
+
+import hashlib
+import json
+import os
+import re
+import time
+import zipfile
+
+from conftest import ADDON_ID, RUN, SERVER
+
+LIST = """
+const L = ChromeUtils.importESModule("resource://nctalk/modules/talkUiList.sys.mjs");
+const rows = () => [...doc.getElementById("conversationsGroup").contacts].map(e => e.conv)
+  .map(u => ({ u, k: L.sortKey(u) })).filter(x => !x.k.thread);
+const tokensOf = rank => rows().filter(x => x.k.rank === rank && x.k.pin).map(x => x.u.target.wrappedJSObject?._token ?? x.u.target._token);
+"""
+
+
+def test_connect_and_sections(tb):
+    r = tb.js("""
+const heads = [...doc.getElementById("conversationsGroup").contacts].map(e => e.getAttribute("nctalk-section")).filter(Boolean);
+resolve({ connected: acc.connected, heads });""")
+    assert r["connected"]
+    assert any("Direct messages" in h for h in r["heads"]), r["heads"]
+    assert any("Groups" in h for h in r["heads"]), r["heads"]
+
+
+def test_first_open_shows_history_in_talk_style_at_the_bottom(tb):
+    r = tb.js("""
+const v = await select(acc._convs.get("GroupFin02"));
+const b = v.convBrowser;
+for (let i = 0; i < 100 && (b._messageDisplayPending || b.getPendingMessagesCount()); i++) await sleep(100);
+await sleep(1500); // pictures load and must not move the view
+const d = b.contentDocument, s = d.scrollingElement;
+resolve({ bubbles: d.querySelectorAll(".bubble").length, theme: b._theme?.name,
+  atBottom: s.scrollTop + s.clientHeight >= s.scrollHeight - 8 });""")
+    assert r["bubbles"] >= 50, r
+    assert r["theme"] == "nctalkstyle", r
+    assert r["atBottom"], r
+
+
+def test_picture_opens_in_the_chat_window(tb):
+    r = tb.js("""
+const v = await select(acc._convs.get("GroupFin02"));
+const d = v.convBrowser.contentDocument, w = v.convBrowser.contentWindow;
+const img = [...d.querySelectorAll("img.nctalk-media")].pop();
+img.click();
+await sleep(1000);
+const box = d.getElementById("nctalk-viewer");
+const buttons = box ? [...box.querySelectorAll("button")].map(b => b.textContent) : [];
+w.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+await sleep(200);
+resolve({ opened: !!box, buttons, closed: !d.getElementById("nctalk-viewer") });""")
+    assert r["opened"] and "Open in Nextcloud" in r["buttons"], r
+    assert r["closed"], r
+    big = [x for x in tb.requests() if x["p"] == "/index.php/core/preview" and x["q"].get("x") == "2048"]
+    assert big, "the viewer asks for the large preview"
+
+
+def test_mention_a_person_with_the_at_list(tb):
+    r = tb.js("""
+const c = acc._convs.get("GroupTeam1");
+const v = await select(c);
+await sleep(300);
+const input = v.inputBox;
+const list = v.querySelector(".nctalk-mention-list");
+const type = text => {
+  input.focus();
+  input.value = text;
+  input.selectionStart = input.selectionEnd = text.length;
+  input.dispatchEvent(new win.Event("input", { bubbles: true }));
+};
+const key = k => input.dispatchEvent(new win.KeyboardEvent("keypress", { key: k, bubbles: true, cancelable: true }));
+const names = () => [...list.querySelectorAll(".nctalk-mention-name")].map(n => n.textContent);
+const shown = async (ok = n => n.length) => {
+  for (let i = 0; i < 40; i++) {
+    await sleep(50);
+    if (!list.hidden && ok(names())) break;
+  }
+  return names();
+};
+type("@");
+const all = await shown(n => n.length > 3);
+type("Hi @al");
+const right = names(); // at once (before the server answers): no older suggestion stays
+const matched = await shown(n => n[0] === "Alex Example");
+const sentBefore = c._pending.size;
+key("Enter"); // picks: does not send
+const afterPick = { value: input.value, open: !list.hidden, sending: c._pending.size !== sentBefore };
+type(input.value + "please look");
+[...v.querySelectorAll(".nctalk-tool.send")].find(b => b.checkVisibility()).click();
+const d = v.convBrowser.contentDocument;
+let bubble = "";
+for (let i = 0; i < 40 && !bubble.includes("please look"); i++) {
+  await sleep(100);
+  bubble = [...d.querySelectorAll(".bubble .text")].pop()?.innerHTML || "";
+}
+type("@");
+await shown();
+input.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+resolve({ all, right, names: matched, afterPick, bubble, closed: list.hidden });""")
+    assert r["all"][0] == "Project Team" and "Alex Example" in r["all"], r
+    # "@al": Alex first; everyone ("all" starts with "al", as in Talk) after the people
+    assert r["names"] == ["Alex Example", "Project Team"] and r["right"][0] == "Alex Example", r
+    assert r["afterPick"] == {"value": "Hi @Alex Example ", "open": False, "sending": False}, r
+    assert "<b>@Alex Example</b>" in r["bubble"], r
+    assert r["closed"], "Escape closes the list"
+    sent = tb.server("/_test/mentions")[-1]
+    assert sent["message"] == "Hi {mention-user1} please look", sent
+    assert sent["params"]["mention-user1"]["id"] == "alex", sent
+
+
+def test_paste_a_picture_and_drop_a_file_into_the_card(tb):
+    """A pasted picture and a dropped file become chips; Send uploads and shares them."""
+    start = len(tb.requests())
+    r = tb.js(f"""
+const c = acc._convs.get("GroupBet04");
+const v = await select(c);
+await sleep(300);
+const input = v.inputBox;
+const card = v._nctalkCard;
+const bytes = Uint8Array.from(atob("{GIF_B64}"), ch => ch.charCodeAt(0));
+const chips = () => [...card.chips.children].map(x => x.querySelector("img") ? "img:" + x.title : x.textContent);
+// Paste. Gecko gives a script-made paste event no clipboard: the test hands the add-on's paste handler one.
+const {{ pasteFiles }} = ChromeUtils.importESModule("resource://nctalk/modules/talkUiDrop.sys.mjs");
+const paste = dt => {{
+  const e = {{ clipboardData: dt, taken: false, preventDefault() {{ this.taken = true; }} }};
+  pasteFiles(v, e);
+  return e.taken;
+}};
+let dt = new win.DataTransfer();
+dt.items.add(new win.File([bytes], "image.gif", {{ type: "image/gif" }}));
+input.focus();
+const pasteTaken = paste(dt);
+for (let i = 0; i < 30 && !chips().some(x => x.startsWith("img:")); i++) await sleep(100);
+const pasted = chips();
+// Text in the clipboard: a normal paste of the text
+dt = new win.DataTransfer();
+dt.setData("text/plain", "words");
+dt.items.add(new win.File([bytes], "image.gif", {{ type: "image/gif" }}));
+const textTaken = paste(dt);
+// Drop on the messages
+const d = v.convBrowser.contentDocument;
+dt = new win.DataTransfer();
+dt.items.add(new win.File(["some notes"], "notes.txt", {{ type: "text/plain" }}));
+const over = new win.DragEvent("dragover", {{ dataTransfer: dt, bubbles: true, cancelable: true }});
+d.body.dispatchEvent(over);
+const marked = v.hasAttribute("nctalk-drop");
+d.body.dispatchEvent(new win.DragEvent("drop", {{ dataTransfer: dt, bubbles: true, cancelable: true }}));
+const dropped = chips();
+input.value = "see these";
+[...v.querySelectorAll(".nctalk-tool.send")].find(b => b.checkVisibility()).click();
+for (let i = 0; i < 60 && chips().length; i++) await sleep(100); // files: the card keeps them until they are sent
+let img = null;
+for (let i = 0; i < 60 && !img; i++) {{
+  await sleep(200);
+  img = [...d.querySelectorAll("img")].find(x => /Pasted/.test(x.closest("[data-remote-id]")?.textContent || "") || (x.getAttribute("src") || "").includes("nctalkmedia"));
+}}
+resolve({{ pasted, pasteTaken, textTaken, marked,
+  unmarked: !v.hasAttribute("nctalk-drop"), dropped, left: chips().length, shown: !!img }});""")
+    assert r["pasted"] and r["pasted"][0].startswith("img:Pasted image ") and r["pasted"][0].endswith(".gif"), r
+    assert r["pasteTaken"] and not r["textTaken"], "a picture is taken from the clipboard; text goes in as text"
+    assert r["marked"] and r["unmarked"], r
+    assert len(r["dropped"]) == 2 and "notes.txt" in r["dropped"][1], r
+    assert r["left"] == 0, "the card is empty once they are sent"
+    log = tb.requests()[start:]
+    puts = [x["p"] for x in log if x["m"] == "PUT"]
+    assert any("Pasted%20image" in p or "Pasted image" in p for p in puts) and any("notes.txt" in p for p in puts), puts
+    assert len([x for x in log if x["m"] == "POST" and x["p"].endswith("/shares")]) == 2, "both shared"
+    assert r["shown"], "the pasted picture shows in the chat"
+
+
+def test_push_brings_a_reaction_in_another_chat_at_once(tb):
+    """notify_push: a reaction in a chat that is not long-polled shows at once, without a poll tick."""
+    r = tb.js("""
+const c = acc._convs.get("GroupBet04");
+const v = await select(c);
+await sleep(800);
+const d = v.convBrowser.contentDocument;
+const id = Number([...d.querySelectorAll("[data-remote-id]")].map(b => b.dataset.remoteId).filter(x => /^\\d+$/.test(x)).pop());
+await select(acc._convs.get("GroupTeam1"));
+await sleep(500);
+for (let i = 0; i < 100 && acc._ticking; i++) await sleep(50);
+clearTimeout(acc._tickTimer); // no poll tick: only the push can bring it
+const has = () => [...d.querySelectorAll(`[data-remote-id="${id}"] .nctalk-pill`)].some(p => p.textContent.includes("🦉"));
+const t0 = Date.now();
+await fetch("https://127.0.0.1:8443/_test/react", { method: "POST", body: JSON.stringify({ token: "GroupBet04", id, actor: "alex", emoji: "🦉" }) });
+let ms = -1;
+for (let i = 0; i < 300; i++) {
+  await sleep(10);
+  if (has()) { ms = Date.now() - t0; break; }
+}
+acc._scheduleTick();
+// Reading keeps the long poll: activity in the view renews it
+const team = [...win.document.querySelectorAll("chat-conversation")].find(x => x.checkVisibility());
+acc._activeAt = Date.now() - 11 * 60 * 1000;
+team.dispatchEvent(new win.MouseEvent("mousemove", { bubbles: true }));
+resolve({ ms, push: acc._pushWs?.readyState, active: acc._activeConv?._token, renewed: Date.now() - acc._activeAt < 5000 });""")
+    assert r["push"] == 1, r
+    assert 0 <= r["ms"] < 3000, r
+    assert r["active"] == "GroupTeam1" and r["renewed"], r
+
+
+HOSTILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tests")
+
+
+def test_hostile_chat_content_shows_as_text_and_runs_nothing(tb):
+    """tests/hostile.json: script, event handlers, bad links, HTML in names and reactions, direction overrides.
+    Its own room: the long payload makes a room slow to show, other tests must not wait for it."""
+    with open(os.path.join(HOSTILE, "hostile.json"), encoding="utf-8") as f:
+        hostile = json.load(f)
+    names = hostile["names"]
+    for i, m in enumerate(hostile["messages"]):
+        text = m["repeat"] * m["times"] if "repeat" in m else m["text"]
+        tb.server(
+            "/_test/say_raw",
+            {
+                "token": "GroupCal07",
+                "actor": f"mallory{i % len(names)}",
+                "displayName": names[i % len(names)],
+                "message": text,
+                "messageParameters": m.get("params") or [],
+                "reactions": hostile["reactions"] if i == 0 else [],
+            },
+        )
+    tb.server("/_test/say_raw", {"token": "GroupCal07", "actor": "alex", "message": "END-OF-HOSTILE"})
+    r = tb.js("""
+const c = acc._convs.get("GroupCal07");
+const v = await select(c);
+const d = v.convBrowser.contentDocument;
+for (let i = 0; i < 100 && !d.body.textContent.includes("END-OF-HOSTILE"); i++) await sleep(100);
+await sleep(500);
+const page = d.defaultView.wrappedJSObject || d.defaultView;
+const msgs = [...d.querySelectorAll("[data-remote-id]")];
+const handlers = [];
+for (const el of [...d.querySelectorAll("*"), ...win.document.querySelectorAll("#conversationsGroup *")]) {
+  for (const a of el.attributes) {
+    if (/^on/i.test(a.name)) handlers.push(el.localName + " " + a.name);
+  }
+}
+const badLinks = [...d.querySelectorAll("a[href]")].map(a => a.getAttribute("href")).filter(h => !/^(https?:|#)/i.test(h));
+const text = d.body.textContent;
+const list = win.document.getElementById("conversationsGroup")?.textContent || "";
+resolve({
+  done: text.includes("END-OF-HOSTILE"),
+  pwned: page.nctalkPwned || win.nctalkPwned || null,
+  handlers: handlers.slice(0, 5),
+  badLinks,
+  injected: d.querySelectorAll('img[src="x"], svg, [data-remote-id] script').length,
+  // The message bodies (" hi" follows the payload there; names and pills show the same strings as text too)
+  literal: text.includes("<script>window.nctalkPwned=1</script> hi") && text.includes('<img src=x onerror="window.nctalkPwned=1"> hi'),
+  bidi: /[\u202a-\u202e\u2066-\u2069]/.test(text + list),
+  messages: msgs.length,
+});""")
+    assert r["done"], r
+    assert r["pwned"] is None, r
+    assert r["handlers"] == [] and r["badLinks"] == [] and r["injected"] == 0, r
+    assert r["literal"], "the payloads show as text"
+    assert not r["bidi"], "no direction override in messages, names or the chat list"
+
+
+def test_new_message_shows_while_the_window_is_busy(tb):
+    """Thunderbird shows messages only in idle time. A busy window (mail sync, indexing) must not hold them back:
+    before the fix they waited until the window was idle again (or you left the chat and came back)."""
+    tb.js('await select(acc._convs.get("GroupBet04")); await sleep(500); resolve(0);')
+    # The main thread busy 45 of every 50 ms, for 8 s at most (it stops itself).
+    tb.js("""
+const stopAt = Date.now() + 8000;
+const t = win.setInterval(() => {
+  if (Date.now() > stopAt) return win.clearInterval(t);
+  const s = ChromeUtils.now();
+  while (ChromeUtils.now() - s < 45);
+}, 50);
+win._e2eBusy = t;
+resolve(0);""")
+    try:
+        t0 = time.time()
+        tb.say("GroupBet04", "dana", "Shown while the window is busy")
+        shown = tb.wait(
+            """
+const d = (await select(acc._convs.get("GroupBet04"))).convBrowser.contentDocument;
+resolve([...d.querySelectorAll(".bubble .text")].some(t => t.textContent.includes("while the window is busy")));""",
+            seconds=12,
+        )
+        elapsed = time.time() - t0
+    finally:
+        tb.js("win.clearInterval(win._e2eBusy); resolve(0);")
+    assert shown and elapsed < 3, f"shown={shown} after {elapsed:.1f} s"
+
+
+def test_recent_sort_moves_a_group_with_a_new_message_to_the_top(tb):
+    groups = tb.js(LIST + """L.setSortMode(2, "recent"); await sleep(300); resolve(tokensOf(2));""")
+    assert len(groups) >= 3, groups
+    bottom = groups[-1]
+    tb.say(bottom, "dana", "A new message for the sort test")
+    assert tb.wait(LIST + "resolve(tokensOf(2)[0] === args[0]);", bottom), tb.js(LIST + "resolve(tokensOf(2));")
+
+
+def test_recent_sort_moves_a_direct_message_to_the_top(tb):
+    dms = tb.js(LIST + "resolve(tokensOf(1));")
+    bottom = dms[-1]
+    partner = tb.js("resolve(acc._convs.get(args[0])._room.name);", bottom)
+    tb.say(bottom, partner, "A new direct message for the sort test")
+    assert tb.wait(LIST + "resolve(tokensOf(1)[0] === args[0]);", bottom)
+
+
+def test_send_shows_the_message_at_once_with_ticks(tb):
+    r = tb.js("""
+const c = acc._convs.get("GroupAlp03");
+const v = await select(c);
+const d = v.convBrowser.contentDocument;
+const states = new Set();
+const seen = () => d.querySelectorAll(".nctalk-tick").forEach(t => states.add(t.dataset.state));
+const mo = new v.convBrowser.contentWindow.MutationObserver(seen);
+mo.observe(d.body, { subtree: true, childList: true, attributes: true });
+c.sendMsg("E2E send test (fake server)");
+for (let i = 0; i < 50 && !states.has("sent") && !states.has("read"); i++) await sleep(100);
+mo.disconnect();
+const last = [...d.querySelectorAll(".bubble .text")].pop()?.textContent || "";
+resolve({ states: [...states], last });""")
+    assert "sending" in r["states"], r
+    assert "sent" in r["states"] or "read" in r["states"], r
+    assert "E2E send test" in r["last"], r
+
+
+def test_reaction_keeps_the_next_messages(tb):
+    tb.js('await select(acc._convs.get("GroupTeam1")); resolve(0);')
+    tb.say("GroupTeam1", "bo", "First of two from Bo")
+    tb.say("GroupTeam1", "bo", "Second of two from Bo")
+    assert tb.wait("""
+const d = (await select(acc._convs.get("GroupTeam1"))).convBrowser.contentDocument;
+resolve([...d.querySelectorAll(".bubble .text")].some(t => t.textContent.includes("Second of two")));""")
+    r = tb.js("""
+const c = acc._convs.get("GroupTeam1");
+const d = (await select(c)).convBrowser.contentDocument;
+const texts = () => [...d.querySelectorAll(".bubble .text")].slice(-3).map(t => t.textContent.trim());
+const head = [...d.querySelectorAll(".msg[data-remote-id]")].pop();
+const before = texts();
+await c._account._react(c, Number(head.dataset.remoteId), "👍", false);
+await sleep(1500);
+resolve({ before, after: texts(), pills: d.querySelectorAll(".nctalk-pill").length });""")
+    assert r["after"] == r["before"], r
+    assert r["pills"] >= 1, r
+
+
+def test_hover_bar_stays_on_a_small_message_between_two_others(tb):
+    tb.js('await select(acc._convs.get("GroupTeam1")); resolve(0);')
+    for text in ("Upper message from Bo", "ok", "Lower message from Bo"):
+        tb.say("GroupTeam1", "bo", text)
+    assert tb.wait("""
+const d = (await select(acc._convs.get("GroupTeam1"))).convBrowser.contentDocument;
+resolve([...d.querySelectorAll(".bubble .text")].some(t => t.textContent.includes("Lower message from Bo")));""")
+    r = tb.js("""
+const c = acc._convs.get("GroupTeam1");
+const d = (await select(c)).convBrowser.contentDocument;
+const dwin = d.defaultView;
+const bubbles = [...d.querySelectorAll(".bubble")];
+const i = bubbles.findIndex(b => b.querySelector(".text")?.textContent.trim() === "ok");
+const [upper, small] = [bubbles[i - 1], bubbles[i]];
+const over = el => el.dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
+const bar = d.getElementById("nctalk-hoverbar");
+const idOf = b => b.dataset.remoteId || b.closest(".msg")?.dataset.remoteId;
+over(small.querySelector(".text"));
+await sleep(50);
+const shownFor = bar.hidden ? "" : idOf(small);
+const overlap = bar.getBoundingClientRect().bottom - small.getBoundingClientRect().top;
+const top0 = bar.style.top;
+// On the way up to the bar the mouse touches the message above, then reaches the bar.
+over(upper.querySelector(".text"));
+await sleep(40);
+over(bar.querySelector(".nctalk-hb"));
+await sleep(300);
+const top1 = bar.style.top;
+const stayed = !bar.hidden && top1 === top0;
+// Resting on the message above moves the bar there.
+over(upper.querySelector(".text"));
+await sleep(300);
+const moved = bar.style.top !== top1;
+bar.hidden = true;
+resolve({ shownFor: !!shownFor, overlap, stayed, moved, top0, top1 });""")
+    assert r["shownFor"], r
+    assert r["overlap"] > 0, "the bar overlaps the top of its message: no gap to cross"
+    assert r["stayed"], "the bar stays when the mouse crosses the message above on its way"
+    assert r["moved"], "the bar moves when the mouse rests on another message"
+
+
+def test_more_reactions_is_the_same_emoji_list_as_the_picker(tb):
+    tb.js('await select(acc._convs.get("GroupTeam1")); resolve(0);')
+    tb.say("GroupTeam1", "bo", "React to this one")
+    assert tb.wait("""
+const d = (await select(acc._convs.get("GroupTeam1"))).convBrowser.contentDocument;
+resolve([...d.querySelectorAll(".bubble .text")].some(t => t.textContent.includes("React to this one")));""")
+    r = tb.js("""
+const c = acc._convs.get("GroupTeam1");
+const d = (await select(c)).convBrowser.contentDocument;
+const dwin = d.defaultView;
+const bubble = [...d.querySelectorAll(".bubble")].find(b => b.textContent.includes("React to this one"));
+const id = Number(bubble.dataset.remoteId || bubble.closest(".msg").dataset.remoteId);
+c._reactionData = new Map([[String(id), { self: ["😂"] }]]);
+bubble.querySelector(".text").dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
+await sleep(50);
+d.querySelector("#nctalk-hoverbar .more-reactions").click();
+const pop = d.getElementById("nctalk-popover");
+const grid = pop.querySelector(".nctalk-pop-grid");
+for (let i = 0; i < 50 && grid.querySelectorAll(".nctalk-emoji").length < 1500; i++) await sleep(100);
+const sections = grid.querySelectorAll(".nctalk-emoji-section").length;
+const emoji = grid.querySelectorAll(".nctalk-emoji").length;
+const marked = [...grid.querySelectorAll(".nctalk-emoji[mine]")].map(e => e.dataset.emoji);
+pop.querySelector('.nctalk-emoji-tab[data-cat="6"]').click();
+await sleep(100);
+const sel = pop.querySelector(".nctalk-emoji-tab[selected]")?.dataset.cat;
+const at = Math.abs(grid.scrollTop - grid.querySelector('.nctalk-emoji-section[data-cat="6"]').offsetTop) <= 1;
+grid.querySelector('.nctalk-emoji-section[data-cat="6"] .nctalk-emoji').click();
+await sleep(800);
+resolve({ sections, emoji, marked: [...new Set(marked)], sel, at, closed: !d.getElementById("nctalk-popover"), id });""")
+    assert r["sections"] >= 9 and r["emoji"] > 1500, "all emoji in one list"
+    assert r["marked"] == ["😂"], r
+    assert r["sel"] == "6" and r["at"], r
+    assert r["closed"], "a click reacts and closes the popover"
+    sent = [x for x in tb.requests() if "/reaction/" in x["p"] and x["p"].endswith(f"/{r['id']}") and x["m"] == "POST"]
+    assert sent, "the reaction went out"
+
+
+def test_emoji_font_files_load_in_idle_time(tb):
+    r = tb.wait(
+        """
+const faces = [...doc.fonts].filter(f => f.family.includes("Talk Emoji"));
+resolve(faces.length > 100 && faces.every(f => f.status === "loaded") ? faces.length : 0);""",
+        seconds=30,
+    )
+    assert r, "all emoji font files of the window are loaded before you scroll the picker"
+
+
+def test_moved_chat_keeps_its_view_and_draft(tb):
+    token = tb.js("""
+const c = [...acc._convs.values()].find(x => x.title === "Chris Demo");
+const v = await select(c);
+await sleep(800);
+v._e2eProbe = true;
+v.editor.value = "half-typed text";
+resolve(c._token);""")
+    tb.say(token, "chris", "This message moves the chat")
+    tb.wait(
+        """
+const c = acc._convs.get(args[0]);
+resolve(c._account._activityOf(c._token) > 0 && [...doc.getElementById("conversationsGroup").contacts].findIndex(e => e.conv === ui(c)) <= 3);""",
+        token,
+    )
+    r = tb.js(
+        """
+const c = acc._convs.get(args[0]);
+const item = doc.getElementById("conversationsGroup").contactsById[ui(c).id];
+const v = item.convView;
+resolve({ selected: item.selected, sameView: !!v?._e2eProbe, draft: v?.editor?.value, theme: v?.convBrowser?._theme?.name });""",
+        token,
+    )
+    assert r == {"selected": True, "sameView": True, "draft": "half-typed text", "theme": "nctalkstyle"}, r
+
+
+def test_status_heartbeat_and_change(tb):
+    log = tb.requests()
+    assert any(x["m"] == "PUT" and x["p"].endswith("/user_status/api/v1/heartbeat") for x in log), "heartbeat at start"
+    label = tb.js("""
+await acc._setStatusType("busy");
+const btn = doc.querySelector(".nctalk-status-btn .nctalk-status-label");
+for (let i = 0; i < 30 && !/Busy/.test(btn?.textContent || ""); i++) await sleep(100);
+resolve(btn?.textContent || "");""")
+    assert "Busy" in label, label
+    assert any(x["m"] == "PUT" and x["p"].endswith("/user_status/api/v1/user_status/status") for x in tb.requests())
+
+
+def test_account_wizard_shows_the_default_server_greyed_out_and_skips_advanced(tb):
+    r = tb.js("""
+const before = IMServices.accounts.getAccounts().length;
+const w = win.openDialog("chrome://messenger/content/chat/imAccountWizard.xhtml", "", "chrome,resizable,centerscreen");
+for (let i = 0; i < 50 && !(w.document?.readyState === "complete" && w.accountWizard && w.document.getElementById("protolist")?.itemCount); i++) await sleep(100);
+await sleep(500);
+const d = w.document, wiz = d.querySelector("wizard");
+const list = d.getElementById("protolist");
+list.selectedItem = [...list.children].find(c => c.value === "prpl-nctalk");
+wiz.advance(); await sleep(300);
+const field = d.getElementById("nctalk-server");
+const server = { value: field?.value, disabled: field?.disabled, first: d.getElementById("userNameBox").firstElementChild?.getAttribute("control") };
+const name = d.getElementById("name");
+name.value = "e2e-user"; name.dispatchEvent(new w.Event("input", { bubbles: true }));
+await sleep(100); wiz.advance(); await sleep(300);
+const next = wiz.currentPage.next;
+d.getElementById("password").value = "not-a-password";
+wiz.advance(); await sleep(400);
+const page = wiz.currentPage.pageid;
+const summary = [...d.getElementById("summaryRows").querySelectorAll("*")].map(e => e.getAttribute("value") || e.textContent).join(" ");
+w.close(); await sleep(300);
+resolve({ server, next, page, summary, unchanged: IMServices.accounts.getAccounts().length === before });""")
+    assert r["server"] == {"value": SERVER, "disabled": True, "first": "nctalk-server"}, r
+    assert r["next"] == "accountsummary" and r["page"] == "accountsummary", r
+    assert "Server:" in r["summary"] and SERVER in r["summary"], r
+    assert r["unchanged"], r
+
+
+GIF_B64 = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+
+PICKER = """
+const { windows } = ChromeUtils.importESModule("resource://nctalk/modules/talkUiCommon.sys.mjs");
+const openPicker = async (c, mode) => {
+  const v = await select(c);
+  await sleep(300);
+  const btn = [...doc.querySelectorAll(".nctalk-tool")].find(b => b.title === "Stickers" && b.checkVisibility());
+  windows.get(win).openPanel(btn, null, c, mode);
+  const panel = doc.getElementById("nctalk-emoji-panel");
+  for (let i = 0; i < 30 && panel.state !== "open"; i++) await sleep(100);
+  return { v, panel, grid: panel.querySelector(".nctalk-sticker-grid, .nctalk-emoji-grid") };
+};
+// A picker click puts the picture into the input card (as in Teams). This sends it: the card's Send button.
+const sendCard = async () => {
+  let chip = null;
+  for (let i = 0; i < 30 && !chip; i++) {
+    await sleep(100);
+    chip = [...doc.querySelectorAll(".nctalk-chip-pic")].find(x => x.checkVisibility());
+  }
+  [...doc.querySelectorAll(".nctalk-tool.send")].find(b => b.checkVisibility())?.click();
+  return !!chip;
+};
+const waitFile = async (c, name) => {
+  let alts = [];
+  for (let i = 0; i < 60; i++) {
+    const d = (await select(c)).convBrowser.contentDocument;
+    alts = [...d.querySelectorAll("img.nctalk-media")].map(i => i.alt);
+    if (alts.includes(name)) return name;
+    await sleep(200);
+  }
+  return "missing; files: " + alts.slice(-3).join(", ");
+};
+"""
+
+
+def test_custom_emoji_are_coming_soon(tb):
+    """Off by default: the emoji picker says "Coming soon", and nothing goes to the emoji folder."""
+    before = len([x for x in tb.requests() if "/Emoji" in x["p"]])
+    r = tb.js(
+        PICKER
+        + """
+const c = acc._convs.get("GroupBet04");
+const { panel } = await openPicker(c, "emoji");
+let soon = null;
+for (let i = 0; i < 30 && !soon; i++) {
+  await sleep(100);
+  soon = panel.querySelector('.nctalk-emoji-section[data-cat="custom"]');
+}
+const tab = panel.querySelector('.nctalk-emoji-tab[data-cat="custom"]')?.title || "";
+const text = soon?.textContent || "";
+panel.hidePopup();
+resolve({ text, tab, on: acc.hasCustomEmoji() });"""
+    )
+    assert "Coming soon" in r["text"] and "coming soon" in r["tab"] and not r["on"], r
+    assert len([x for x in tb.requests() if "/Emoji" in x["p"]]) == before, "no request to the emoji folder"
+
+
+def test_custom_emoji_in_a_message_and_as_a_reaction(tb):
+    # Custom emoji are "coming soon" (off for users): this test turns them on to test them.
+    r = tb.js(f"""
+Services.prefs.setBoolPref("extensions.nctalk.customEmoji", true);
+const c = acc._convs.get("GroupBet04");
+const bytes = Uint8Array.from(atob("{GIF_B64}"), ch => ch.charCodeAt(0));
+const list = await acc.addCustomEmoji("e2e_party", "gif", bytes);
+const v = await select(c);
+c.sendMsg("Party :e2e_party: time");
+const d = v.convBrowser.contentDocument;
+let img = null, id = "";
+for (let i = 0; i < 60 && !(img && /^\\d+$/.test(id)); i++) {{
+  await sleep(200);
+  const b = [...d.querySelectorAll("[data-remote-id]")].pop();
+  id = b?.dataset.remoteId || "";
+  img = b?.querySelector("img.nctalk-custom-emoji");
+}}
+await acc._react(c, Number(id), ":e2e_party:", false);
+let pill = null;
+for (let i = 0; i < 60 && !pill; i++) {{
+  await sleep(200);
+  pill = d.querySelector(`[data-remote-id="${{id}}"] .nctalk-pill img.nctalk-custom-emoji`);
+}}
+const mine = await acc.isMyCustomEmoji("e2e_party");
+Services.prefs.clearUserPref("extensions.nctalk.customEmoji");
+resolve({{ listed: list.has("e2e_party"), alt: img?.alt, src: img?.getAttribute("src") || "", pill: !!pill, mine }});""")
+    assert r["listed"] and r["mine"], r
+    assert r["alt"] == ":e2e_party:" and r["src"].startswith("chrome://nctalkmedia/"), r
+    assert r["pill"], r
+    reactions = [x for x in tb.requests() if "/reaction/" in x["p"]]
+    assert reactions, "the reaction went to the server"
+
+
+def test_stickers_from_google_only_after_consent(tb):
+    r = tb.js(
+        PICKER
+        + """
+const c = acc._convs.get("GroupBet04");
+const { panel } = await openPicker(c, "stickers");
+const consent = panel.querySelector(".nctalk-consent-ok");
+const before = { consent: !!consent, glyphs: panel.querySelectorAll(".nctalk-glyph").length };
+consent?.click();
+await sleep(500);
+const glyph = panel.querySelector(".nctalk-glyph");
+glyph?.dispatchEvent(new win.MouseEvent("mouseenter"));
+for (let i = 0; i < 30 && !glyph?.querySelector("img[src]"); i++) await sleep(100);
+const animated = !!glyph?.querySelector("img[src]");
+glyph?.click();
+await sendCard();
+const sent = await waitFile(c, "noto-1f600.webp");
+Services.prefs.clearUserPref("extensions.nctalk.stickers.google");
+resolve({ before, after: panel.querySelectorAll(".nctalk-glyph").length, animated, sent });"""
+    )
+    assert r["before"] == {"consent": True, "glyphs": 0}, r
+    assert r["animated"], r
+    log = tb.requests()
+    sends = [(x["m"], x["p"]) for x in log if "remote.php" in x["p"] or "shares" in x["p"] or "/_test/noto" in x["p"]]
+    assert r["sent"] == "noto-1f600.webp", (r, sends)
+    assert any(x["m"] == "PUT" and x["p"].endswith("/Stickers/noto-1f600.webp") for x in log), "uploaded to your folder"
+
+
+def test_gif_search_through_the_nextcloud_server(tb):
+    r = tb.js(
+        PICKER
+        + """
+const c = acc._convs.get("GroupBet04");
+const { panel } = await openPicker(c, "gifs");
+const search = panel.querySelector(".nctalk-emoji-search");
+search.value = "cats";
+search.dispatchEvent(new win.Event("input"));
+let imgs = [];
+for (let i = 0; i < 50 && imgs.length < 4; i++) {
+  await sleep(100);
+  imgs = [...panel.querySelectorAll("img.nctalk-sticker[src]")].filter(i => i.alt.startsWith("cats"));
+}
+const footer = panel.querySelector(".nctalk-picker-footer")?.textContent || "";
+imgs[0]?.closest(".nctalk-sticker-btn").click();
+await sendCard();
+resolve({ shown: imgs.length, footer, sent: await waitFile(c, "giphy-gif0.gif") });"""
+    )
+    assert r["shown"] >= 4, r
+    assert "via Nextcloud" in r["footer"], r
+    assert r["sent"] == "giphy-gif0.gif", r
+    log = tb.requests()
+    assert any(x["p"].endswith("/giphy-search-gifs/search") and x["q"].get("term") == "cats" for x in log)
+    assert not any("/_test/giphy/" in x["p"] for x in log), "no direct GIPHY request while the server offers GIFs"
+
+
+def test_picker_all_tab_rows_and_see_all(tb):
+    gif_calls = lambda kind: [x for x in tb.requests() if x["p"].endswith(kind)]  # noqa: E731
+    before = len(gif_calls("/giphy-search-gifs/search"))
+    r = tb.js(
+        PICKER
+        + """
+const c = acc._convs.get("GroupBet04");
+const { panel } = await openPicker(c, "all");
+let gifs = [];
+for (let i = 0; i < 50 && gifs.length < 3; i++) {
+  await sleep(100);
+  gifs = [...panel.querySelectorAll(".nctalk-all-gifs img.nctalk-sticker[src]")];
+}
+const heads = [...panel.querySelectorAll(".nctalk-all-head > span")].map(s => s.textContent);
+const emoji = panel.querySelectorAll(".nctalk-all-emoji .nctalk-emoji").length;
+panel.querySelectorAll(".nctalk-see-all")[1].click();
+await sleep(300);
+const mode = panel.querySelector(".nctalk-mode[selected]")?.dataset.mode;
+const placeholder = panel.querySelector(".nctalk-emoji-search").placeholder;
+panel.hidePopup();
+resolve({ heads, emoji, gifs: gifs.length, mode, placeholder });"""
+    )
+    assert r["heads"] == ["Emoji", "GIFs", "Stickers"], r
+    assert r["emoji"] == 8, r
+    assert r["gifs"] == 3, "the popular GIFs, without a search"
+    assert r["mode"] == "gifs" and r["placeholder"] == "Search GIFs", r
+    assert gif_calls("/api/v1/gifs/trending"), "popular GIFs come from the server's GIPHY app"
+    assert len(gif_calls("/giphy-search-gifs/search")) == before, "no search before you type"
+    log = tb.requests()
+    assert not any("/_test/giphy/" in x["p"] for x in log), "no direct GIPHY request while the server offers GIFs"
+
+
+def test_gif_tab_trending_with_infinite_scroll(tb):
+    r = tb.js(
+        PICKER
+        + """
+const c = acc._convs.get("GroupBet04");
+const { panel } = await openPicker(c, "gifs");
+const tiles = () => panel.querySelectorAll(".nctalk-sticker-grid .nctalk-tile-gif").length;
+for (let i = 0; i < 50 && tiles() < 24; i++) await sleep(100);
+await sleep(1500); // no scrolling: no next page
+const first = tiles();
+const label = panel.querySelector(".nctalk-grid-label")?.textContent;
+const grid = panel.querySelector(".nctalk-sticker-grid");
+for (let round = 0; round < 3; round++) {
+  grid.scrollTop = grid.scrollHeight;
+  const had = tiles();
+  for (let i = 0; i < 50 && tiles() === had; i++) await sleep(100);
+}
+const after = tiles();
+const button = panel.querySelectorAll("button.nctalk-more").length;
+panel.hidePopup();
+resolve({ first, after, label, button });"""
+    )
+    assert r["label"] == "Trending" and r["first"] == 24, "one page until you scroll (each page is a GIPHY call)"
+    assert r["after"] == 72 and r["button"] == 0, "scrolling loads the next pages, to the end (72), with no button"
+
+
+def test_emoji_tab_one_list_and_the_category_bar_follows(tb):
+    r = tb.js(
+        PICKER
+        + """
+const c = acc._convs.get("GroupBet04");
+const { panel } = await openPicker(c, "emoji");
+const grid = panel.querySelector(".nctalk-emoji-grid");
+for (let i = 0; i < 50 && grid.querySelectorAll(".nctalk-emoji").length < 1000; i++) await sleep(100);
+const count = grid.querySelectorAll(".nctalk-emoji").length;
+const selected = () => panel.querySelector(".nctalk-emoji-tab[selected]")?.dataset.cat;
+const atTop = selected();
+const food = grid.querySelector('.nctalk-emoji-section[data-cat="3"]');
+grid.scrollTop = food.offsetTop + 40;
+grid.dispatchEvent(new win.Event("scroll"));
+await sleep(100);
+const scrolled = selected();
+panel.querySelector('.nctalk-emoji-tab[data-cat="6"]').click();
+await sleep(100);
+const clicked = { selected: selected(), top: grid.scrollTop, label: grid.querySelector('.nctalk-emoji-section[data-cat="6"]').offsetTop };
+panel.hidePopup();
+resolve({ count, atTop, scrolled, clicked });"""
+    )
+    assert r["count"] > 1500, "all emoji in one list"
+    assert r["scrolled"] == "3", r
+    assert r["clicked"]["selected"] == "6" and abs(r["clicked"]["top"] - r["clicked"]["label"]) <= 1, r
+
+
+def test_gif_goes_into_the_input_card_and_out_with_send(tb):
+    start = time.time()
+    r = tb.js(
+        PICKER
+        + """
+const c = acc._convs.get("GroupZed05");
+const { v, panel } = await openPicker(c, "gifs");
+let tile = null;
+for (let i = 0; i < 50 && !tile; i++) {
+  await sleep(100);
+  tile = panel.querySelector(".nctalk-tile-gif img[src]")?.closest(".nctalk-sticker-btn");
+}
+const name = `giphy-tr${tile.title.split(" ").pop()}.gif`; // "Trending 3": the mock's GIF tr3
+tile.click();
+let chip = null;
+for (let i = 0; i < 50 && !chip?.matches(":not([uploading])"); i++) {
+  await sleep(100);
+  chip = v.querySelector(".nctalk-chip-pic");
+}
+const card = { chip: !!chip, uploaded: !!chip && !chip.hasAttribute("uploading"), failed: !!chip?.hasAttribute("failed"),
+  thumb: chip?.querySelector("img")?.src.startsWith("chrome://nctalkmedia/") };
+const shownBefore = [...(await select(c)).convBrowser.contentDocument.querySelectorAll("img.nctalk-media")]
+  .some(i => i.alt === name);
+await sleep(500);
+const at = Date.now();
+v.inputBox.value = "Look at this";
+[...v.querySelectorAll(".nctalk-tool.send")].find(b => b.checkVisibility()).click();
+const cardEmpty = v.inputBox.value === "" && !v.querySelector(".nctalk-chip");
+const d = (await select(c)).convBrowser.contentDocument;
+const pics = () => [...d.querySelectorAll("img.nctalk-media")].filter(i => i.alt === name);
+let pendingAt = 0;
+for (let i = 0; i < 200 && !pendingAt; i++) {
+  if (pics().length && c._pending.size) pendingAt = Date.now() - at;
+  else await sleep(5);
+}
+const sent = await waitFile(c, name);
+for (let i = 0; i < 50 && c._pending.size; i++) await sleep(50);
+await sleep(200);
+const img = pics()[0];
+const bubble = img?.closest(".bubble")?.textContent || "";
+resolve({ name, card, shownBefore, sent, ms: Date.now() - at, caption: bubble.includes("Look at this"), cardEmpty,
+  pendingAt, pendingLeft: c._pending.size, pictures: pics().length,
+  input: v.inputBox.value, chips: v.querySelectorAll(".nctalk-chip").length, at });"""
+    )
+    assert r["card"] == {"chip": True, "uploaded": True, "failed": False, "thumb": True}, r
+    assert not r["shownBefore"], "a click on a GIF sends nothing: it goes into the input card"
+    name, tr = r["name"], r["name"][6:-4]
+    assert r["sent"] == name and r["caption"], r
+    assert r["input"] == "" and r["chips"] == 0 and r["cardEmpty"], "the card is empty at once after Send"
+    assert 0 < r["pendingAt"] < 80, "the GIF is in the chat at once (before the server answers: 80 ms in the mock)"
+    assert r["pendingLeft"] == 0 and r["pictures"] == 1, "the server's copy replaces the local one: no double"
+    log = [x for x in tb.requests() if x["at"] >= start]
+    sent_at = r["at"] / 1000
+    upload = [x for x in log if x["m"] == "PUT" and x["p"].endswith(f"/GIFs/{name}")]
+    assert upload and all(x["at"] < sent_at for x in upload), "the upload runs before Send"
+    after = [x for x in log if x["at"] >= sent_at]
+    assert [x["m"] for x in after if "/files_sharing/" in x["p"]] == ["POST"], "Send only shares the file"
+    assert not any(x["m"] in ("PROPFIND", "PUT") for x in after), "no folder check and no upload after Send"
+    proxy = [x for x in log if "/integration_giphy/" in x["p"] and f"/{tr}/" in x["p"]]
+    # At most one download: the picker's (none when an earlier test put it into the cache). None for the upload.
+    assert len(proxy) <= 1, proxy
+    assert not any(x["p"].endswith(f"/{name}") and x["m"] == "GET" for x in after), "shown from the local copy"
+
+
+def test_direct_giphy_only_after_consent(tb):
+    r = tb.js(
+        PICKER
+        + """
+const c = acc._convs.get("GroupBet04");
+acc._gifProviders = { at: Date.now(), on: false }; // a server without the GIPHY app
+acc.imAccount.setString("giphyKey", "e2e-key-not-real");
+const { panel } = await openPicker(c, "gifs");
+const consent = panel.querySelector(".nctalk-consent-ok");
+const text = panel.querySelector(".nctalk-consent")?.textContent || "";
+consent?.click();
+await sleep(300);
+const search = panel.querySelector(".nctalk-emoji-search");
+search.value = "dogs";
+search.dispatchEvent(new win.Event("input"));
+let imgs = [];
+for (let i = 0; i < 50 && imgs.length < 3; i++) {
+  await sleep(100);
+  imgs = [...panel.querySelectorAll("img.nctalk-sticker[src]")].filter(i => i.alt.startsWith("dogs"));
+}
+const footer = panel.querySelector(".nctalk-picker-footer")?.textContent || "";
+panel.hidePopup();
+acc.imAccount.setString("giphyKey", "");
+Services.prefs.clearUserPref("extensions.nctalk.giphy.consent");
+acc._gifProviders = null;
+resolve({ consent: !!consent, text, shown: imgs.length, footer });"""
+    )
+    assert r["consent"] and "IP address" in r["text"], r
+    assert r["shown"] == 3 and "GIFs by GIPHY" in r["footer"], r
+    calls = [x for x in tb.requests() if x["p"] == "/_test/giphy/v1/gifs/search"]
+    assert calls and all(x["q"].get("q") == "dogs" and x["q"].get("rating") == "g" for x in calls), calls
+
+
+def test_account_settings_show_the_organisation_values_greyed_out(tb):
+    r = tb.js("""
+const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+const server = MailServices.accounts.accounts.map(a => a.incomingServer).find(s => s.type === "im" && s.wrappedJSObject?.imAccount?.protocol?.id === "prpl-nctalk") || MailServices.accounts.accounts.map(a => a.incomingServer).find(s => s.type === "im");
+await win.MsgAccountManager("am-im.xhtml", server);
+let page = null, seen = "";
+for (let i = 0; i < 80 && !page; i++) {
+  await sleep(150);
+  const tab = doc.getElementById("tabmail").tabInfo.find(t => t.browser?.currentURI?.spec === "about:accountsettings");
+  const d = tab?.browser.contentDocument.getElementById("contentFrame")?.contentDocument;
+  seen = `${!!tab} ${d?.documentURI} ${d?.getElementById("server.server")?.value} ${d?.getElementById("server.server")?.disabled}`;
+  if (d?.getElementById("server.server")?.disabled) page = d;
+}
+const f = id => page?.getElementById(id);
+const out = !page ? seen : { server: f("server.server").value, serverOff: f("server.server").disabled,
+  emoji: f("server.emojiFolder").value, emojiOff: f("server.emojiFolder").disabled,
+  libraryOff: f("server.gifFolder").disabled };
+const tabmail = doc.getElementById("tabmail");
+tabmail.closeTab(tabmail.tabInfo.find(t => t.browser?.currentURI?.spec === "about:accountsettings"));
+resolve(out);""")
+    assert r == {
+        "server": SERVER,
+        "serverOff": True,
+        "emoji": "Kingfisher/Emoji",
+        "emojiOff": True,
+        "libraryOff": False,
+    }, r
+
+
+def test_auto_update_finds_and_installs_a_newer_version(tb):
+    # A copy of the installed build with a higher version, offered by updates.json on the fake server.
+    with open(os.path.join(os.path.dirname(RUN), "..", "manifest.json")) as f:
+        version = json.load(f)["version"]
+    major, minor, patch = (int(x) for x in version.split("."))
+    newer = f"{major}.{minor}.{patch + 1}"
+    src = os.path.join(RUN, "e2e", "profile", "extensions", ADDON_ID + ".xpi")
+    dst = os.path.join(RUN, "updates", f"kingfisher-talk-{newer}.xpi")
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+        for info in zin.infolist():
+            data = zin.read(info)
+            if info.filename == "manifest.json":
+                manifest = json.loads(data)
+                manifest["version"] = newer
+                data = json.dumps(manifest).encode()
+            zout.writestr(info, data)
+    with open(dst, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    updates = {
+        "addons": {
+            ADDON_ID: {
+                "updates": [
+                    {
+                        "version": newer,
+                        "update_link": f"https://127.0.0.1:8443/_test/updates/{os.path.basename(dst)}",
+                        "update_hash": f"sha256:{digest}",
+                    }
+                ]
+            }
+        }
+    }
+    with open(os.path.join(RUN, "updates", "updates.json"), "w") as f:
+        json.dump(updates, f)
+    r = tb.m.js(
+        """
+const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+const [id] = args;
+const addon = await AddonManager.getAddonByID(id);
+const install = await new Promise(res => addon.findUpdates({
+  onUpdateAvailable: (a, i) => res(i), onNoUpdateAvailable: () => res(null), onUpdateFinished: () => {},
+}, AddonManager.UPDATE_WHEN_USER_REQUESTED));
+if (!install) return resolve({ found: null });
+const found = install.version;
+await install.install();
+resolve({ found, installed: (await AddonManager.getAddonByID(id)).version });""",
+        ADDON_ID,
+    )
+    assert r["found"] == newer, r
+    assert r["installed"] == newer, r
+
+
+def test_zz_only_the_server_is_contacted(tb):
+    """Privacy: in the whole session, Thunderbird with the add-on contacted only the (fake) Talk server. Thunderbird's
+    own Mozilla services are left out. Runs last (zz)."""
+    hosts = tb.js("""
+const e = Services.obs.enumerateObservers("http-on-modify-request");
+let found = null;
+while (e.hasMoreElements()) {
+  const o = e.getNext();
+  if (o.wrappedJSObject?.marker === "nctalk-e2e-hosts") found = o.wrappedJSObject.hosts;
+}
+resolve(found);""")
+    assert hosts, "the request observer was installed"
+    mozilla = re.compile(r"\.(mozilla\.(org|com|net)|firefox\.com|thunderbird\.net|mozaws\.net)(:\d+)?$")
+    other = {h: n for h, n in hosts.items() if h != "https://127.0.0.1:8443" and not mozilla.search(h)}
+    assert other == {}, f"requests to other hosts: {other}"

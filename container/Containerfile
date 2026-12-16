@@ -1,0 +1,65 @@
+# Kingfisher development and CI image: Thunderbird (headless e2e tests), gjs (unit tests), Node (lint),
+# Python (build, fake server, e2e), PlantUML (diagrams), gitleaks, Trivy and zizmor (security checks).
+# Two targets: "ci" (CI and releases) and "dev" (ci plus the Claude CLI, for local work: tools/dev.sh image).
+# Everything is pinned: the base image by digest, downloads by SHA-256, Python packages by hash (requirements.txt).
+FROM docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS ci
+
+ARG TB_VERSION=162.0
+ARG TB_SHA256=aa0e884171621bd0ffc13d57214f41b51cf811ce412cadbc6b547dd0141872bf
+ARG GITLEAKS_VERSION=8.30.1
+ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+ARG TRIVY_VERSION=0.77.0
+ARG TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+ARG PLANTUML_VERSION=1.2026.10
+ARG PLANTUML_SHA256=30a66b81a16127fd3ec560992f31964fe9ae3f1233c614ef4558a4558a21489e
+
+# upgrade: the security fixes that came after the base image (Trivy blocks known, fixed CVEs).
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
+      ca-certificates curl git gnupg make openssl xz-utils procps \
+      gjs python3 python3-venv shellcheck default-jre-headless \
+      libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libx11-xcb1 libxtst6 libpci3 \
+      fonts-noto-core fonts-noto-color-emoji \
+    && rm -rf /var/lib/apt/lists/*
+
+# Thunderbird from Mozilla, checked against the published SHA-256.
+RUN curl -fsSL -o /tmp/tb.tar.xz \
+      "https://archive.mozilla.org/pub/thunderbird/releases/${TB_VERSION}/linux-x86_64/en-US/thunderbird-${TB_VERSION}.tar.xz" \
+    && echo "${TB_SHA256}  /tmp/tb.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/tb.tar.xz -C /opt && rm /tmp/tb.tar.xz \
+    && ln -s /opt/thunderbird/thunderbird /usr/local/bin/thunderbird
+
+# gitleaks (secret scan), checked against the published SHA-256.
+RUN curl -fsSL -o /tmp/gl.tgz \
+      "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+    && echo "${GITLEAKS_SHA256}  /tmp/gl.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/gl.tgz -C /usr/local/bin gitleaks && rm /tmp/gl.tgz
+
+# Trivy (CVE scan). Its release channel was compromised in March 2026 (GHSA-69fq-xp46-6x23): before a new version
+# goes in here, check its signature once with cosign (README, Security), then pin its SHA-256.
+RUN curl -fsSL -o /tmp/trivy.tgz \
+      "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+    && echo "${TRIVY_SHA256}  /tmp/trivy.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/trivy.tgz -C /usr/local/bin trivy && rm /tmp/trivy.tgz
+
+# PlantUML (MIT build), checked against the published SHA-256. Its own layout engine: no Graphviz, no web server.
+RUN curl -fsSL -o /opt/plantuml.jar \
+      "https://github.com/plantuml/plantuml/releases/download/v${PLANTUML_VERSION}/plantuml-mit-${PLANTUML_VERSION}.jar" \
+    && echo "${PLANTUML_SHA256}  /opt/plantuml.jar" | sha256sum -c - \
+    && printf '#!/bin/sh\nexec java -Djava.awt.headless=true -jar /opt/plantuml.jar "$@"\n' > /usr/local/bin/plantuml \
+    && chmod +x /usr/local/bin/plantuml
+
+# Python tools in a venv on PATH.
+COPY container/requirements.txt /tmp/requirements.txt
+RUN python3 -m venv /opt/py && /opt/py/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt
+ENV PATH=/opt/py/bin:$PATH
+
+# The user "node" (uid 1000) matches the host user with podman --userns=keep-id.
+USER node
+WORKDIR /work
+
+# Local work only: the Claude CLI. CI and releases use the "ci" target without it.
+FROM ci AS dev
+ARG CLAUDE_CODE_VERSION=2.1.347
+USER root
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cache clean --force
+USER node

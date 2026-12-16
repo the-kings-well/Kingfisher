@@ -1,0 +1,15 @@
+' Shared look of the Kingfisher diagrams.
+!pragma layout smetana
+skinparam shadowing false
+skinparam defaultFontName sans-serif
+skinparam defaultFontSize 13
+skinparam roundCorner 10
+skinparam ArrowColor #44546a
+skinparam ActivityBackgroundColor #eef3f8
+skinparam ActivityBorderColor #44546a
+skinparam ComponentBackgroundColor #eef3f8
+skinparam ComponentBorderColor #44546a
+skinparam RectangleBorderColor #44546a
+skinparam RectangleBackgroundColor #eef3f8
+skinparam NoteBackgroundColor #fff8e1
+skinparam NoteBorderColor #b39b4b

@@ -1,0 +1,10 @@
+# Python tools of the dev and CI image. Edit this file, then make requirements.txt again (hashes for every
+# dependency, also the indirect ones):
+#   podman run --rm -v "$PWD/container:/c" -w /c localhost/kingfisher-dev sh -c \
+#     'python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pip-tools==7.7.0 && /tmp/v/bin/pip-compile -q
+#      --generate-hashes --strip-extras --no-header --output-file=- requirements.in' > container/requirements.txt
+brotli==1.2.1
+fonttools==4.69.1
+pytest==9.2.0
+ruff==0.17.7
+zizmor==1.33.1

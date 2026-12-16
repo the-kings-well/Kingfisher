@@ -1,0 +1,91 @@
+# Lint, unit tests, build and e2e tests (headless Thunderbird, fake Talk server) in the dev container image.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Commit messages (Conventional Commits)
+        if: github.event_name == 'pull_request'
+        env:
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: tools/check-commits.sh "$RANGE"
+
+      # The image and the vulnerability database are kept for a week and a day: the image then gets the Debian
+      # security updates again (apt-get upgrade), and Trivy a fresh database.
+      - name: Week and day
+        id: when
+        run: |
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Dev image (cached)
+        id: image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/kingfisher-dev.tar
+          key: image-${{ hashFiles('container/**') }}-${{ steps.when.outputs.week }}
+
+      - name: Build or load the image
+        run: |
+          if [ -f /tmp/kingfisher-dev.tar ]; then
+            podman load -i /tmp/kingfisher-dev.tar
+          else
+            TARGET=ci tools/dev.sh image
+            podman save -o /tmp/kingfisher-dev.tar localhost/kingfisher-dev
+          fi
+
+      - name: Vulnerability database (cached)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/trivy
+          key: trivy-db-${{ steps.when.outputs.day }}
+          restore-keys: trivy-db-
+
+      - name: Emoji fonts (cached)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            addons/talk/msgstyle/fonts
+            addons/talk/msgstyle/emoji-font.css
+            addons/talk/vendor/fluent-emoji
+          key: fluent-${{ hashFiles('addons/talk/tools/fluent.sha256', 'addons/talk/tools/fetch_fluent.py') }}
+
+      - name: Checks
+        run: tools/dev.sh check
+
+      - name: Built add-ons
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xpi
+          path: addons/*/dist/*.xpi
+
+      - name: Security reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security
+          path: .cache/security/
+          if-no-files-found: ignore
+
+      - name: E2E screenshots and logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e
+          path: addons/*/devtest/run/
