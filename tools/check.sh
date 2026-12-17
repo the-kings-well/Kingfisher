@@ -47,6 +47,15 @@ for addon in addons/*/; do
   sh "$addon/tests/run.sh"
   step "$name: build"
   make -C "$ROOT" "$name"
+  step "$name: reproducible build"
+  # Two builds at different times must give the same XPI.
+  repro="$ROOT/.cache/repro/$name"
+  rm -rf "$repro"
+  python3 -I "$addon/build.py" --out "$repro/a" > /dev/null
+  sleep 2
+  python3 -I "$addon/build.py" --out "$repro/b" > /dev/null
+  cmp "$repro"/a/*.xpi "$repro"/b/*.xpi
+  echo "same XPI: $(sha256sum "$repro"/a/*.xpi | cut -d' ' -f1)"
   if [ "$E2E" = 1 ] && [ -d "$addon/devtest/e2e" ]; then
     step "$name: e2e tests"
     pytest -q "$addon/devtest/e2e"

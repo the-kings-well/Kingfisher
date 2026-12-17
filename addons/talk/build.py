@@ -183,6 +183,27 @@ def config_module(default_server, library, emoji):
     return source
 
 
+# Reproducible builds: the same source gives the same XPI, byte for byte. Each entry has a fixed time, fixed
+# permissions and a fixed compression level. The order of the entries is the order of FILES and the sorted fonts.
+ZIP_TIME = (1980, 1, 1, 0, 0, 0)
+
+
+def read(file):
+    with open(file, "rb") as f:
+        return f.read()
+
+
+def add(z, name, data, compress=True):
+    """One XPI entry. woff2 fonts are compressed already: compress=False."""
+    info = zipfile.ZipInfo(name, date_time=ZIP_TIME)
+    info.create_system = 3  # Unix
+    info.external_attr = 0o644 << 16
+    if compress:
+        z.writestr(info, data, zipfile.ZIP_DEFLATED, 9)
+    else:
+        z.writestr(info, data, zipfile.ZIP_STORED)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--default-server", default="")
@@ -197,17 +218,12 @@ def main():
     fonts_dir, fonts = emoji_fonts()
     os.makedirs(args.out, exist_ok=True)
     xpi = os.path.join(args.out, f"{NAME}-{data['version']}.xpi")
-    with zipfile.ZipFile(xpi, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("manifest.json", json.dumps(data, indent=2) + "\n")
+    with zipfile.ZipFile(xpi, "w") as z:
+        add(z, "manifest.json", (json.dumps(data, indent=2) + "\n").encode())
         for f in FILES:
-            if f == "modules/talkConfig.sys.mjs":
-                z.writestr(f, config)
-            else:
-                z.write(path(f), f)
+            add(z, f, config.encode() if f == "modules/talkConfig.sys.mjs" else read(path(f)))
         for f in fonts:
-            # woff2 is compressed already
-            method = zipfile.ZIP_STORED if f.endswith(".woff2") else zipfile.ZIP_DEFLATED
-            z.write(os.path.join(fonts_dir, f), "msgstyle/fonts/" + f, method)
+            add(z, "msgstyle/fonts/" + f, read(os.path.join(fonts_dir, f)), compress=not f.endswith(".woff2"))
     print(f"{xpi}: version {data['version']}, {len(FILES) + 1} files, {len(fonts)} fonts")
     settings = {"server": args.default_server, "library": args.library_folder, "emoji": args.emoji_folder}
     print("  organisation settings: " + ", ".join(f"{k} {v or '-'}" for k, v in settings.items()))

@@ -16,6 +16,11 @@ Kingfisher connects Thunderbird to Nextcloud. Each add-on connects one Nextcloud
 
 Thunderbird installs new releases automatically from the update feed of the add-on.
 
+### Check a download
+
+The builds are reproducible: you can build the XPI of a release again and compare it. See
+[CONTRIBUTING.md](CONTRIBUTING.md#reproducible-builds).
+
 ## Organisation builds
 
 An organisation build contains default settings for all users.

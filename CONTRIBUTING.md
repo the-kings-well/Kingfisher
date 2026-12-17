@@ -118,6 +118,22 @@ Settings in the GitHub repository:
 Without Pages, a release has no feed: the workflow shows a warning. After you turn Pages on, run "Update feeds" once
 by hand.
 
+### Reproducible builds
+
+The same source gives the same XPI, byte for byte: each entry in the XPI has a fixed time and fixed permissions.
+`make check` builds each add-on two times and compares the results.
+
+To check the XPI of a release, build it again from the tag in the dev container and compare the SHA-256:
+
+```sh
+git checkout talk-v1.0.2
+tools/dev.sh run addons/talk/tools/prepare.sh
+tools/dev.sh run env GITHUB_REPOSITORY=the-kings-well/Kingfisher python3 -I tools/release.py build talk 1.0.2
+sha256sum addons/talk/dist/kingfisher-talk-1.0.2.xpi
+```
+
+The SHA-256 must be the digest of the XPI in the GitHub release.
+
 ## Coding standards
 
 These rules apply to all changes, also to changes made with AI tools. Review generated text and code, and remove
