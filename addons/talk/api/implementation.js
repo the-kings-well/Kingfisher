@@ -162,7 +162,7 @@ this.talkChat = class extends ExtensionCommon.ExtensionAPI {
         const win = Services.wm.getMostRecentWindow("mail:3pane");
         Services.prompt.alert(
           win,
-          "Kingfisher Talk",
+          "KingsWell Kingfisher Talk",
           "Kingfisher Talk was updated while Thunderbird was running.\nRestart Thunderbird to use the new version.",
         );
       });

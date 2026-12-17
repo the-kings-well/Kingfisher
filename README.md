@@ -1,10 +1,10 @@
-# Kingfisher
+# KingsWell Kingfisher
 
-Kingfisher connects Thunderbird to Nextcloud. Each add-on connects one Nextcloud app.
+KingsWell Kingfisher connects Thunderbird to Nextcloud. Each add-on connects one Nextcloud app.
 
-| Add-on                                   | Function                                         |
-| ---------------------------------------- | ------------------------------------------------ |
-| [Kingfisher Talk](addons/talk/README.md) | Nextcloud Talk chats in the Thunderbird Chat tab |
+| Add-on                                             | Function                                         |
+| -------------------------------------------------- | ------------------------------------------------ |
+| [KingsWell Kingfisher Talk](addons/talk/README.md) | Nextcloud Talk chats in the Thunderbird Chat tab |
 
 The add-ons are not on addons.thunderbird.net (ATN) yet. They are free to use from the GitHub releases. See the
 [roadmap](CONTRIBUTING.md#roadmap).

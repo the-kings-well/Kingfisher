@@ -1,6 +1,6 @@
-# Kingfisher Talk
+# KingsWell Kingfisher Talk
 
-Kingfisher Talk shows Nextcloud Talk chats in the Thunderbird Chat tab.
+KingsWell Kingfisher Talk shows Nextcloud Talk chats in the Thunderbird Chat tab.
 
 - **Chats:** rooms, one-to-one chats and threads. A thread opens as a separate chat.
 - **Messages:** bubbles, reactions, replies, pictures and delivery ticks.

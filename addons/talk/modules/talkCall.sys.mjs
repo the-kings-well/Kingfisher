@@ -54,7 +54,7 @@ export function callAbility({ room, callConfig = {}, sendMode = "all" }) {
     return none("Calls are turned off on this Nextcloud server.");
   }
   if (callConfig["end-to-end-encryption"] === true) {
-    return none("This server encrypts calls end to end. Kingfisher Talk cannot join such calls yet.");
+    return none("This server encrypts calls end to end. KingsWell Kingfisher Talk cannot join such calls yet.");
   }
   if (room.readOnly === 1) {
     return none("This conversation is read-only.");

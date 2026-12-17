@@ -64,7 +64,7 @@ jobs:
         run: |
           python3 -I tools/release.py notes "$ADDON" "$GITHUB_REF_NAME" > notes.md
           gh release create "$GITHUB_REF_NAME" "addons/$ADDON/dist/kingfisher-$ADDON-$VERSION.xpi" \
-            --title "Kingfisher $ADDON $VERSION" --notes-file notes.md
+            --title "KingsWell Kingfisher $ADDON $VERSION" --notes-file notes.md
 
   feeds:
     needs: release
