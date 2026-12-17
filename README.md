@@ -6,6 +6,9 @@ Kingfisher connects Thunderbird to Nextcloud. Each add-on connects one Nextcloud
 | ---------------------------------------- | ------------------------------------------------ |
 | [Kingfisher Talk](addons/talk/README.md) | Nextcloud Talk chats in the Thunderbird Chat tab |
 
+The add-ons are not on addons.thunderbird.net (ATN) yet. They are free to use from the GitHub releases. See the
+[roadmap](CONTRIBUTING.md#roadmap).
+
 ## Install
 
 1. Download the XPI file of the add-on from the GitHub release `<addon>-v<version>`.
