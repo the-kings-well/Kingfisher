@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src chrome:; img-src chrome:; media-src chrome: blob: mediastream:; style-src chrome:"
+    />
+    <title>Call</title>
+    <link rel="stylesheet" href="call.css" />
+    <script type="module" src="call.mjs"></script>
+  </head>
+  <body>
+    <header id="top">
+      <span id="title"></span>
+      <span id="status" role="status"></span>
+    </header>
+    <main id="stage">
+      <section id="prejoin" hidden>
+        <video id="preview" autoplay muted playsinline></video>
+        <div id="level"><div id="level-bar"></div></div>
+        <label id="consent-row" hidden>
+          <input type="checkbox" id="consent" />
+          <span>I agree that this call can be recorded.</span>
+        </label>
+        <div class="row">
+          <button id="join" class="primary" type="button">Join</button>
+        </div>
+      </section>
+      <section id="grid" aria-live="off"></section>
+      <section id="message" hidden></section>
+    </main>
+    <footer id="controls">
+      <button id="mic" type="button" title="Microphone (Ctrl+M)"><img alt="" src="icons/mic.svg" /></button>
+      <button id="cam" type="button" title="Camera (Ctrl+E)"><img alt="" src="icons/camera.svg" /></button>
+      <button id="devices" type="button" title="Devices"><img alt="" src="icons/settings.svg" /></button>
+      <span id="count" title="People in the call"></span>
+      <button id="hangup" class="danger" type="button" title="Leave the call">
+        <img alt="" src="icons/hangup.svg" />
+      </button>
+    </footer>
+    <div id="device-panel" hidden>
+      <fieldset>
+        <legend>Microphone</legend>
+        <div id="audio-input" class="devices" role="radiogroup"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Camera</legend>
+        <div id="video-input" class="devices" role="radiogroup"></div>
+      </fieldset>
+      <fieldset id="output-row">
+        <legend>Speaker</legend>
+        <div id="audio-output" class="devices" role="radiogroup"></div>
+      </fieldset>
+    </div>
+  </body>
+</html>

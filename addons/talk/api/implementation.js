@@ -14,6 +14,8 @@
  *    - chrome://nctalkstyle/content/ the CSS of the "Talk" message style (msgstyle/; templates in talkUi)
  *    - chrome://nctalkmedia/content/ the local image cache <profile>/nctalk-media (see talkMedia.sys.mjs).
  *      It is emptied at start and at shutdown.
+ *    - chrome://nctalkcall/content/ the call window and the ring window (call/, see talkCall.sys.mjs). As chrome
+ *      pages they get the camera and microphone without a prompt; Thunderbird has no prompt for other pages.
  */
 var { ExtensionCommon } = ChromeUtils.importESModule("resource://gre/modules/ExtensionCommon.sys.mjs");
 var { IMServices } = ChromeUtils.importESModule("resource:///modules/IMServices.sys.mjs");
@@ -44,6 +46,7 @@ function registerChrome(rootURI) {
   for (const entry of [
     ["content", "nctalkstyle", "msgstyle/"],
     ["content", "nctalkmedia", mediaURL],
+    ["content", "nctalkcall", "call/"],
   ]) {
     try {
       handles.push(aomStartup.registerChrome(manifestURI, [entry]));
@@ -175,7 +178,12 @@ this.talkChat = class extends ExtensionCommon.ExtensionAPI {
   onShutdown(isAppShutdown) {
     clearMedia();
     if (isAppShutdown) {
-      return;
+      return; // the call window closes with Thunderbird and leaves the call
+    }
+    try {
+      ChromeUtils.importESModule("resource://nctalk/modules/talkCall.sys.mjs").shutdownCalls();
+    } catch (e) {
+      console.error("nctalk: calls", e);
     }
     this._chrome?.destruct();
     this._chrome = null;

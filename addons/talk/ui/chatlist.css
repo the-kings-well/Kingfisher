@@ -1299,3 +1299,57 @@ richlistitem[nctalk-thread] .nctalk-avatar[data-kind="thread"] {
   font-family: var(--nctalk-font);
   font-size: 13px;
 }
+/* Call bar at the top of a Talk conversation, and the call marker in the list (modules/talkUiCall.sys.mjs). */
+.nctalk-call-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  font-family: var(--nctalk-font);
+  font-size: 13px;
+}
+.nctalk-call-bar[hidden],
+.nctalk-call-btn[hidden] {
+  display: none;
+}
+.nctalk-call-bar[active] {
+  background: color-mix(in srgb, #2e9e5b 14%, transparent);
+}
+.nctalk-call-status {
+  font-weight: 600;
+}
+.nctalk-call-spacer {
+  flex: 1;
+}
+.nctalk-call-btn {
+  appearance: none;
+  margin: 0;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.nctalk-call-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.nctalk-call-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.nctalk-call-btn:is(.join, .join-video) {
+  border-color: transparent;
+  background: #2e9e5b;
+  color: #fff;
+}
+.nctalk-call-btn.leave {
+  border-color: transparent;
+  background: #d93b3b;
+  color: #fff;
+}
+richlistitem[is="chat-imconv-richlistitem"][nctalk-call] .convDisplayName::after {
+  content: " 📞";
+}

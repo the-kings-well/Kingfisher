@@ -49,6 +49,7 @@ import {
   removeTickObserver,
 } from "./talkUiMessages.sys.mjs";
 import { buildPanel } from "./talkUiPicker.sys.mjs";
+import { removeCalls, setupCalls, updateListMarkers } from "./talkUiCall.sys.mjs";
 import { installDndFilter, removeDndFilter, removeStatusBar, setupStatusBar } from "./talkUiStatus.sys.mjs";
 export { sortKey, compareKeys, SECTIONS } from "./talkUiList.sys.mjs";
 export { pillParts } from "./talkUiMessages.sys.mjs";
@@ -105,6 +106,7 @@ function onLoadWindow(win) {
         const t0 = win.performance.now();
         markSections(group);
         updateContacts(list);
+        updateListMarkers(win);
         countListPass(win.performance.now() - t0);
       });
     }
@@ -211,6 +213,7 @@ function onLoadWindow(win) {
     ["list order", () => resort(group)],
     ["sections", () => markSections(group)],
     ["contacts", () => updateContacts(list)],
+    ["calls", () => setupCalls(win)],
   ]) {
     try {
       fn();
@@ -349,6 +352,7 @@ function onUnloadWindow(win, restore = false) {
     return;
   }
   windows.delete(win);
+  removeCalls(win, restore);
   st.ac.abort(); // all listeners of this window (see signalOf)
   st.observer?.disconnect();
   st.nickObserver?.disconnect();

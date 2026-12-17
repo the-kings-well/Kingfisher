@@ -22,3 +22,5 @@ user_pref("extensions.update.enabled", false);
 user_pref("app.normandy.enabled", false);
 user_pref("mail.inline_attachments", true);
 user_pref("mail.provider.suppress_dialog_on_startup", true);
+user_pref("media.navigator.streams.fake", true);
+user_pref("media.peerconnection.ice.loopback", true);

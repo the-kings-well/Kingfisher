@@ -9,6 +9,8 @@ Kingfisher Talk shows Nextcloud Talk chats in the Thunderbird Chat tab.
 - **Live updates:** new messages and reactions show immediately when the server has Client Push. See
   [New messages](#new-messages).
 - **Status:** your Nextcloud status and the status of other people.
+- **Calls:** audio and video calls in a separate call window, and a ring window for incoming calls. See
+  [Calls](#calls).
 
 ```mermaid
 flowchart LR
@@ -17,6 +19,7 @@ flowchart LR
     account["Account<br>talkAccount, talkStatus,<br>talkFiles, talkCustomEmoji,<br>talkStickers, talkGifs"]
     api["HTTP<br>talkApi"]
     cache["Image cache<br>talkMedia"]
+    callwin["Call and ring windows<br>talkCall, talkCallEngine,<br>talkCallSignaling"]
   end
   subgraph nextcloud["Your Nextcloud server"]
     talk["Talk"]
@@ -24,7 +27,15 @@ flowchart LR
     presence["Status, avatars"]
     giphyapp["GIPHY app<br>(optional)"]
   end
+  hpb["Signaling server (HPB)<br>and media server (optional)"]
+  stun["STUN and TURN servers"]
+  peers["Other people in the call"]
   ui --> account
+  ui --> callwin
+  callwin --> api
+  callwin -->|"wss, ticket"| hpb
+  callwin -->|"WebRTC"| stun
+  callwin -->|"WebRTC (without a media server)"| peers
   account --> api
   ui --> cache
   api -->|"HTTPS, app password"| talk
@@ -50,8 +61,16 @@ The add-on connects only to your Nextcloud server. It connects to other services
 | Your Nextcloud server      | Always                                               | Messages, files, status, push, GIF searches (GIPHY app)      |
 | Google (fonts.gstatic.com) | After **Enable stickers**                            | The sticker images that you look at or send, your IP address |
 | GIPHY                      | With your own API key, after **Enable GIPHY search** | Your search words, your IP address                           |
+| Signaling server (HPB)     | In a call, when the admin installed an HPB           | A ticket from your server, call signaling, your IP address   |
+| Media server (HPB)         | In a call, when the HPB has a media server           | Your audio and video, your IP address                        |
+| STUN and TURN servers      | In a call                                            | Your IP address. TURN: your audio and video, encrypted       |
+| Other people in the call   | In a call without a media server                     | Your audio and video, your IP address                        |
 
 When the admin installs the GIPHY app on Nextcloud, the server sends the GIF searches to GIPHY with the admin's key.
+
+The admin sets the signaling, media, STUN and TURN servers in the Talk settings. They can be other hosts than your
+Nextcloud server. The default STUN server of Nextcloud is `stun.nextcloud.com`. The add-on sends your app password
+only to your Nextcloud server, never to these servers.
 
 A sticker or GIF that you send goes into your private attachment folder first. The other people load it from
 Nextcloud only.
@@ -65,6 +84,9 @@ Nextcloud only.
 - **Logs:** Logs never contain message text, file names or credentials. The account setting **Debug log** adds only
   counts and times.
 - **Cache:** Chat pictures are in `<profile>/nctalk-media`. The add-on empties this folder at each start and stop.
+- **Camera and microphone:** The add-on uses them only while the call window is open. Closing the call window leaves
+  the call.
+- **Call session:** The cookies of a call stay in memory. The add-on deletes them when you leave the call.
 
 ## New messages
 
@@ -80,6 +102,28 @@ Nextcloud only.
   a reply or a reaction to you. The add-on then checks that chat immediately.
 - **Push connection:** The add-on opens the push websocket (`wss`) only to the host of your server. It sends your
   login name and app password on this connection, because `notify_push` requires them.
+
+## Calls
+
+- **Start a call:** open the chat, then click **Audio call** or **Video call** in the call bar above the messages.
+- **Join a call:** a chat with a call in progress shows 📞 in the chat list. Click **Join call** or **Join with
+  video** in the call bar.
+- **Incoming call:** a ring window opens when Talk notifies you of a call. Click **Video**, **Audio** or
+  **Decline**. The ring stops after 45 s, when the call ends, or when you join on another device.
+- **In the call:** the call window shows a tile for each person. The call bar in the chat has **Mute**, **Show
+  call** and **Leave**. In the call window, **Ctrl+M** turns the microphone on or off, and **Ctrl+E** turns the
+  camera on or off. To select the microphone, camera and speaker, click **Devices** in the call window.
+- **One call at a time:** when you start a second call, the add-on asks you to leave the first call.
+- **Screen sharing:** you can see a screen that another person shares. You cannot share your screen.
+
+Calls with many people need a High Performance Backend (HPB) on the Nextcloud server.
+
+Calls are not possible in these cases:
+
+- The admin turned off calls in Talk.
+- The server encrypts calls end to end.
+- The account setting **Sending** is **Note to self** (safe mode).
+- The room permissions do not let you start or join calls.
 
 ## Stickers and GIFs
 

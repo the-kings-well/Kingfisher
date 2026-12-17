@@ -12,16 +12,21 @@ Run: python3 -I devtest/mockserver.py [--delay-ms 120]
 import argparse
 import base64
 import hashlib
+import itertools
 import json
 import os
 import re
 import ssl
 import struct
+import sys
 import threading
 import time
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mockcall  # noqa: E402 - after the path (python3 -I does not add the script folder)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUN = os.path.join(HERE, "run")
@@ -36,6 +41,7 @@ DELAY = 0.0
 REQLOG = []
 PUSH = []  # notify_push websocket clients: {"w": wfile, "lock": Lock}
 NOTIFS = []  # Nextcloud notifications of "me" (the newest last)
+NOTIF_IDS = itertools.count(1)  # ids only grow, also when notifications are removed
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MENTIONS_SENT = []  # messages with mentions that the add-on sent (e2e: /_test/mentions)
 BIG_ROOM = 1200  # messages in "Big Room"
@@ -337,7 +343,7 @@ class State:
         return self.message(token, m)
 
     def room_out(self, r):
-        out = {k: v for k, v in r.items() if k != "members"}
+        out = {k: v for k, v in r.items() if k != "members" and not k.startswith("_")}
         if r["type"] == 1:  # includeStatus: the partner's status
             u = self.ustatus.get(r["name"], {"status": "offline"})
             out.update(
@@ -431,6 +437,7 @@ class H(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
     def handle_one(self):
+        self.__dict__.pop("_call_body", None)  # mockcall.body(): one body for each request of the connection
         t0 = time.time()
         u = urlparse(self.path)
         q = {k: v[-1] for k, v in parse_qs(u.query).items()}
@@ -631,6 +638,8 @@ class H(BaseHTTPRequestHandler):
     def route(self, p, q):
         SP1, SP4 = "/ocs/v2.php/apps/spreed/api/v1", "/ocs/v2.php/apps/spreed/api/v4"
         m = self.command
+        if mockcall.route(self, p, q):
+            return None
         if p.startswith(ME_DAV) and self.webdav(m, unquote(p.rstrip("/"))) is not False:
             return None
         if p == "/ocs/v2.php/apps/files_sharing/api/v1/shares":
@@ -770,7 +779,10 @@ class H(BaseHTTPRequestHandler):
                                 "rich-object-sharing",
                                 "chat-get-context",
                             ],
-                            "config": {"chat": {"max-length": 32000}},
+                            "config": {
+                                "chat": {"max-length": 32000},
+                                "call": {"enabled": True, "recording-consent": 0},
+                            },
                         },
                     }
                 },
@@ -807,6 +819,7 @@ class H(BaseHTTPRequestHandler):
                     "displayName": PEOPLE.get(a, a),
                     "participantType": 3,
                     "attendeeId": i,
+                    "sessionIds": mockcall.session_ids(parts[-2], a),
                 }
                 if inc:
                     u = S.ustatus.get(a, {"status": "offline"})
@@ -875,7 +888,7 @@ class H(BaseHTTPRequestHandler):
     def notify(self, tok, subject):
         NOTIFS.append(
             {
-                "notification_id": len(NOTIFS) + 1,
+                "notification_id": next(NOTIF_IDS),
                 "app": "spreed",
                 "user": "me",
                 "datetime": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()),
@@ -1004,6 +1017,22 @@ def ws_send(client, data, op=1):
             pass
 
 
+def notify_call(tok, actor):
+    """Talk rings "me": a call notification and a push."""
+    NOTIFS.append(
+        {
+            "notification_id": next(NOTIF_IDS),
+            "app": "spreed",
+            "user": "me",
+            "datetime": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()),
+            "object_type": "call",
+            "object_id": tok,
+            "subject": f"{PEOPLE.get(actor, actor)} wants to talk with you",
+        }
+    )
+    push_all("notify_notification")
+
+
 def push_all(text):
     for c in list(PUSH):
         ws_send(c, text)
@@ -1016,6 +1045,7 @@ def main():
     ap.add_argument("--port", type=int, default=8443)
     a = ap.parse_args()
     DELAY = a.delay_ms / 1000
+    mockcall.setup(S, NOTIFS, notify_call, ws_send, PEOPLE)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(os.path.join(RUN, "cert.pem"), os.path.join(RUN, "key.pem"))

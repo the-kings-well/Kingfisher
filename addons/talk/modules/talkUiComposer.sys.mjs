@@ -8,6 +8,7 @@ import { MEDIA_MAX, mediaURL } from "./talkMedia.sys.mjs";
 import { diag, layoutReport } from "./talkDiag.sys.mjs";
 import { renderText } from "./talkFormat.sys.mjs";
 import { cell, h, signalOf, talkConvOf, watchActivity } from "./talkUiCommon.sys.mjs";
+import { updateCallBar } from "./talkUiCall.sys.mjs";
 
 const ATTACH_MAX = 100 * 1024 * 1024;
 
@@ -398,6 +399,11 @@ function updateConvView(view, st) {
     }
   }
   updateReplyBanner(view);
+  try {
+    updateCallBar(view);
+  } catch (e) {
+    console.error("nctalk: call bar", e);
+  }
   if (c) {
     const win = view.ownerDocument.defaultView;
     win.requestAnimationFrame(() => diag("view", layoutReport(view)));

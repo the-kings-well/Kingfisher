@@ -3,14 +3,15 @@
 The test environment uses a separate Thunderbird profile and a fake Talk server. It never uses your Thunderbird
 profile or a real Nextcloud account.
 
-| File            | Function                                                                                                            |
-| --------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `e2e/`          | Regression tests. Each run makes a new profile in `run/e2e/` and starts the fake server and a headless Thunderbird. |
-| `mockserver.py` | The fake Talk server on `https://127.0.0.1:8443`, with test people, rooms and messages.                             |
-| `tb.sh`         | Starts a test Thunderbird (profile `run/profile`, Marionette port 2829).                                            |
-| `stop.sh`       | Stops the test Thunderbird.                                                                                         |
-| `setup.py`      | Trusts the test certificate, makes the test account and opens the Chat tab.                                         |
-| `measure.py`    | Probes that print times and counts: `picker`, `thread`, `load`, `start`, `open TOKEN`, `shot NAME`.                 |
+| File            | Function                                                                                                             |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `e2e/`          | Regression tests. Each run makes a new profile in `run/e2e/` and starts the fake server and a headless Thunderbird.  |
+| `mockserver.py` | The fake Talk server on `https://127.0.0.1:8443`, with test people, rooms and messages.                              |
+| `mockcall.py`   | Calls in the fake server: conversation sessions, call flags, Talk signaling and a fake HPB with a fake media server. |
+| `tb.sh`         | Starts a test Thunderbird (profile `run/profile`, Marionette port 2829).                                             |
+| `stop.sh`       | Stops the test Thunderbird.                                                                                          |
+| `setup.py`      | Trusts the test certificate, makes the test account and opens the Chat tab.                                          |
+| `measure.py`    | Probes that print times and counts: `picker`, `thread`, `load`, `start`, `open TOKEN`, `shot NAME`.                  |
 
 ## Run the e2e tests
 
@@ -19,6 +20,24 @@ pytest addons/talk/devtest/e2e
 ```
 
 `make check` also runs these tests.
+
+## Call tests
+
+`e2e/test_calls.py` makes a call between two logins in the same test Thunderbird: the account of "me" and a call
+window with the login "alex". The test profile uses fake media devices (`media.navigator.streams.fake`) and ICE on
+127.0.0.1 (`media.peerconnection.ice.loopback`), so real audio and video flow between the two windows.
+
+The fake server has these controls for calls:
+
+| Request                                   | Function                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------- |
+| `POST /_test/signaling-mode {"mode": …}`  | `internal` (Talk signaling), `hpb` (fake HPB) or `hpb-mcu` (with media server). |
+| `POST /_test/ring {"token", "actor"}`     | The actor starts a call: a call notification for "me" and a push.               |
+| `POST /_test/endcall {"token"}`           | The call ends for all people.                                                   |
+| `GET /_test/call?token=…`                 | Who is in the call, with the call flags.                                        |
+| `POST /_test/displayname {"uid", "name"}` | Another display name (hostile names).                                           |
+
+The fake media server works for two people only.
 
 ## Run Thunderbird manually
 

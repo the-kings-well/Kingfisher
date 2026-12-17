@@ -41,7 +41,7 @@ export default [
   {
     // Mozilla's rules for chrome code: no HTML from strings into the DOM (innerHTML, insertAdjacentHTML,
     // document.write, ...) unless it is escaped or sanitized. The add-on shows other people's chat content.
-    files: ["addons/*/modules/**/*.mjs", "addons/*/api/**/*.js"],
+    files: ["addons/*/modules/**/*.mjs", "addons/*/call/**/*.mjs", "addons/*/api/**/*.js"],
     plugins: { "no-unsanitized": nounsanitized },
     rules: {
       "no-unsanitized/method": "error",
@@ -49,7 +49,7 @@ export default [
     },
   },
   {
-    files: ["addons/*/modules/**/*.mjs", "*.mjs"],
+    files: ["addons/*/modules/**/*.mjs", "addons/*/call/**/*.mjs", "*.mjs"],
     languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: { ...globals.browser, ...mozilla } },
   },
   {

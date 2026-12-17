@@ -170,6 +170,7 @@ export const PushMethods = {
       const { data } = await this._api.ocs("GET", NOTIFICATIONS, { signal: this._abort?.signal });
       tokens = newTalkTokens(data, this._pushSeen || 0);
       this._pushSeen = Math.max(this._pushSeen || 0, maxId(data));
+      this._ringFromNotifications?.(data); // a call notification of a room that has a call already: ring (talkCall)
     } catch (e) {
       all = !this._stopped; // which conversation is unknown: all open ones
     }

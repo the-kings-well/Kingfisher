@@ -139,6 +139,9 @@ def tb():
         # Google stickers and GIPHY: the fake server (the add-on reads these prefs only when they are set)
         f.write(f'user_pref("extensions.nctalk.test.stickerBase", "{SERVER}/_test/noto");\n')
         f.write(f'user_pref("extensions.nctalk.test.giphyBase", "{SERVER}/_test/giphy");\n')
+        # Calls: fake camera and microphone, WebRTC on 127.0.0.1 (no network interface needed)
+        f.write('user_pref("media.navigator.streams.fake", true);\n')
+        f.write('user_pref("media.peerconnection.ice.loopback", true);\n')
     shutil.copy(build_xpi(), os.path.join(PROFILE, "extensions", ADDON_ID + ".xpi"))
 
     log = open(os.path.join(E2E, "mockserver.log"), "w")

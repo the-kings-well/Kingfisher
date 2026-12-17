@@ -220,4 +220,6 @@ export const IMServices = {
   tags: { defaultTag: { id: 1 } },
 };
 export const setTimeout = () => 0,
-  clearTimeout = () => {};
+  clearTimeout = () => {},
+  setInterval = () => 0,
+  clearInterval = () => {};

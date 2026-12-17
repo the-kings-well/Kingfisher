@@ -39,6 +39,7 @@ import { GifMethods } from "./talkGifs.sys.mjs";
 import { AvatarMethods } from "./talkAvatars.sys.mjs";
 import { MentionMethods, mentionText } from "./talkMentions.sys.mjs";
 import { PushMethods } from "./talkPush.sys.mjs";
+import { CallMethods } from "./talkCall.sys.mjs";
 export { folderPrivacy, safeFileName } from "./talkFiles.sys.mjs";
 import * as fmt from "./talkFormat.sys.mjs";
 import { loadEmoji } from "./talkEmoji.sys.mjs";
@@ -857,6 +858,7 @@ TalkAccount.prototype = {
       throw new TalkError("config", 0, "Nextcloud Talk is not enabled on this server.");
     }
     this._features = new Set(spreed.features || []);
+    this._initCalls(spreed.config); // calls and ringing (talkCall)
     const us = caps.data?.capabilities?.user_status;
     this._userStatusCaps = us?.enabled ? us : null; // Nextcloud's user status app (talkStatus.sys.mjs)
     if (this._features.has("note-to-self")) {
@@ -929,6 +931,7 @@ TalkAccount.prototype = {
 
   _stop() {
     this._stopped = true;
+    this._stopCalls(false);
     this._stopPush();
     this._stopPresence();
     clearTimeout(this._tickTimer);
@@ -961,6 +964,7 @@ TalkAccount.prototype = {
   },
 
   disconnect() {
+    this._stopCalls(true);
     this._stop();
     this._setLeft(true);
     this.reportDisconnecting(Ci.prplIAccount.NO_ERROR, "");
@@ -968,6 +972,7 @@ TalkAccount.prototype = {
   },
 
   unInit() {
+    this._stopCalls(true);
     this._stop();
     for (const conv of this._convs.values()) {
       clearTimeout(conv._readTimer);
@@ -1213,6 +1218,7 @@ TalkAccount.prototype = {
 
   async _processRoom(room, initial) {
     this._rooms.set(room.token, room);
+    this._callRoomUpdate(room);
     if (room.type === T.CHANGELOG && !this.getBool("showChangelog")) {
       return;
     }
@@ -2520,4 +2526,5 @@ Object.assign(
   StatusMethods,
   MentionMethods,
   PushMethods,
+  CallMethods,
 );

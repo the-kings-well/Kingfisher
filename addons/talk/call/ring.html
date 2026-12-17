@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src chrome:; img-src chrome:; style-src chrome:" />
+    <title>Incoming call</title>
+    <link rel="stylesheet" href="call.css" />
+    <script type="module" src="ring.mjs"></script>
+  </head>
+  <body class="ring">
+    <div id="ring-who">
+      <div id="ring-avatar" class="avatar"></div>
+      <div>
+        <div id="ring-name"></div>
+        <div id="ring-text"></div>
+      </div>
+    </div>
+    <div id="ring-busy" hidden>You are in another call. Accepting leaves it.</div>
+    <div class="row">
+      <button id="accept-video" class="accept" type="button" title="Accept with video">
+        <img alt="" src="icons/camera.svg" /> Video
+      </button>
+      <button id="accept-audio" class="accept" type="button" title="Accept with audio only">
+        <img alt="" src="icons/phone.svg" /> Audio
+      </button>
+      <button id="decline" class="danger" type="button" title="Decline">
+        <img alt="" src="icons/hangup.svg" /> Decline
+      </button>
+    </div>
+  </body>
+</html>
