@@ -220,11 +220,12 @@ def main():
     xpi = os.path.join(args.out, f"{NAME}-{data['version']}.xpi")
     with zipfile.ZipFile(xpi, "w") as z:
         add(z, "manifest.json", (json.dumps(data, indent=2) + "\n").encode())
+        add(z, "LICENSE", read(path("..", "..", "LICENSE")))
         for f in FILES:
             add(z, f, config.encode() if f == "modules/talkConfig.sys.mjs" else read(path(f)))
         for f in fonts:
             add(z, "msgstyle/fonts/" + f, read(os.path.join(fonts_dir, f)), compress=not f.endswith(".woff2"))
-    print(f"{xpi}: version {data['version']}, {len(FILES) + 1} files, {len(fonts)} fonts")
+    print(f"{xpi}: version {data['version']}, {len(FILES) + 2} files, {len(fonts)} fonts")
     settings = {"server": args.default_server, "library": args.library_folder, "emoji": args.emoji_folder}
     print("  organisation settings: " + ", ".join(f"{k} {v or '-'}" for k, v in settings.items()))
 

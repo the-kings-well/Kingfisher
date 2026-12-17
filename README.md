@@ -53,6 +53,15 @@ An organisation build does not update automatically. Install each new version ag
 
 Public releases are generic builds without organisation settings. Never put passwords or API keys into `config.mk`.
 
+## Licence
+
+Copyright (c) 2026 Michael King (KingsWell).
+
+- Code: [Mozilla Public License 2.0](LICENSE).
+- Names and logos: see [TRADEMARKS.md](TRADEMARKS.md).
+- Third-party files have their own licences: gemoji data (MIT, `addons/talk/vendor/gemoji/LICENSE`) and the Fluent
+  Emoji fonts (MIT, `addons/talk/msgstyle/fonts/LICENSE-*`).
+
 ## Contributing
 
 Development, checks, security and releases: see [CONTRIBUTING.md](CONTRIBUTING.md).
