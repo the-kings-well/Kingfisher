@@ -104,8 +104,8 @@ The release notes are the subjects of the `feat`, `fix` and `perf` commits that 
 previous tag of the add-on.
 
 The workflow "Update feeds" (`.github/workflows/feeds.yml`) makes the update feeds again from all releases after each
-release. A feed contains only immutable releases. Thunderbird reads the feeds and the XPI files only
-when the repository is public.
+release. A feed contains only immutable releases. Each XPI of a public repository has a build provenance
+(`gh attestation verify`). Thunderbird reads the feeds and the XPI files only when the repository is public.
 
 Settings in the GitHub repository:
 

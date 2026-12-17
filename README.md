@@ -18,6 +18,13 @@ Thunderbird installs new releases automatically from the update feed of the add-
 
 ### Check a download
 
+Each release has a build provenance from GitHub. It shows that the release workflow made the XPI from the tagged
+commit of this repository. To check it, use the [GitHub CLI](https://cli.github.com/):
+
+```sh
+gh attestation verify kingfisher-talk-1.0.2.xpi --repo the-kings-well/Kingfisher
+```
+
 The builds are reproducible: you can build the XPI of a release again and compare it. See
 [CONTRIBUTING.md](CONTRIBUTING.md#reproducible-builds).
 

@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -45,6 +47,18 @@ jobs:
           # A generic build. Public releases never contain organisation settings (config.mk).
           tools/dev.sh run env GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
             python3 -I tools/release.py build "$ADDON" "$VERSION"
+
+      # Build provenance: a signed statement that this workflow run made the XPI from this commit.
+      # Check: gh attestation verify <xpi> --repo <owner>/<repo>. GitHub offers it for private repos on Enterprise only.
+      - name: Provenance
+        if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: addons/${{ env.ADDON }}/dist/kingfisher-${{ env.ADDON }}-${{ env.VERSION }}.xpi
+
+      - name: No provenance
+        if: github.event.repository.visibility != 'public'
+        run: echo "::warning::The repository is private. The XPI has no build provenance."
 
       - name: GitHub release
         run: |
