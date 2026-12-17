@@ -153,12 +153,23 @@ export function renderText(text, params, markdown = false) {
   // eslint-disable-next-line no-control-regex -- remove the stash marker from the input
   let s = escapeHTML(String(text ?? "").replace(/\u0000/g, ""));
   const p = params && !Array.isArray(params) ? params : {};
+  const used = new Set();
   // Placeholders survive escaping ({, }, -, _ are not escaped).
-  s = s.replace(/\{([a-zA-Z0-9_-]+)\}/g, (m, key) => (key in p ? stash.put(renderParam(p[key])) : m));
+  s = s.replace(/\{([a-zA-Z0-9_-]+)\}/g, (m, key) => {
+    if (!(key in p)) {
+      return m;
+    }
+    used.add(key);
+    return stash.put(renderParam(p[key]));
+  });
   if (markdown) {
     s = renderMarkdown(s, stash);
   }
-  return stash.restore(s);
+  // A file with a caption: Talk sends the caption as the text and the file as a parameter without a placeholder.
+  const files = Object.keys(p)
+    .filter(key => !used.has(key) && p[key]?.type === "file")
+    .map(key => renderParam(p[key]));
+  return [stash.restore(s), ...files].filter(Boolean).join("<br>");
 }
 
 /** "👍 3 · ❤️ 1", own reactions bold. */
@@ -266,6 +277,17 @@ export function selfTest() {
     '📎 <a href="https://h/f/1">a.gif</a>',
   );
   eq("file js link refused", renderText("{file}", { file: { type: "file", name: "a", link: "javascript:x" } }), "📎 a");
+  eq(
+    "file with caption",
+    renderText("see **this**", { file: { type: "file", name: "a.xpi", link: "https://h/f/1" } }, true),
+    'see <b>this</b><br>📎 <a href="https://h/f/1">a.xpi</a>',
+  );
+  eq(
+    "file without placeholder, empty text",
+    renderText("", { file: { type: "file", name: "a.xpi", link: "https://h/f/1" } }),
+    '📎 <a href="https://h/f/1">a.xpi</a>',
+  );
+  eq("only files are added", renderText("hi", { "mention-user1": { type: "user", id: "bob", name: "Bob" } }), "hi");
   eq("md code", renderText("a `**b**` **c**", [], true), "a <code>**b**</code> <b>c</b>");
   eq("md block", renderText("```\n<x>\n```", [], true), "<pre>&lt;x&gt;</pre>");
   eq("md link", renderText("[t](https://e.x/a)", [], true), '<a href="https://e.x/a">t</a> (→ e.x)');
