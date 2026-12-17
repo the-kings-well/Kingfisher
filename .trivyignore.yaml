@@ -184,7 +184,7 @@ vulnerabilities:
     paths: ["usr/local/bin/gitleaks"]
     statement: "gitleaks v8.30.1 (the latest release) is built with an old Go. It scans local files offline; the vulnerable code (net/http, crypto/ssh, x/text, XML) gets no network or protocol input here."
     expired_at: 2027-03-31
-  # trivy: 5 findings
+  # trivy: 6 findings
   - id: CVE-2026-97044
     paths: ["usr/local/bin/trivy"]
     statement: "Trivy v0.77.0 (the latest release) is built with Go 1.27.4. It only downloads its database over TLS from its registry. Fixed in Go 1.27.5: update Trivy when a release has it (cosign check first)."
@@ -202,6 +202,10 @@ vulnerabilities:
     statement: "Trivy v0.77.0 (the latest release) is built with Go 1.27.4. It only downloads its database over TLS from its registry. Fixed in Go 1.27.5: update Trivy when a release has it (cosign check first)."
     expired_at: 2027-01-31
   - id: CVE-2026-97053
+    paths: ["usr/local/bin/trivy"]
+    statement: "Trivy v0.77.0 (the latest release) is built with Go 1.27.4. It only downloads its database over TLS from its registry. Fixed in Go 1.27.5: update Trivy when a release has it (cosign check first)."
+    expired_at: 2027-01-31
+  - id: CVE-2026-97050
     paths: ["usr/local/bin/trivy"]
     statement: "Trivy v0.77.0 (the latest release) is built with Go 1.27.4. It only downloads its database over TLS from its registry. Fixed in Go 1.27.5: update Trivy when a release has it (cosign check first)."
     expired_at: 2027-01-31
