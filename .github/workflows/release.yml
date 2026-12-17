@@ -1,5 +1,5 @@
 # Releases one add-on. Trigger: the tag <addon>-v<version>, for example talk-v1.0.0.
-# Makes the GitHub release with the XPI and updates the update feed of the add-on (release <addon>-updates).
+# Makes the GitHub release with the XPI, then publishes the update feeds again (feeds.yml).
 # Thunderbird reads the feed only when the repository is public.
 name: Release
 
@@ -52,15 +52,10 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "addons/$ADDON/dist/kingfisher-$ADDON-$VERSION.xpi" \
             --title "Kingfisher $ADDON $VERSION" --notes-file notes.md
 
-      - name: Update feed
-        run: |
-          feed="$ADDON-updates"
-          mkdir -p feed
-          if gh release view "$feed" > /dev/null 2>&1; then
-            gh release download "$feed" --pattern updates.json --dir feed
-          else
-            gh release create "$feed" --title "Kingfisher $ADDON: update feed" --latest=false \
-              --notes "Thunderbird reads updates.json in this release to find new versions."
-          fi
-          python3 -I tools/release.py updates "$ADDON" "$VERSION" feed/updates.json
-          gh release upload "$feed" feed/updates.json --clobber
+  feeds:
+    needs: release
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/feeds.yml # zizmor: ignore[self-repository]

@@ -84,21 +84,39 @@ Sign commits and tags on your local computer. Never put a private key into CI.
 
 ## Release
 
+Each add-on has its own version (`addons/<addon>/manifest.json`) and its own tags `<addon>-v<version>`.
+
 1. Set the version in `addons/<addon>/manifest.json`. Merge the change into `main`.
 2. Install the build of `main` in your Thunderbird and test it.
-3. Push the tag `<addon>-v<version>`, for example `talk-v1.0.1`.
+3. Push a signed tag `<addon>-v<version>`, for example `talk-v1.0.1`. Push only the tag: the workflow makes the
+   GitHub release. The tag version must be the manifest version.
 
 ```mermaid
 flowchart LR
   tag["Tag<br>talk-v1.0.1"] --> ci["CI: make check"]
   ci --> xpi["Generic XPI<br>(no organisation settings)"]
-  xpi --> rel["GitHub release<br>talk-v1.0.1"]
-  xpi --> feed["GitHub release talk-updates<br>updates.json"]
+  xpi --> rel["GitHub release<br>talk-v1.0.1 (immutable)"]
+  rel --> feed["GitHub Pages<br>talk/updates.json"]
   feed -->|"checks every 24 h"| tb["Thunderbird<br>updates the add-on"]
 ```
 
-Thunderbird reads the update feed only when the repository is public. The release notes come from the commit
-messages.
+The release notes are the subjects of the `feat`, `fix` and `perf` commits that change `addons/<addon>/`, since the
+previous tag of the add-on.
+
+The workflow "Update feeds" (`.github/workflows/feeds.yml`) makes the update feeds again from all releases after each
+release. A feed contains only immutable releases. Thunderbird reads the feeds and the XPI files only
+when the repository is public.
+
+Settings in the GitHub repository:
+
+| Setting                                                      | Value                   |
+| ------------------------------------------------------------ | ----------------------- |
+| General → Releases → Release immutability                    | On                      |
+| Pages → Source                                               | GitHub Actions          |
+| Environments → `github-pages` → Deployment branches and tags | Add the tag rule `*-v*` |
+
+Without Pages, a release has no feed: the workflow shows a warning. After you turn Pages on, run "Update feeds" once
+by hand.
 
 ## Coding standards
 

@@ -1,0 +1,62 @@
+# Publishes the update feeds of all add-ons on GitHub Pages: <site>/<addon>/updates.json (tools/release.py feeds).
+# Runs after each release (release.yml), and by hand. Each run makes the feeds again from all releases.
+# Needs GitHub Pages with the source "GitHub Actions". Without it, the feeds are not published and the run shows a
+# warning.
+name: Update feeds
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      pages: ${{ steps.pages.outputs.on }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: GitHub Pages
+        id: pages
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2> /dev/null | grep -qx workflow; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::GitHub Pages is off, or its source is not GitHub Actions. The update feeds are not published."
+          fi
+
+      - name: Feeds
+        if: steps.pages.outputs.on == 'true'
+        run: gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[]' | python3 -I tools/release.py feeds site
+
+      - name: Site
+        if: steps.pages.outputs.on == 'true'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.pages == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
