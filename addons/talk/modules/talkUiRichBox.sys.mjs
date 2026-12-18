@@ -416,6 +416,45 @@ function enterKey(box, event, onEnter) {
   }
 }
 
+// The arrow keys: [direction, granularity] of Selection.modify(). Left and right go by what you see, also in
+// right-to-left text.
+const ARROWS = {
+  ArrowUp: ["backward", "line"],
+  ArrowDown: ["forward", "line"],
+  ArrowLeft: ["left", "character"],
+  ArrowRight: ["right", "character"],
+};
+
+/**
+ * An arrow key moves the cursor with Selection.modify(). Gecko's own cursor move in a contenteditable element of
+ * Thunderbird's main window takes the focus to the spaces toolbar. Shift extends the selection; Ctrl (macOS: Option)
+ * goes by words, Cmd+Left and Cmd+Right on macOS to the ends of the line. Other keys with Ctrl or Cmd (Ctrl+Up:
+ * the previous conversation) stay Thunderbird's. Returns true when it moved the cursor.
+ */
+function arrowKey(box, event) {
+  const mac = globalThis.Services?.appinfo?.OS === "Darwin";
+  const word = mac ? event.altKey : event.ctrlKey;
+  const lineEnd = mac && event.metaKey;
+  const other = mac ? event.ctrlKey : event.altKey || event.metaKey;
+  const [direction, step] = ARROWS[event.key] || [];
+  if (!direction || other || (step === "line" && (word || lineEnd))) {
+    return false;
+  }
+  const granularity = word ? "word" : lineEnd ? "lineboundary" : step;
+  const sel = box.ownerDocument.defaultView.getSelection();
+  const r = rangeIn(box);
+  if (!r) {
+    return false;
+  }
+  const anchor = [sel.anchorNode, sel.anchorOffset];
+  const focus = [sel.focusNode, sel.focusOffset];
+  sel.modify(event.shiftKey ? "extend" : "move", direction, granularity);
+  if (!box.contains(sel.focusNode)) {
+    sel.setBaseAndExtent(...anchor, ...focus); // the first or last line: the cursor stays in the box
+  }
+  return true;
+}
+
 /** Shift+Enter, Ctrl+Enter: a new line. In a list item or a code block a line break in it. */
 function newLineKey(box, event) {
   const r = rangeIn(box);
@@ -526,6 +565,8 @@ export function attachRichBox(view, { onEnter, onPaste }) {
         view.convBrowser.focus();
         view.convBrowser.dispatchEvent(copy);
         box.focus();
+      } else if (arrowKey(box, event)) {
+        event.preventDefault();
       }
     },
     { signal },

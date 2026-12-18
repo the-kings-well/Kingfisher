@@ -514,6 +514,43 @@ resolve({ plain, armed, typing, after, back, inCode, pressed });"""
     assert r["inCode"] == ["code", "ul"] and r["pressed"] == "true", r
 
 
+def test_arrow_keys_keep_the_focus_in_the_input_box(tb):
+    """The arrow keys move the cursor in the input box; the focus stays in the box (not the spaces toolbar)."""
+    r = tb.js(
+        COMPOSE
+        + """
+const at = () => {
+  const s = win.getSelection();
+  return [win.document.activeElement === box, s.focusNode?.nodeValue ?? s.focusNode?.nodeName, s.focusOffset];
+};
+input.value = "```\\nabc\\n{{{\\n\\n}}\\n```\\nlast";
+input.focus();
+const pre = box.querySelector("pre");
+win.getSelection().collapse(pre.firstChild, pre.firstChild.nodeValue.indexOf("{{{") + 1);
+const out = {};
+for (const k of ["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft", "PageUp", "PageDown"]) {
+  press([], k, k);
+  out[k] = at();
+}
+win.getSelection().collapse(box.lastChild.firstChild, 2);
+press(["Shift"], "ArrowLeft", "ArrowLeft");
+out.shift = [win.document.activeElement === box, win.getSelection().toString()];
+input.value = "first";
+win.getSelection().collapse(box.firstChild.firstChild, 2);
+press([], "ArrowUp", "ArrowUp");
+out.firstLine = at();
+input.value = "";
+resolve(out);"""
+    )
+    assert all(v[0] for v in r.values()), r
+    assert r["ArrowUp"][2] == 1 and r["ArrowUp"][1].startswith("abc"), r
+    assert r["ArrowRight"][2] == 2, r
+    assert r["ArrowDown"][2] == r["ArrowUp"][1].index("{{{") + 2, r
+    assert r["ArrowLeft"][2] == r["ArrowDown"][2] - 1, r
+    assert r["shift"] == [True, "a"], r
+    assert r["firstLine"] == [True, "first", 0], "Up on the first line: to the start of the line"
+
+
 def test_push_brings_a_reaction_in_another_chat_at_once(tb):
     """notify_push: a reaction in a chat that is not long-polled shows at once, without a poll tick."""
     r = tb.js("""
