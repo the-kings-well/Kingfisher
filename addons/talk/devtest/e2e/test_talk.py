@@ -1449,11 +1449,14 @@ def test_group_shows_its_next_meeting(tb):
     with open(os.path.join(HOSTILE, "hostile.json"), encoding="utf-8") as f:
         hostile = json.load(f)
     now = int(time.time())
+    soon = now + 25 * 60
+    # Thunderbird runs with the time zone of the tests. Between 23:35 and 00:00 the meeting starts on the next day.
+    soon_day = "Today" if time.localtime(soon)[:3] == time.localtime(now)[:3] else "Tomorrow"
     tb.server(
         "/_test/events",
         [
             {
-                "start": now + 25 * 60,
+                "start": soon,
                 "summary": "Sprint review",
                 "location": f"{SERVER}/call/GroupAlp03",
                 "calendarAppUrl": f"{SERVER}/apps/calendar/edit/abc",
@@ -1496,7 +1499,7 @@ resolve({ soon, label, opened, started, none, bidi, html, pwned: win.nctalkPwned
   injected: doc.querySelectorAll("#nctalk-meeting img, #nctalk-meeting script").length });"""
     )
     assert r["soon"]["title"] == "Sprint review", r
-    assert r["soon"]["when"].startswith("Today · ") and r["soon"]["when"].endswith(" min"), r
+    assert r["soon"]["when"].startswith(f"{soon_day} · ") and r["soon"]["when"].endswith(" min"), r
     assert not r["soon"]["now"], r
     assert r["label"] == "Open in Calendar" and r["opened"] == [f"{SERVER}/apps/calendar/edit/abc"], r
     assert r["started"]["now"] and r["started"]["when"].startswith("Now · started"), r
