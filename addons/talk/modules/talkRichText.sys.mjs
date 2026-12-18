@@ -1,7 +1,9 @@
 /*
  * The text of the input box, as in Teams: the box shows the formatting, Talk gets Markdown. markdownOf() reads the
  * box (a DOM tree) as Markdown. parseMarkdown() makes a tree from Markdown, which the box shows (talkUiRichBox).
- * Both use the same subset: bold, italic, strikethrough, code, code blocks, quotes, lists, links and mentions.
+ * Both use the same subset: bold, italic, strikethrough, code, code blocks (with a language), quotes, lists, links
+ * and mentions. inlineShortcut(), blockShortcut() and fenceOf() find the Markdown that you type, so that the box
+ * can format it at once.
  * The module has no DOM, so that the unit tests can run it without Thunderbird.
  */
 
@@ -9,6 +11,8 @@ const BLOCK = new Set(["div", "p", "blockquote", "ul", "ol", "li", "pre", "h1", 
 const MARKS = { b: "**", strong: "**", i: "*", em: "*", s: "~~", strike: "~~", del: "~~" };
 const HTTP = /^https?:\/\/[^\s]+$/i;
 const SKIP = new Set(["script", "style", "template", "head", "title", "noscript"]); // in a paste: no text
+/** The language of a code block ("```python"): a name for syntax highlighting, as the Talk apps read it. */
+export const CODE_LANGUAGE = /^[\w+#.-]{1,32}$/;
 
 const tagOf = n => (n?.nodeType === 1 ? String(n.localName || n.nodeName || "").toLowerCase() : "");
 const kidsOf = n => [...(n?.childNodes || [])];
@@ -83,6 +87,21 @@ function inline(n) {
   }
 }
 
+/**
+ * The language of a code block in the box (data-lang), or of a paste: <pre class="language-x"> or
+ * <pre><code class="language-x">.
+ */
+function languageOf(pre) {
+  const code = kidsOf(pre).find(n => tagOf(n) === "code");
+  for (const n of [pre, code].filter(Boolean)) {
+    const lang = attr(n, "data-lang") || /(?:^|\s)(?:language|lang)-(\S+)/.exec(attr(n, "class") || "")?.[1] || "";
+    if (CODE_LANGUAGE.test(lang)) {
+      return lang;
+    }
+  }
+  return "";
+}
+
 /** Indent each line after the first by the width of the list sign. */
 function listItem(sign, lines) {
   const pad = " ".repeat(sign.length);
@@ -110,7 +129,7 @@ function blockLines(el) {
     case "li":
       return listItem("- ", lines(el));
     case "pre":
-      return ["```", ...textOf(el).replace(/\n$/, "").split("\n"), "```"];
+      return ["```" + languageOf(el), ...textOf(el).replace(/\n$/, "").split("\n"), "```"];
     default:
       if (/^h[1-6]$/.test(tag)) {
         return lines(el).map(l => (l ? `${"#".repeat(Number(tag[1]))} ${l}` : l));
@@ -246,7 +265,9 @@ export function parseMarkdown(md, labels = []) {
     const line = src[i];
     const end = /^```/.test(line) ? src.findIndex((l, k) => k > i && /^```\s*$/.test(l)) : -1;
     if (end > i) {
-      blocks.push(node("pre", {}, [src.slice(i + 1, end).join("\n")]));
+      const lang = line.slice(3).trim();
+      const attrs = CODE_LANGUAGE.test(lang) ? { "data-lang": lang } : {};
+      blocks.push(node("pre", attrs, [src.slice(i + 1, end).join("\n")]));
       i = end + 1;
       continue;
     }
@@ -273,4 +294,44 @@ export function parseMarkdown(md, labels = []) {
     i++;
   }
   return blocks;
+}
+
+// --- Markdown that you type: the box formats it at once, as in Teams. ---
+
+// Signs around text, at the end of the text before the cursor. The text has no space at its ends, as in
+// inlineRegExp. A sign directly before the first sign makes no match: "***a**" is not "*" and bold.
+const SHORTCUTS = [
+  ["code", /(?<!`)`([^`]*[^`\s][^`]*)`$/u],
+  ["bi", /(?<![*\p{L}\p{N}])\*\*\*([^*\s](?:[^*]*[^*\s])?)\*\*\*$/u],
+  ["b", /(?<!\*)\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/u],
+  ["s", /(?<!~)~~([^~\s](?:[^~]*[^~\s])?)~~$/u],
+  ["i", /(?<![*\p{L}\p{N}])\*([^*\s](?:[^*]*[^*\s])?)\*$/u],
+  ["i", /(?<![_\p{L}\p{N}])_([^_\s](?:[^_]*[^_\s])?)_$/u],
+];
+
+/**
+ * The inline format that the text before the cursor ends with: {start, format, text} (format: b, i, bi, s or code;
+ * start: the index of the first sign), or null.
+ */
+export function inlineShortcut(before) {
+  for (const [format, re] of SHORTCUTS) {
+    const m = re.exec(before);
+    if (m) {
+      return { start: m.index, format, text: m[1] };
+    }
+  }
+  return null;
+}
+
+const BLOCK_SIGNS = { "- ": "ul", "* ": "ul", "1. ": "ol", "> ": "quote" };
+
+/** The block format of a sign at the start of a line ("- ", "1. ", "> "): ul, ol, quote, or null. */
+export function blockShortcut(lineBefore) {
+  return BLOCK_SIGNS[cleanText(lineBefore)] || null;
+}
+
+/** A line that opens a code block ("```" or "```python"): its language ("" for none), or null. */
+export function fenceOf(line) {
+  const m = /^```(.*)$/.exec(cleanText(line).trim());
+  return m && (!m[1] || CODE_LANGUAGE.test(m[1])) ? m[1] : null;
 }

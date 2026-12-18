@@ -4,7 +4,7 @@
  */
 import { attachMentions } from "./talkUiMention.sys.mjs";
 import { acceptFiles, pasteFiles } from "./talkUiDrop.sys.mjs";
-import { attachRichBox, formatBox } from "./talkUiRichBox.sys.mjs";
+import { activeFormats, attachRichBox, formatBox } from "./talkUiRichBox.sys.mjs";
 import { MEDIA_MAX, mediaURL } from "./talkMedia.sys.mjs";
 import { diag, layoutReport } from "./talkDiag.sys.mjs";
 import { cell, h, signalOf, talkConvOf, watchActivity } from "./talkUiCommon.sys.mjs";
@@ -16,18 +16,18 @@ function fireInput(input) {
   input.dispatchEvent(new input.ownerDocument.defaultView.Event("input", { bubbles: true }));
 }
 
-// [label, title, format (formatBox), class, shortcut]. The shortcuts are the ones of Teams; Ctrl+K stays
-// Thunderbird's search.
+// [title, format (formatBox), shortcut]. The icon is ui/icons/fmt-<format>.svg. The shortcuts are the ones of Teams;
+// Ctrl+K stays Thunderbird's search.
 const FORMATS = [
-  ["B", "Bold", "bold", "b", "Ctrl+B"],
-  ["I", "Italic", "italic", "i", "Ctrl+I"],
-  ["S", "Strikethrough", "strike", "s", "Ctrl+Shift+X"],
-  ["</>", "Code", "code"],
-  ["{ }", "Code block", "codeblock"],
-  ["❝", "Quote", "quote"],
-  ["•", "Bulleted list", "ul"],
-  ["1.", "Numbered list", "ol"],
-  ["🔗", "Link", "link"],
+  ["Bold", "bold", "Ctrl+B"],
+  ["Italic", "italic", "Ctrl+I"],
+  ["Strikethrough", "strike", "Ctrl+Shift+X"],
+  ["Code", "code"],
+  ["Code block", "codeblock"],
+  ["Quote", "quote"],
+  ["Bulleted list", "ul"],
+  ["Numbered list", "ol"],
+  ["Link", "link"],
 ];
 
 /** The shortcut of a key event, in the form of FORMATS ("Ctrl+Shift+X"). Cmd on macOS is Ctrl. */
@@ -191,29 +191,50 @@ function editMode(view) {
   return { showEdit, saveEdit };
 }
 
-/** The format row of the box (hidden until you select Format), and the format shortcuts in the box. */
+/**
+ * The format row of the box (hidden until you select Format), and the format shortcuts in the box. A button of a
+ * format that is on at the cursor is selected.
+ */
 function formatRow(box) {
   const doc = box.ownerDocument;
+  const signal = signalOf(doc.defaultView);
   const format = h(doc, "div", { class: "nctalk-format", hidden: "true" });
-  for (const [label, title, kind, cls, shortcut] of FORMATS) {
+  const buttons = new Map();
+  const showActive = () => {
+    const on = activeFormats(box);
+    for (const [kind, button] of buttons) {
+      button.toggleAttribute("selected", on.has(kind));
+      button.setAttribute("aria-pressed", String(on.has(kind)));
+    }
+  };
+  const apply = kind => {
+    formatBox(box, kind);
+    showActive(); // a format with no selection changes no text and no selection
+  };
+  for (const [title, kind, shortcut] of FORMATS) {
     const name = shortcut ? `${title} (${shortcutLabel(shortcut)})` : title;
-    const button = cell(doc, `nctalk-fmt ${cls || kind}`, name, () => formatBox(box, kind), [label]);
+    const icon = h(doc, "span", { class: `nctalk-icon i-fmt-${kind}` });
+    const button = cell(doc, `nctalk-fmt ${kind}`, name, () => apply(kind), [icon]);
+    button.setAttribute("aria-label", name);
     button.addEventListener("mousedown", event => event.preventDefault()); // the box keeps the focus and selection
+    buttons.set(kind, button);
     format.append(button);
   }
   box.addEventListener(
     "keydown",
     event => {
       const shortcut = shortcutOf(event);
-      const item = shortcut && FORMATS.find(f => f[4] === shortcut);
+      const item = shortcut && FORMATS.find(f => f[2] === shortcut);
       if (item) {
         event.preventDefault();
         event.stopPropagation();
-        formatBox(box, item[2]);
+        apply(item[1]);
       }
     },
-    { signal: signalOf(doc.defaultView) },
+    { signal },
   );
+  doc.addEventListener("selectionchange", showActive, { signal });
+  box.addEventListener("input", showActive, { signal });
   return format;
 }
 

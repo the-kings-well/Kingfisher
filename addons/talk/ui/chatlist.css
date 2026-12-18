@@ -991,6 +991,38 @@ chat-conversation[nctalk-view] > .conv-bottom > .conv-counter {
 .nctalk-icon.i-send {
   mask-image: url("icons/send.svg");
 }
+.nctalk-fmt > .nctalk-icon {
+  width: 18px;
+  height: 18px;
+  mask-size: 18px 18px;
+}
+.nctalk-icon.i-fmt-bold {
+  mask-image: url("icons/fmt-bold.svg");
+}
+.nctalk-icon.i-fmt-italic {
+  mask-image: url("icons/fmt-italic.svg");
+}
+.nctalk-icon.i-fmt-strike {
+  mask-image: url("icons/fmt-strike.svg");
+}
+.nctalk-icon.i-fmt-code {
+  mask-image: url("icons/fmt-code.svg");
+}
+.nctalk-icon.i-fmt-codeblock {
+  mask-image: url("icons/fmt-codeblock.svg");
+}
+.nctalk-icon.i-fmt-quote {
+  mask-image: url("icons/fmt-quote.svg");
+}
+.nctalk-icon.i-fmt-ul {
+  mask-image: url("icons/fmt-ul.svg");
+}
+.nctalk-icon.i-fmt-ol {
+  mask-image: url("icons/fmt-ol.svg");
+}
+.nctalk-icon.i-fmt-link {
+  mask-image: url("icons/fmt-link.svg");
+}
 .nctalk-tool {
   min-width: 32px;
   height: 32px;
@@ -1009,18 +1041,15 @@ chat-conversation[nctalk-view] > .conv-bottom > .conv-counter {
   opacity: 1;
 }
 .nctalk-fmt {
-  min-width: 26px;
-  height: 24px;
-  font-size: 12.5px;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 4px;
 }
-.nctalk-fmt.b {
-  font-weight: 700;
-}
-.nctalk-fmt.i {
-  font-style: italic;
-}
-.nctalk-fmt.s {
-  text-decoration: line-through;
+/* A format that is on at the cursor */
+.nctalk-fmt[selected] {
+  opacity: 1;
+  color: var(--nctalk-accent);
+  background: color-mix(in srgb, var(--nctalk-accent) 18%, transparent);
 }
 .nctalk-chip {
   display: inline-flex;

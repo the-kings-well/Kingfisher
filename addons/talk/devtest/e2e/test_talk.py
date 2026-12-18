@@ -431,6 +431,89 @@ resolve(out);"""
     assert not r["img"] and not r["script"] and not r["pwned"], r
 
 
+def test_typed_markdown_becomes_the_format(tb):
+    """Markdown that you type becomes its format at once; Ctrl+Z gives the signs back."""
+    r = tb.js(
+        COMPOSE
+        + """
+const keys = text => { for (const ch of text) press([], ch, ""); };
+const state = () => ({ value: input.value, html: box.innerHTML, text: box.textContent.replace(/\u200b/g, "") });
+const fresh = () => { input.value = ""; input.focus(); };
+fresh();
+keys("Say **hi** and *you*, ~~no~~ and `x` now");
+const inline = { ...state(), b: box.querySelector("b")?.textContent, i: box.querySelector("i")?.textContent,
+  s: box.querySelector("s")?.textContent, code: box.querySelector("code")?.textContent };
+fresh();
+keys("~~no~~");
+press(["Control"], "z", "KeyZ");
+const undo = state();
+fresh();
+keys("- one");
+const ul = state();
+fresh();
+keys("1. one");
+const ol = state();
+fresh();
+keys("> said");
+const quote = state();
+fresh();
+keys("snake_case_name and 2 * 3 * 4");
+const plain = state();
+fresh();
+keys("```python");
+press([], "Enter");
+keys("print(1)");
+const code = { ...state(), lang: box.querySelector("pre")?.dataset.lang };
+input.value = "";
+resolve({ inline, undo, ul, ol, quote, plain, code });"""
+    )
+    i = r["inline"]
+    assert i["value"] == "Say **hi** and *you*, ~~no~~ and `x` now", r
+    assert (i["b"], i["i"], i["s"], i["code"]) == ("hi", "you", "no", "x"), r
+    assert not re.search(r"[*~`]", i["text"]), "the box shows no Markdown signs"
+    assert "<s>" not in r["undo"]["html"] and r["undo"]["text"] == "~~no~~", r
+    assert "<ul><li>one" in r["ul"]["html"] and r["ul"]["value"] == "- one", r
+    assert "<ol><li>one" in r["ol"]["html"] and r["ol"]["value"] == "1. one", r
+    assert "<blockquote" in r["quote"]["html"] and r["quote"]["value"] == "> said", r
+    assert r["plain"]["value"] == "snake_case_name and 2 * 3 * 4" and "<i>" not in r["plain"]["html"], r
+    c = r["code"]
+    assert c["lang"] == "python" and c["value"] == "```python\nprint(1)\n```", r
+
+
+def test_format_buttons_show_the_format_at_the_cursor(tb):
+    """A format button is selected while its format is on at the cursor, also before you type."""
+    r = tb.js(
+        COMPOSE
+        + """
+const keys = text => { for (const ch of text) press([], ch, ""); };
+const on = () => [...v._nctalkCard.format.querySelectorAll(".nctalk-fmt[selected]")].map(b => b.classList[1]);
+input.value = "";
+input.focus();
+keys("plain ");
+const plain = on();
+button("bold").click();
+const armed = on(); // no text yet
+keys("bold");
+const typing = on();
+press(["Control"], "b", "KeyB");
+keys(" after");
+const after = on();
+win.getSelection().collapse(box.querySelector("b").firstChild, 2);
+await sleep(50);
+const back = on();
+input.value = "- item `x`";
+win.getSelection().collapse(box.querySelector("code").firstChild, 1);
+await sleep(50);
+const inCode = on();
+const pressed = button("code").getAttribute("aria-pressed");
+input.value = "";
+resolve({ plain, armed, typing, after, back, inCode, pressed });"""
+    )
+    assert r["plain"] == [] and r["armed"] == ["bold"] and r["typing"] == ["bold"], r
+    assert r["after"] == [] and r["back"] == ["bold"], r
+    assert r["inCode"] == ["code", "ul"] and r["pressed"] == "true", r
+
+
 def test_push_brings_a_reaction_in_another_chat_at_once(tb):
     """notify_push: a reaction in a chat that is not long-polled shows at once, without a poll tick."""
     r = tb.js("""

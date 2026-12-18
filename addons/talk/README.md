@@ -149,6 +149,22 @@ The input box shows the formatting of your message. To format text, select **For
 row: bold, italic, strikethrough, code, code block, quote, bulleted list, numbered list and link. Text that you paste
 from other programs keeps this formatting. Other Talk apps show the same formatting.
 
+You can also type Markdown. The box formats it at once and removes the signs:
+
+| You type                             | Result                        |
+| ------------------------------------ | ----------------------------- |
+| `**text**`                           | **Bold**                      |
+| `*text*` or `_text_`                 | _Italic_                      |
+| `***text***`                         | Bold and italic               |
+| `~~text~~`                           | Strikethrough                 |
+| `` `text` ``                         | Code                          |
+| `- ` or `* ` at the start of a line  | Bulleted list                 |
+| `1. ` at the start of a line         | Numbered list                 |
+| `> ` at the start of a line          | Quote                         |
+| ` ``` ` or ` ```python `, then Enter | Code block, with the language |
+
+To get the signs back, press Ctrl+Z.
+
 | Key                          | Function                                                                            |
 | ---------------------------- | ----------------------------------------------------------------------------------- |
 | Enter                        | Send the message. During an edit: save the edit. In a list or code block: new line. |

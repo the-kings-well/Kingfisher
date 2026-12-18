@@ -4,7 +4,7 @@ import { TalkAccount, setInlineReactions, folderPrivacy, safeFileName, editRefus
 import { TalkApi, TalkError, davPath, normalizeServer, isUserAvatarPath, userAvatarPath } from "./talkApi.js";
 import { avatarURL, clearMedia, mediaDir } from "./talkMedia.js";
 import { sortKey, compareKeys, SECTIONS, pillParts } from "./talkUi.js";
-import { markdownOf, parseMarkdown } from "./talkRichText.js";
+import { blockShortcut, fenceOf, inlineShortcut, markdownOf, parseMarkdown } from "./talkRichText.js";
 import { loadEmoji, searchEmoji } from "./talkEmoji.js";
 import { clearAtFor, clearAtLabel, oneEmoji } from "./talkStatus.js";
 import { mutedMessage, statusText } from "./talkUiStatus.js";
@@ -1269,6 +1269,7 @@ const tagsOf = (trees, out = []) => {
     "1. one\n2. two",
     "3. starts at three",
     "```\nconst a = 1;\n  indented\n```",
+    "```python\nprint(1)\n```",
     "a [link](https://example.com/a?b=1) here",
     "Hi @Alex Example, look",
     "2*3*4 and snake_case_name",
@@ -1309,6 +1310,13 @@ const tagsOf = (trees, out = []) => {
   ok("a picture is its alt text", md(E("img", { alt: "🙂", src: "x" })) === "🙂");
   ok("code with a backtick", md(E("code", {}, "a`b")) === "``a`b``");
   ok("a code block keeps its lines", md(E("pre", {}, "a", E("br"), "  b")) === "```\na\n  b\n```");
+  ok("a code block with a language", md(E("pre", { "data-lang": "js" }, "x")) === "```js\nx\n```");
+  ok(
+    "the language of a pasted code block",
+    md(E("pre", {}, E("code", { class: "hljs language-rust" }, "x"))) === "```rust\nx\n```",
+  );
+  ok("a bad language goes", md(E("pre", { "data-lang": "a b`" }, "x")) === "```\nx\n```");
+  ok("```bad language: no language", !parseMarkdown("```a<b\nx\n```")[0].attrs["data-lang"]);
   ok(
     "a nested list",
     md(E("ul", {}, E("li", {}, "a", E("ul", {}, E("li", {}, "b"))), E("li", {}, "c"))) === "- a\n  - b\n- c",
@@ -1328,6 +1336,41 @@ const tagsOf = (trees, out = []) => {
     JSON.stringify(bad) === '["div","a:https://ok.example"]',
     JSON.stringify(bad),
   );
+}
+
+// 33a. Markdown that you type: the box formats it at once
+{
+  const at = (before, format, text) => {
+    const m = inlineShortcut(before);
+    ok(
+      `typed: ${before}`,
+      format ? m?.format === format && m.text === text && before.slice(m.start).includes(text) : m === null,
+      JSON.stringify(m),
+    );
+  };
+  at("say **hi**", "b", "hi");
+  at("say *hi*", "i", "hi");
+  at("say _hi_", "i", "hi");
+  at("say ***hi***", "bi", "hi");
+  at("say ~~hi~~", "s", "hi");
+  at("run `a*b*`", "code", "a*b*");
+  at("**two words**", "b", "two words");
+  at("**hi*"); // the bold is not complete
+  at("***hi**");
+  at("** hi**");
+  at("2 * 3 *");
+  at("a*b*");
+  at("snake_case_");
+  at("``");
+  at("```");
+  at("plain text");
+  ok("typed: the start of the signs", inlineShortcut("say **hi**").start === 4);
+  ok("typed: - is a list", blockShortcut("- ") === "ul" && blockShortcut("*\u00a0") === "ul");
+  ok("typed: 1. is a numbered list", blockShortcut("1. ") === "ol");
+  ok("typed: > is a quote", blockShortcut("> ") === "quote");
+  ok("typed: text and - is no list", blockShortcut("a - ") === null && blockShortcut("-") === null);
+  ok("typed: ``` opens a code block", fenceOf("```") === "" && fenceOf("```python") === "python");
+  ok("typed: ``` with text is no code block", fenceOf("```a b") === null && fenceOf("a ```") === null);
 }
 
 // 34. every one-to-one chat listed; old ones load their history only when opened

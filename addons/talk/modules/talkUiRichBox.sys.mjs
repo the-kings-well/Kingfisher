@@ -3,9 +3,9 @@
  * and no Markdown signs. The box is a contenteditable <div> in Thunderbird's input area. Thunderbird's text box
  * stays there, hidden, and keeps the text: its value is always the Markdown of the box (talkRichText). So
  * Thunderbird's send (sendMsg, resetInput) and its typing notifications work without change. Code that sets the
- * value (the edit of a message) changes the box too.
+ * value (the edit of a message) changes the box too. Markdown that you type becomes its format at once.
  */
-import { markdownOf, mentionNode, parseMarkdown } from "./talkRichText.sys.mjs";
+import { blockShortcut, fenceOf, inlineShortcut, markdownOf, mentionNode, parseMarkdown } from "./talkRichText.sys.mjs";
 import { h, signalOf, talkConvOf } from "./talkUiCommon.sys.mjs";
 
 // Keys that scroll the messages when the box is empty, as in Thunderbird's own text box.
@@ -250,10 +250,135 @@ export function formatBox(box, kind) {
   }
 }
 
+const STATE_COMMANDS = { bold: "bold", italic: "italic", strike: "strikeThrough" };
+const STATE_TAGS = { code: "code", codeblock: "pre", quote: "blockquote", link: "a" };
+
+/**
+ * The formats (kinds of formatBox) at the cursor of the box, for the format row. Bold, italic and strikethrough come
+ * from the editor: after Ctrl+B with no selection, the text that you type next is bold.
+ */
+export function activeFormats(box) {
+  const on = new Set();
+  const r = rangeIn(box);
+  if (!r) {
+    return on;
+  }
+  const doc = box.ownerDocument;
+  for (const [kind, command] of Object.entries(STATE_COMMANDS)) {
+    try {
+      if (doc.queryCommandState(command)) {
+        on.add(kind);
+      }
+    } catch {
+      // no editor state (the box is not focused): the format is off
+    }
+  }
+  for (const [kind, tag] of Object.entries(STATE_TAGS)) {
+    if (within(box, r.startContainer, tag)) {
+      on.add(kind);
+    }
+  }
+  const list = within(box, r.startContainer, "li")?.parentNode?.localName;
+  if (list === "ul" || list === "ol") {
+    on.add(list);
+  }
+  return on;
+}
+
 /** The text of a code block, with "\n" for each <br>, without the <br> that only keeps the last line open. */
 function codeText(pre) {
   const text = [...pre.childNodes].map(n => (n.localName === "br" ? "\n" : n.textContent)).join("");
   return pre.lastChild?.localName === "br" ? text.replace(/\n$/, "") : text;
+}
+
+/** The line (a block) of the box that contains node n, or null. */
+function lineOf(box, n) {
+  for (let e = n?.nodeType === 1 ? n : n?.parentNode; e && e !== box; e = e.parentNode) {
+    if (BLOCKS.has(e.localName)) {
+      return e;
+    }
+  }
+  return null;
+}
+
+/** Select the range, as the next edit command changes the selection. */
+function select(box, range) {
+  const sel = box.ownerDocument.defaultView.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+const INLINE_TREES = {
+  b: t => ({ tag: "b", attrs: {}, children: [t] }),
+  i: t => ({ tag: "i", attrs: {}, children: [t] }),
+  bi: t => ({ tag: "b", attrs: {}, children: [{ tag: "i", attrs: {}, children: [t] }] }),
+  s: t => ({ tag: "s", attrs: {}, children: [t] }),
+  code: t => ({ tag: "code", attrs: {}, children: [t] }),
+};
+
+/**
+ * Markdown that you typed becomes its format, as in Teams: "**bold**" when you type the last sign, "- ", "1. " and
+ * "> " at the start of a line. The edit commands keep the change in the undo history: Ctrl+Z gives the signs back.
+ */
+function autoFormat(box, event) {
+  if (!/^insert(Composition)?Text$/.test(event.inputType || "")) {
+    return;
+  }
+  const doc = box.ownerDocument;
+  const r = rangeIn(box);
+  const n = r?.endContainer;
+  if (!r?.collapsed || n.nodeType !== 3 || within(box, n, "code") || within(box, n, "pre")) {
+    return;
+  }
+  const line = lineOf(box, n);
+  if (/ $/.test((event.data || "").replace(/\u00a0/g, " ")) && line?.localName !== "li") {
+    const head = doc.createRange();
+    head.setStart(line || box, 0);
+    head.setEnd(n, r.endOffset);
+    const kind = blockShortcut(head.toString());
+    if (kind && !(kind === "quote" && within(box, n, "blockquote"))) {
+      select(box, head);
+      doc.execCommand("delete");
+      ensureLine(box);
+      formatBox(box, kind);
+      return;
+    }
+  }
+  const found = inlineShortcut(n.nodeValue.slice(0, r.endOffset));
+  if (found) {
+    const signs = doc.createRange();
+    signs.setStart(n, found.start);
+    signs.setEnd(n, r.endOffset);
+    select(box, signs);
+    // The empty mark after the format takes the cursor: the text that you type next has no format.
+    doc.execCommand("insertHTML", false, htmlOf(doc, [INLINE_TREES[found.format](found.text), "\u200b"]));
+  }
+}
+
+/**
+ * Enter on a line "```" or "```python": the line becomes a code block with this language. Returns true when it
+ * did.
+ */
+function openCodeBlock(box) {
+  const doc = box.ownerDocument;
+  const r = rangeIn(box);
+  const line = r?.collapsed && lineOf(box, r.startContainer);
+  const lang = line && line.localName !== "li" ? fenceOf(line.textContent) : null;
+  if (lang === null) {
+    return false;
+  }
+  const all = doc.createRange();
+  all.selectNodeContents(line);
+  select(box, all);
+  doc.execCommand("delete");
+  ensureLine(box);
+  doc.execCommand("formatBlock", false, "pre");
+  const pre = within(box, rangeIn(box)?.startContainer, "pre");
+  if (pre && lang) {
+    pre.setAttribute("data-lang", lang);
+    box.dispatchEvent(new doc.defaultView.Event("input", { bubbles: true })); // the Markdown gets the language
+  }
+  return true;
 }
 
 /** Enter in a code block on its empty last line: the code block ends, the cursor goes to a new line after it. */
@@ -286,7 +411,9 @@ function enterKey(box, event, onEnter) {
     return;
   }
   event.preventDefault();
-  onEnter();
+  if (!openCodeBlock(box)) {
+    onEnter();
+  }
 }
 
 /** Shift+Enter, Ctrl+Enter: a new line. In a list item or a code block a line break in it. */
@@ -361,7 +488,8 @@ export function attachRichBox(view, { onEnter, onPaste }) {
 
   box.addEventListener(
     "input",
-    () => {
+    event => {
+      autoFormat(box, event);
       ensureLine(box); // after "select all" and Delete
       const md = markdownOf(box);
       box.toggleAttribute("empty", !md && !box.querySelector("li, pre, blockquote"));
