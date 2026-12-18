@@ -1232,6 +1232,7 @@ ok("no POST body contains Finance text", !posts.some(p => JSON.stringify(p.body 
 // 33. format preview: same renderer as messages, escaped, only when there is formatting
 {
   ok("no preview for plain text", previewHTML("hello there") === "");
+  ok("no preview for a quote alone", previewHTML("> hello\n> there") === "" && previewHTML("> ") === "");
   ok("bold and strike", previewHTML("**a** ~~b~~") === "<b>a</b> <del>b</del>", previewHTML("**a** ~~b~~"));
   ok("italic", previewHTML("an *idea* here") === "an <i>idea</i> here", previewHTML("an *idea* here"));
   ok("HTML is escaped", !previewHTML("**<img src=x onerror=alert(1)>**").includes("<img"));

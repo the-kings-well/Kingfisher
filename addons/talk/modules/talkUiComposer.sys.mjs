@@ -53,9 +53,10 @@ const FORMATS = [
   ["🔗", "Link", i => wrapSelection(i, "[", "](https://)", "link text")],
 ];
 
-const MD_HINT = /\*\*|~~|`|\[[^\]]+\]\(|^#{1,6} |(^|\s)\*[^*\s]|^> /m;
+// Signs that the text box cannot show. A quote ("> ") is visible in the text box: alone, it opens no preview.
+const MD_HINT = /\*\*|~~|`|\[[^\]]+\]\(|^#{1,6} |(^|\s)\*[^*\s]/m;
 
-/** HTML for the format preview: the same renderer as received messages, plus *italic* and line breaks. */
+/** HTML for the format preview: the same renderer as received messages, plus *italic*, quotes and line breaks. */
 export function previewHTML(text) {
   if (!MD_HINT.test(text)) {
     return "";
