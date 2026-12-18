@@ -44,6 +44,7 @@ NOTIFS = []  # Nextcloud notifications of "me" (the newest last)
 NOTIF_IDS = itertools.count(1)  # ids only grow, also when notifications are removed
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MENTIONS_SENT = []  # messages with mentions that the add-on sent (e2e: /_test/mentions)
+EDITS = []  # edits that the add-on saved (e2e: /_test/edits)
 BIG_ROOM = 1200  # messages in "Big Room"
 # Talk's hidden system messages (as talkFormat.HIDDEN_SYSTEM): never the last message of a room.
 HIDDEN = {
@@ -716,6 +717,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"clients": len(PUSH)})
         if p == "/_test/mentions":
             return self.send(200, raw=json.dumps(MENTIONS_SENT[-20:]).encode())
+        if p == "/_test/edits":
+            return self.send(200, raw=json.dumps(EDITS[-20:]).encode())
         if p == "/_test/log":
             return self.send(200, raw=json.dumps(REQLOG[-int(q.get("n", 500)) :]).encode())
         if p == "/_test/say" and m == "POST":
@@ -861,6 +864,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, S.room_out(r) if r else None)
         if p.startswith(SP1 + "/chat/") and p.endswith("/mentions") and m == "GET":
             return self.mentions(parts[-2], q)
+        if p.startswith(SP1 + "/chat/") and len(parts) == 10 and m == "PUT":
+            return self.edit(parts[-2], parts[-1])
         if p.startswith(SP1 + "/chat/") and len(parts) == 9:
             tok = parts[-1]
             if tok not in S.msgs:
@@ -942,6 +947,24 @@ class H(BaseHTTPRequestHandler):
                 ws_send(client, data, op=10)
             elif op == 1:
                 return data.decode()
+
+    def edit(self, tok, mid):
+        """Talk's edit: only your own message, at most 24 hours old (Note to self: any age). The answer is the
+        "message_edited" system message with the edited message as its parent."""
+        msg = next((x for x in S.msgs.get(tok, []) if str(x["id"]) == mid), None)
+        if msg is None:
+            return self.send(404, None)
+        if msg["actorId"] != "me" or msg["systemMessage"]:
+            return self.send(403, {"error": "permission"})
+        if NOW() - msg["timestamp"] > 24 * 3600 and S.rooms[tok]["type"] != 6:
+            return self.send(400, {"error": "age"})
+        text, params = self.parse_mentions(tok, self.body().get("message", ""))
+        old = msg["messageParameters"] if isinstance(msg["messageParameters"], dict) else {}
+        params = {**{k: v for k, v in old.items() if v.get("type") == "file"}, **params}  # a caption keeps its file
+        msg.update(message=text, messageParameters=params or [], lastEditTimestamp=NOW(), lastEditActorId="me")
+        EDITS.append({"token": tok, "id": msg["id"], "message": text, "params": params})
+        S.post(tok, "me", "You edited a message", reply_to=msg["id"], system="message_edited")
+        return self.send(200, S.message(tok, S.msgs[tok][-1]))
 
     def mentions(self, tok, q):
         """Talk's mention suggestions: the members of the room (not you), and everyone in a group room."""

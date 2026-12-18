@@ -196,6 +196,64 @@ resolve({ alone: shown("41001"), caption: shown("41002") });""")
     assert r["caption"]["name"] == "Report.pdf" and "Here is the report" in r["caption"]["message"], r
 
 
+EDIT = """
+let [token, text, change] = args;
+const c = token === "DM" ? [...acc._convs.values()].find(x => x._room?.type === 1 && x._room?.name === "alex") : acc._convs.get(token);
+const v = await select(c);
+await sleep(300);
+const input = v.inputBox;
+const banner = () => v.querySelector(".nctalk-reply-banner:not([hidden])")?.textContent || "";
+const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+tip.beginInputTransaction(win, () => {});
+const key = k => {
+  const e = new win.KeyboardEvent("", { key: k, code: k, keyCode: { Enter: 13, Escape: 27 }[k] });
+  tip.keydown(e);
+  tip.keyup(e);
+};
+v.sendMsg(text);
+let id = 0;
+for (let i = 0; i < 50 && !id; i++) {
+  await sleep(100);
+  id = [...c._cache.entries()].reverse().find(([k, e]) => e.props._own && e.raw.includes(text.split(" ")[0]))?.[0] || 0;
+}
+const edit = () => c._actionsFor({ _talkId: id }).find(a => a.kind === "edit");
+input.focus();
+input.value = "half-typed draft";
+// Escape cancels: the draft comes back
+edit().run();
+await sleep(200);
+const shown = { value: input.value, banner: banner() };
+key("Escape");
+await sleep(200);
+const cancelled = { value: input.value, banner: banner() };
+// Enter saves
+edit().run();
+await sleep(200);
+input.value = input.value + change;
+key("Enter");
+const d = v.convBrowser.contentDocument;
+const bubble = () => d.querySelector(`[data-remote-id="${id}"]`)?.textContent || "";
+for (let i = 0; i < 60 && !bubble().includes("(edited)"); i++) await sleep(100);
+resolve({ id, shown, cancelled, saved: { value: input.value, banner: banner(), bubble: bubble() } });"""
+
+
+def test_edit_a_message_in_the_input_box(tb):
+    """Edit message: the input box shows the text (a mention as @Name, line breaks); Escape cancels, Enter saves."""
+    start = len(tb.server("/_test/edits"))
+    r = tb.js(EDIT, "GroupTeam1", 'Edit-me for @"alex"\nsecond line', " and more")
+    assert r["shown"]["value"] == "Edit-me for @Alex Example\nsecond line", r
+    assert "Edit message" in r["shown"]["banner"], r
+    assert r["cancelled"] == {"value": "half-typed draft", "banner": ""}, r
+    assert r["saved"]["value"] == "half-typed draft" and r["saved"]["banner"] == "", r
+    assert "and more" in r["saved"]["bubble"] and "Alex Example" in r["saved"]["bubble"], r
+    edits = tb.server("/_test/edits")[start:]
+    assert len(edits) == 1 and edits[0]["id"] == r["id"], edits
+    assert edits[0]["message"] == "Edit-me for {mention-user1}\nsecond line and more", edits
+    assert edits[0]["params"]["mention-user1"]["id"] == "alex", edits
+    r = tb.js(EDIT, "DM", "Edit-one-to-one", ", changed")
+    assert r["shown"]["value"] == "Edit-one-to-one" and "changed" in r["saved"]["bubble"], r
+
+
 def hover(tb, x, y):
     """Move the mouse onto (x, y) of the main window, from its corner."""
     move = [{"type": "pointerMove", "x": 5, "y": 5, "origin": "viewport"}]

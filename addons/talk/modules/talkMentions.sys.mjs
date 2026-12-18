@@ -61,6 +61,60 @@ export function mentionText(text, picked) {
   return out;
 }
 
+/** Talk's mention id of a mention parameter of a message, or "" when it is not a mention. */
+function mentionIdOf(p) {
+  const id = String(p?.id ?? "");
+  if (p?.type === "call") {
+    return "all";
+  }
+  if (!id || id.includes('"')) {
+    return "";
+  }
+  switch (p.type) {
+    case "user":
+      return p.server ? `federated_user/${id}@${p.server}` : id;
+    case "guest":
+      return id.startsWith("guest/") ? id : "guest/" + id;
+    case "user-group":
+      return "group/" + id;
+    case "circle":
+      return "team/" + id;
+    default:
+      return "";
+  }
+}
+
+/**
+ * The text of your message for an edit in the input box: each mention placeholder ({mention-user1}) becomes
+ * "@Name", and mentions lists them (as the @ list does), so that mentionText makes Talk's form again.
+ * Returns null when the text has a placeholder that is not a mention (a file, a poll): the box cannot show it.
+ *
+ * @returns {{text: string, mentions: Array<{label: string, mentionId: string}>} | null}
+ */
+export function editDraft(raw, params) {
+  const p = params && !Array.isArray(params) ? params : {};
+  const mentions = [];
+  let editable = true;
+  const text = String(raw ?? "").replace(/\{([a-zA-Z0-9_-]+)\}/g, (m, key) => {
+    if (!(key in p)) {
+      return m; // the text itself has the braces
+    }
+    const mentionId = mentionIdOf(p[key]);
+    const label = String(p[key]?.name || "").trim();
+    const same = mentions.find(x => x.label === label);
+    // Two people with the same name: "@Name" cannot tell them apart.
+    if (!mentionId || !label || (same && same.mentionId !== mentionId)) {
+      editable = false;
+      return m;
+    }
+    if (!same) {
+      mentions.push({ label, mentionId });
+    }
+    return "@" + label;
+  });
+  return editable && text.trim() ? { text, mentions } : null;
+}
+
 /**
  * Talk offers "everyone" (@all) when the query is the start of "all": "@al" then lists everyone before Alex, and
  * Enter would mention everyone. Everyone goes last unless its name (the conversation's) has the query.

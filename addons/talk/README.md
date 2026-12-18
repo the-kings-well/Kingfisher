@@ -145,13 +145,16 @@ Public releases are generic builds without organisation settings. Never put pass
 
 ## Write messages
 
-| Key                          | Function                                      |
-| ---------------------------- | --------------------------------------------- |
-| Enter                        | Send the message.                             |
-| Shift+Enter                  | Start a new line.                             |
-| Ctrl+B, Ctrl+I, Ctrl+Shift+X | Bold, italic, strikethrough (on macOS: Cmd).  |
-| Esc                          | Cancel the reply when the input box is empty. |
-| @                            | Mention a person.                             |
+| Key                          | Function                                                       |
+| ---------------------------- | -------------------------------------------------------------- |
+| Enter                        | Send the message. During an edit: save the edit.               |
+| Shift+Enter                  | Start a new line.                                              |
+| Ctrl+B, Ctrl+I, Ctrl+Shift+X | Bold, italic, strikethrough (on macOS: Cmd).                   |
+| Esc                          | Cancel the edit. Cancel the reply when the input box is empty. |
+| @                            | Mention a person.                                              |
+
+To edit a message of yours, point to it and select **⋯ > Edit message**. The text goes into the input box. Talk
+allows edits for 24 hours after the message was sent. In **Note to self**, there is no time limit.
 
 ## Stickers and GIFs
 

@@ -37,7 +37,7 @@ import { EmojiMethods } from "./talkCustomEmoji.sys.mjs";
 import { StickerMethods } from "./talkStickers.sys.mjs";
 import { GifMethods } from "./talkGifs.sys.mjs";
 import { AvatarMethods } from "./talkAvatars.sys.mjs";
-import { MentionMethods, mentionText } from "./talkMentions.sys.mjs";
+import { MentionMethods, editDraft, mentionText } from "./talkMentions.sys.mjs";
 import { PushMethods } from "./talkPush.sys.mjs";
 import { CallMethods } from "./talkCall.sys.mjs";
 export { folderPrivacy, safeFileName } from "./talkFiles.sys.mjs";
@@ -66,6 +66,21 @@ const MAX_PAGES = 5;
 const SYSTEM_WHO = "Talk";
 const ACTIVE_MS = 10 * 60 * 1000; // a conversation stays "active" (long-polled) this long after use
 const EDIT_MAX_AGE_S = 24 * 3600; // Talk refuses edits of older messages
+
+/** The reason why Talk refused an edit, from its answer ({error: "age"} and others). */
+export function editRefusal(e) {
+  const reasons = {
+    age: "Talk allows edits only for 24 hours.",
+    message: "Talk cannot edit this message.",
+  };
+  if (e?.status === 403) {
+    return "you can edit only your own messages.";
+  }
+  if (e?.status === 413) {
+    return "the text is too long.";
+  }
+  return reasons[e?.data?.error] || e?.message || "unknown error.";
+}
 const CATCHUP_PARALLEL = 3; // + 1 long poll: 4 of Gecko's 6 connections per host (CalDAV shares them)
 const PARTICIPANTS_TTL = 5 * 60 * 1000;
 // New messages come with the room list. The catch-up only finds edits, reactions and deletions: it checks the
@@ -502,8 +517,7 @@ TalkConversation.prototype = {
       raw: typeof m.message === "string" ? m.message : "",
       plain: deleted ? "" : fmt.plainText(m.message, m.messageParameters),
       snippet: deleted ? "" : fmt.replySnippet(m),
-      hasParams:
-        !!m.messageParameters && !Array.isArray(m.messageParameters) && Object.keys(m.messageParameters).length > 0,
+      params: m.messageParameters && !Array.isArray(m.messageParameters) ? m.messageParameters : {},
       reactions: m.reactions || {},
       reactionsSelf: m.reactionsSelf || [],
       threadTitle: threadOf(m) === m.id ? m.threadTitle || "Thread" : "",
@@ -755,14 +769,8 @@ TalkConversation.prototype = {
     }));
     actions.push({ kind: "reply", label: "Reply", run: () => this._setReply(id) });
     if (entry.props._own) {
-      const age = Date.now() / 1000 - (entry.props.time || 0);
-      if (
-        acc._features?.has("edit-messages") &&
-        age < EDIT_MAX_AGE_S &&
-        !entry.hasParams &&
-        !entry.raw.includes("\n")
-      ) {
-        actions.push({ kind: "edit", label: "Edit message…", run: () => acc._editMessage(this, id) });
+      if (acc._canEdit(this, entry)) {
+        actions.push({ kind: "edit", label: "Edit message", run: () => this._startEdit(id) });
       }
       actions.push({ kind: "delete", label: "Delete message…", run: () => acc._deleteMessage(this, id) });
     }
@@ -773,6 +781,28 @@ TalkConversation.prototype = {
       actions.push({ kind: "copy", label: "Copy text", run: () => copyText(entry.plain) });
     }
     return actions.concat(more);
+  },
+
+  // --- edit of your own message: in the input box (talkUiComposer), Enter saves, Escape cancels ---
+
+  /** Start the edit of message `id`. The input box shows its text (editDraft). */
+  _startEdit(id) {
+    const entry = this._cache.get(id);
+    const draft = entry && editDraft(entry.raw, entry.params);
+    if (!draft || !entry.props._own) {
+      return false;
+    }
+    this._clearReply();
+    this._editing = { id, ...draft };
+    this._onEditChange?.();
+    return true;
+  },
+
+  _endEdit() {
+    if (this._editing) {
+      this._editing = null;
+      this._onEditChange?.();
+    }
   },
 
   // --- quote reply (one per conversation; talkUi shows it as a banner above the input box) ---
@@ -2056,25 +2086,45 @@ TalkAccount.prototype = {
     }
   },
 
-  async _editMessage(conv, id) {
+  /**
+   * Talk's rules for an edit: your own message with a text, at most 24 hours old (Note to self: any age, if the
+   * server has the feature).
+   */
+  _canEdit(conv, entry) {
+    const room = this._rooms.get(conv._token) || conv._room;
+    const age = Date.now() / 1000 - (entry.props.time || 0);
+    const noLimit = room?.type === T.NOTE_TO_SELF && this._features?.has("edit-messages-note-to-self");
+    return (
+      !!entry.props._own &&
+      !!this._features?.has("edit-messages") &&
+      (age < EDIT_MAX_AGE_S || noLimit) &&
+      editDraft(entry.raw, entry.params) !== null
+    );
+  },
+
+  /**
+   * Save the edit of message `id` with the text of the input box (mentions: the people in it, see editDraft).
+   *
+   * @returns {Promise<boolean>} true when the edit is done (saved, or no change)
+   */
+  async _editMessage(conv, id, newText, mentions = []) {
     const blocked = this._guard(conv) || (Number.isSafeInteger(id) && id > 0 ? null : "invalid message id.");
     if (blocked) {
       conv._systemLine("Not edited: " + blocked, { error: true });
-      return;
+      return false;
     }
     const entry = conv._cache.get(id);
     if (!entry) {
-      return;
+      return false;
     }
-    const win = Services.wm.getMostRecentWindow("mail:3pane");
-    const value = { value: entry.raw };
-    if (!Services.prompt.prompt(win, "Edit message", `Conversation: ${conv.title}\nNew text:`, value, null, {})) {
-      return;
+    const typed = String(newText ?? "").trim();
+    if (!typed) {
+      return false;
     }
-    const text = value.value.trim();
-    if (!text || text === entry.raw) {
-      return;
+    if (typed === editDraft(entry.raw, entry.params)?.text.trim()) {
+      return true; // no change
     }
+    const text = mentionText(typed, mentions);
     const room = this._rooms.get(conv._token) || conv._room;
     const reasons = [];
     if (fmt.looksSecret(text)) {
@@ -2087,16 +2137,18 @@ TalkAccount.prototype = {
       );
     }
     if (reasons.length && !this._confirm(conv, room, "Save this edit?", reasons, text)) {
-      return;
+      return false;
     }
     try {
       const res = await this._api.ocs("PUT", `${SPREED1}/chat/${conv._token}/${id}`, { body: { message: text } });
       if (res.data?.parent) {
         this._applyParent(conv._token, res.data.parent);
       }
+      return true;
     } catch (e) {
-      const why = e.status === 400 ? "the message is too old or cannot be edited" : e.message;
-      conv._systemLine(`Edit failed (${why}).`, { error: true });
+      this.WARN(`edit ${conv._token}/${id}: ${e.status || e.message}`);
+      conv._systemLine(`Not edited: ${editRefusal(e)}`, { error: true });
+      return false;
     }
   },
 

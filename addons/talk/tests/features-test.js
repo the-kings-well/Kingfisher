@@ -1,13 +1,13 @@
 // v0.3 features and security checks. Runs with gjs (see run.sh). No network: fetch and Talk are fakes.
 import "./stubs.js";
-import { TalkAccount, setInlineReactions, folderPrivacy, safeFileName } from "./talkAccount.js";
+import { TalkAccount, setInlineReactions, folderPrivacy, safeFileName, editRefusal } from "./talkAccount.js";
 import { TalkApi, TalkError, davPath, normalizeServer, isUserAvatarPath, userAvatarPath } from "./talkApi.js";
 import { avatarURL, clearMedia, mediaDir } from "./talkMedia.js";
 import { sortKey, compareKeys, SECTIONS, pillParts, previewHTML } from "./talkUi.js";
 import { loadEmoji, searchEmoji } from "./talkEmoji.js";
 import { clearAtFor, clearAtLabel, oneEmoji } from "./talkStatus.js";
 import { mutedMessage, statusText } from "./talkUiStatus.js";
-import { everyoneLast, mentionAt, mentionItem, mentionText } from "./talkMentions.js";
+import { editDraft, everyoneLast, mentionAt, mentionItem, mentionText } from "./talkMentions.js";
 import { pastedName, shortcutOf } from "./talkUiComposer.js";
 import { onlyPathsOf, pasteFiles } from "./talkUiDrop.js";
 import { newTalkTokens, pushEndpoint } from "./talkPush.js";
@@ -2523,6 +2523,98 @@ ok("no POST body contains Finance text", !posts.some(p => JSON.stringify(p.body 
   error = new TalkError("client", 404, "HTTP 404");
   await a._tick();
   ok("tick client error: no disconnect, normal interval", failed.length === 0 && scheduled.join() === "");
+}
+
+// 55. edit your own message: when "Edit message" shows, the text in the input box, the save, Talk's refusal
+{
+  const now = Math.floor(Date.now() / 1000);
+  const own = (id, text, extra = {}) =>
+    msg(id, text, { actorId: "me", actorDisplayName: "Me", timestamp: now - 120, ...extra });
+  const mention = { "mention-user1": { type: "user", id: "bob", name: "Bob" } };
+  const dm = C("DmCa7r0L");
+  const note = C("Nt8sELf2");
+  const features = acc._features;
+  acc._features = new Set(["edit-messages"]);
+  dm._handleMessage(own(1001, "plain, 2 minutes old"));
+  dm._handleMessage(own(1002, "hi {mention-user1}", { messageParameters: mention }));
+  dm._handleMessage(own(1003, "line one\nline two"));
+  dm._handleMessage(own(1004, "25 hours old", { timestamp: now - 25 * 3600 }));
+  dm._handleMessage(own(1005, "{file}", { messageParameters: { file: { type: "file", id: "9", name: "a.pdf" } } }));
+  dm._handleMessage(own(1009, "see this", { messageParameters: { file: { type: "file", id: "9", name: "a.pdf" } } }));
+  dm._handleMessage(msg(1006, "from Bob", { timestamp: now - 60 }));
+  note._handleMessage(own(1007, "an old note", { timestamp: now - 30 * 24 * 3600 }));
+  const canEdit = (c, id) => c._actionsFor({ _talkId: id }).some(a => a.kind === "edit");
+  ok("edit: own message, 2 minutes old", canEdit(dm, 1001));
+  ok("edit: own message with a mention", canEdit(dm, 1002));
+  ok("edit: own message with a line break", canEdit(dm, 1003));
+  ok("edit: not after 24 hours", !canEdit(dm, 1004));
+  ok("edit: not a file without text", !canEdit(dm, 1005));
+  ok("edit: the caption of a file", canEdit(dm, 1009));
+  ok("edit: not a message of another person", !canEdit(dm, 1006));
+  ok("edit: old note to self only with Talk's feature", !canEdit(note, 1007));
+  acc._features.add("edit-messages-note-to-self");
+  ok("edit: note to self, any age", canEdit(note, 1007));
+  acc._features = new Set();
+  ok("edit: not without Talk's feature", !canEdit(dm, 1001));
+  acc._features = new Set(["edit-messages"]);
+
+  ok(
+    "edit draft: a mention is @Name in the box",
+    JSON.stringify(editDraft("hi {mention-user1}", mention)) ===
+      JSON.stringify({ text: "hi @Bob", mentions: [{ label: "Bob", mentionId: "bob" }] }),
+  );
+  const others = editDraft("{mention-call1} {mention-group1} {mention-guest1} {mention-team1}", {
+    "mention-call1": { type: "call", id: "tok", name: "Team" },
+    "mention-group1": { type: "user-group", id: "devs", name: "Developers" },
+    "mention-guest1": { type: "guest", id: "guest/abc", name: "Visitor" },
+    "mention-team1": { type: "circle", id: "c1", name: "Circle" },
+  });
+  ok(
+    "edit draft: everyone, a group, a guest, a team",
+    others?.mentions.map(m => m.mentionId).join() === "all,group/devs,guest/abc,team/c1",
+    JSON.stringify(others),
+  );
+  const twoBobs = { ...mention, "mention-user2": { type: "user", id: "bob2", name: "Bob" } };
+  ok("edit draft: two people with one name: no edit", editDraft("{mention-user1} {mention-user2}", twoBobs) === null);
+  ok("edit draft: braces of the text stay", editDraft("a {b} c", {})?.text === "a {b} c");
+  ok(
+    "edit draft: a poll: no edit",
+    editDraft("{object}", { object: { type: "talk-poll", id: "1", name: "Q" } }) === null,
+  );
+  const fed = { "mention-federated-user1": { type: "user", id: "ann", name: "Ann", server: "other.example" } };
+  ok(
+    "edit draft: a federated user",
+    editDraft("{mention-federated-user1}", fed)?.mentions[0].mentionId === "federated_user/ann@other.example",
+  );
+
+  acc._opts.sendMode = "note-to-self";
+  note._handleMessage(own(1008, "hi {mention-user1}", { messageParameters: mention }));
+  ok("edit start: the text with @Name", note._startEdit(1008) && note._editing.text === "hi @Bob");
+  posts.length = 0;
+  const saved = await acc._editMessage(note, 1008, "hi @Bob, see you\ntomorrow", note._editing.mentions);
+  ok(
+    "edit save: Talk's mention form and the line break",
+    saved && posts[0]?.method === "PUT" && posts[0].body.message === 'hi @"bob", see you\ntomorrow',
+    JSON.stringify(posts[0]),
+  );
+  posts.length = 0;
+  ok(
+    "edit save: no change, no request",
+    (await acc._editMessage(note, 1008, "hi @Bob", note._editing.mentions)) && !posts.length,
+  );
+  postReply = () => {
+    const e = new TalkError("client", 400, "HTTP 400");
+    e.data = { error: "age" };
+    throw e;
+  };
+  ok("edit refused: kept open", (await acc._editMessage(note, 1008, "new text")) === false);
+  ok("edit refused: Talk's reason", /24 hours/.test(note.log.at(-1)?.text || ""), note.log.at(-1)?.text);
+  postReply = null;
+  note._endEdit();
+  ok("edit end", note._editing === null);
+  ok("edit refusal: not your message", /only your own/.test(editRefusal({ status: 403 })));
+  ok("edit refusal: other reasons", editRefusal({ status: 400, message: "HTTP 400 x" }) === "HTTP 400 x");
+  acc._features = features;
 }
 
 print(fails ? `${fails} FAILED` : "all passed");

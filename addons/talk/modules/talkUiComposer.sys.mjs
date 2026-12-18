@@ -177,6 +177,58 @@ function addDomFiles(view, files, list, changed) {
   return n;
 }
 
+/**
+ * The edit of a message of yours (conv._editing) in the input box of view: showEdit() puts its text into the box,
+ * saveEdit() saves it. The text and the mentions that were in the box come back after the edit.
+ */
+function editMode(view) {
+  const input = view.inputBox;
+  let draft = null;
+  let saving = false;
+  const setInput = text => {
+    input.value = text;
+    input.selectionStart = input.selectionEnd = text.length;
+    fireInput(input);
+    input.focus();
+  };
+  const showEdit = () => {
+    const c = talkConvOf(view._conv);
+    const edit = c?._editing;
+    if (edit && draft?.id !== edit.id) {
+      draft = {
+        id: edit.id,
+        text: draft ? draft.text : input.value,
+        mentions: draft ? draft.mentions : c._mentions || [],
+      };
+      c._mentions = [...edit.mentions];
+      setInput(edit.text);
+    } else if (!edit && draft) {
+      if (c) {
+        c._mentions = draft.mentions;
+      }
+      setInput(draft.text);
+      draft = null;
+    }
+    view.toggleAttribute("nctalk-editing", !!edit);
+  };
+  const saveEdit = async () => {
+    const c = talkConvOf(view._conv);
+    const edit = c?._editing;
+    if (!edit || saving) {
+      return;
+    }
+    saving = true;
+    try {
+      if (await c._account._editMessage(c, edit.id, input.value, c._mentions || [])) {
+        c._endEdit();
+      }
+    } finally {
+      saving = false;
+    }
+  };
+  return { showEdit, saveEdit };
+}
+
 function buildCard(view, st) {
   const doc = view.ownerDocument;
   const win = view.ownerDocument.defaultView;
@@ -256,9 +308,14 @@ function buildCard(view, st) {
       input.focus();
     });
   };
+  const { showEdit, saveEdit } = editMode(view);
   const sendNow = async () => {
     const c = talkConvOf(view._conv); // always the conversation of this view
     if (!c || sending) {
+      return;
+    }
+    if (c._editing) {
+      await saveEdit();
       return;
     }
     if (files.length && files.every(f => f.ready)) {
@@ -348,7 +405,8 @@ function buildCard(view, st) {
   const tools = h(doc, "div", { class: "nctalk-card-tools" }, [preview, chips, toolbar]);
   view.insertBefore(format, bottom);
   bottom.after(tools);
-  // Enter with attached files sends the files (the text is the caption). Runs before Thunderbird's own handler.
+  // Enter with attached files sends the files (the text is the caption), and Enter in an edit saves it. Runs
+  // before Thunderbird's own handler.
   bottom.addEventListener(
     "keypress",
     event => {
@@ -358,7 +416,7 @@ function buildCard(view, st) {
         !event.shiftKey &&
         !event.ctrlKey &&
         !event.altKey &&
-        files.length
+        (files.length || talkConvOf(view._conv)?._editing)
       ) {
         event.preventDefault();
         event.stopPropagation();
@@ -390,7 +448,18 @@ function buildCard(view, st) {
     },
     { signal },
   );
-  return { format, chips, toolbar, tools, files, renderChips, attach, addFiles, conv: talkConvOf(view._conv) };
+  return {
+    format,
+    chips,
+    toolbar,
+    tools,
+    files,
+    renderChips,
+    attach,
+    addFiles,
+    showEdit,
+    conv: talkConvOf(view._conv),
+  };
 }
 
 function updateConvView(view, st) {
@@ -453,7 +522,10 @@ function updateReplyBanner(view) {
       "keydown",
       event => {
         const cv = talkConvOf(view._conv);
-        if (event.key === "Escape" && cv?._replyTo && !view.inputBox.value) {
+        if (event.key === "Escape" && cv?._editing) {
+          event.preventDefault();
+          cv._endEdit();
+        } else if (event.key === "Escape" && cv?._replyTo && !view.inputBox.value) {
           event.preventDefault();
           cv._clearReply();
         }
@@ -468,26 +540,33 @@ function updateReplyBanner(view) {
     banner.hidden = true;
     return;
   }
+  // The banner shows the edit of a message, or else the reply.
   const render = () => {
     const r = c._replyTo;
-    if (!r || talkConvOf(view._conv) !== c) {
+    const edit = c._editing;
+    if ((!r && !edit) || talkConvOf(view._conv) !== c) {
       banner.hidden = true;
       banner.replaceChildren();
       return;
     }
-    const close = h(doc, "span", { class: "nctalk-reply-close", title: "Cancel the reply", role: "button" }, ["✕"]);
-    close.addEventListener("click", () => c._clearReply());
+    const cancel = edit ? "Cancel the edit (Esc)" : "Cancel the reply";
+    const close = h(doc, "span", { class: "nctalk-reply-close", title: cancel, role: "button" }, ["✕"]);
+    close.addEventListener("click", () => (edit ? c._endEdit() : c._clearReply()));
+    const text = edit
+      ? [h(doc, "b", {}, ["Edit message"]), ": Enter saves, Esc cancels"]
+      : [h(doc, "b", {}, [`Replying to ${r.name}`]), r.snippet ? `: ${r.snippet}` : ""];
     banner.replaceChildren(
-      h(doc, "span", { class: "nctalk-reply-icon" }, ["↩"]),
-      h(doc, "span", { class: "nctalk-reply-text" }, [
-        h(doc, "b", {}, [`Replying to ${r.name}`]),
-        r.snippet ? `: ${r.snippet}` : "",
-      ]),
+      h(doc, "span", { class: "nctalk-reply-icon" }, [edit ? "✎" : "↩"]),
+      h(doc, "span", { class: "nctalk-reply-text" }, text),
       close,
     );
     banner.hidden = false;
   };
   c._onReplyChange = render;
+  c._onEditChange = () => {
+    view._nctalkCard?.showEdit();
+    render();
+  };
   render();
 }
 
