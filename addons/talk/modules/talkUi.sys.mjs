@@ -10,6 +10,7 @@
  * - You can drag a Talk chat to a new place in its section (the section then uses its custom order), into
  *   ★ Favourites, or out of it into its own section (talkUiDrag). The menus of the list and of the participants pane
  *   add and remove favourites.
+ * - The participants pane of a group shows its next meeting from your calendars (talkUiMeeting).
  * - Selecting a Talk conversation tells its account, which moves the long poll to it (fast updates).
  * - Talk conversations have no nick colours (Teams style). People are shown with avatars: next to the message
  *   bubbles, in the participants pane and in the conversation list.
@@ -54,6 +55,7 @@ import {
 } from "./talkUiMessages.sys.mjs";
 import { buildPanel } from "./talkUiPicker.sys.mjs";
 import { setupArrange } from "./talkUiDrag.sys.mjs";
+import { setupMeeting } from "./talkUiMeeting.sys.mjs";
 import { removeCalls, setupCalls, updateListMarkers } from "./talkUiCall.sys.mjs";
 import { installDndFilter, removeDndFilter, removeStatusBar, setupStatusBar } from "./talkUiStatus.sys.mjs";
 export { sortKey, compareKeys, SECTIONS } from "./talkUiList.sys.mjs";
@@ -220,6 +222,7 @@ function onLoadWindow(win) {
     ["contacts", () => updateContacts(list)],
     ["calls", () => setupCalls(win)],
     ["arrange", () => setupArrange(win, st)],
+    ["meeting", () => setupMeeting(win, st)],
   ]) {
     try {
       fn();
@@ -310,6 +313,8 @@ const ADDED_NODES = [
   "#nctalk-fav-sep",
   "#nctalk-fav-item",
   "#nctalk-participant-menu",
+  "#nctalk-meeting",
+  "#nctalk-meeting-menu",
 ].join(", ");
 
 /** The list, the participants and the panes without the add-on's attributes and elements. */

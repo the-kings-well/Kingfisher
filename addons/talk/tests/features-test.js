@@ -15,6 +15,8 @@ import { newTalkTokens, pushEndpoint } from "./talkPush.js";
 import { reactionsLine, renderText } from "./talkFormat.js";
 import { moveConversation, roomKey, setSortMode, sortModeOf } from "./talkUiList.js";
 import { dropBefore, dropKind } from "./talkUiDrag.js";
+import { nextEvent } from "./talkEvents.js";
+import { meetingWhen } from "./talkUiMeeting.js";
 import GLib from "gi://GLib";
 // The add-on reads resource://nctalk/data/emoji.json. Here: the built file next to this test.
 const emojiFile = GLib.build_filenamev([
@@ -474,6 +476,59 @@ ok("other accounts last", sortKey({ account: { protocol: { id: "prpl-irc" } }, t
   ok("drop place: lower half, before the next item", dropBefore(o, "b", true, "a") === "c");
   ok("drop place: lower half of the last item, at the end", dropBefore(o, "c", true, "a") === null);
   ok("drop place: just before itself, no move", dropBefore(o, "b", false, "b") === "c");
+}
+
+// 10c. the next meeting of a room (talkEvents, talkUiMeeting)
+{
+  const server = "https://cloud.example";
+  const events = [
+    {
+      start: 2000,
+      summary: "Later",
+      location: "https://cloud.example/call/abcd1234",
+      calendarAppUrl: "https://cloud.example/apps/calendar/edit/x",
+    },
+    { start: 1000, summary: "Other room", location: "https://cloud.example/call/abcd12345" },
+    {
+      start: 1500,
+      summary: " Planning ",
+      location: "Room: https://cloud.example/index.php/call/abcd1234, 2nd floor",
+      calendarAppUrl: "https://evil.example/apps/calendar/edit/y",
+    },
+    { start: "soon", summary: "No time", location: "https://cloud.example/call/abcd1234" },
+    { start: 900, summary: "Mallory \u202egnp.exe", location: "https://cloud.example/call/other999" },
+  ];
+  const next = nextEvent(events, "abcd1234", server);
+  ok(
+    "meeting: the first event of this room",
+    next?.start === 1500 && next.summary === "Planning",
+    JSON.stringify(next),
+  );
+  ok("meeting: no calendar link to another host", next?.link === "");
+  ok(
+    "meeting: calendar link on the own server",
+    nextEvent([events[0]], "abcd1234", server)?.link === "https://cloud.example/apps/calendar/edit/x",
+  );
+  ok("meeting: another room with a longer token is not this room", nextEvent([events[1]], "abcd1234", server) === null);
+  ok(
+    "meeting: bad answers",
+    nextEvent(null, "abcd1234", server) === null && nextEvent(events, "../x", server) === null,
+  );
+  const now = new Date(2026, 11, 18, 13, 35).getTime();
+  const at = (d, h, m) => new Date(2026, 11, d, h, m).getTime() / 1000;
+  const soon = meetingWhen(at(18, 14, 0), now);
+  ok(
+    "meeting: today, soon",
+    !soon.now && soon.text.startsWith("Today · ") && soon.text.endsWith(" · in 25 min"),
+    soon.text,
+  );
+  const tomorrow = meetingWhen(at(19, 9, 30), now);
+  ok("meeting: tomorrow", tomorrow.text.startsWith("Tomorrow · ") && !tomorrow.text.includes(" in "), tomorrow.text);
+  const later = meetingWhen(at(22, 10, 0), now);
+  ok("meeting: a later day", !later.text.startsWith("Today") && !later.text.startsWith("Tomorrow"), later.text);
+  const started = meetingWhen(now / 1000 - 5 * 60, now);
+  ok("meeting: started", started.now && started.text === "Now · started 5 min ago", started.text);
+  ok("meeting: started just now", meetingWhen(now / 1000, now).text === "Now · started just now");
 }
 
 // 10d. favourites on the server (talkAccount)

@@ -726,6 +726,68 @@ richlistitem[is="chat-imconv-richlistitem"][nctalk-drop="after"] {
   }
 }
 
+/* The next meeting of a group, above the participants (modules/talkUiMeeting.sys.mjs). No buttons. */
+#nctalk-meeting {
+  --nctalk-accent: #2f6fd6;
+  --nctalk-now: #2e9e5b;
+  margin: 6px 1px 10px;
+  font-family: var(--nctalk-font);
+  outline: none;
+}
+@media (prefers-color-scheme: dark) {
+  #nctalk-meeting {
+    --nctalk-accent: #7fb0ff;
+    --nctalk-now: #4cc17c;
+  }
+}
+#nctalk-meeting[hidden] {
+  display: none;
+}
+#nctalk-meeting .nctalk-meeting-head {
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+#nctalk-meeting .nctalk-meeting-card {
+  padding: 6px 8px;
+  border-inline-start: 3px solid var(--nctalk-accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+#nctalk-meeting:focus-visible .nctalk-meeting-card {
+  outline: 2px solid var(--nctalk-accent);
+  outline-offset: 1px;
+}
+#nctalk-meeting .nctalk-meeting-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  font-size: 14px;
+  font-weight: 600;
+}
+#nctalk-meeting .nctalk-meeting-when {
+  margin-top: 2px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+#nctalk-meeting[nctalk-now] .nctalk-meeting-card {
+  border-inline-start-color: var(--nctalk-now);
+  background: color-mix(in srgb, var(--nctalk-now) 10%, transparent);
+}
+#nctalk-meeting[nctalk-now] .nctalk-meeting-when {
+  color: var(--nctalk-now);
+  font-weight: 600;
+  opacity: 1;
+}
+#nctalk-meeting[nctalk-now] .nctalk-meeting-when::before {
+  content: "● ";
+}
 /* Right pane of a Talk conversation: only the participants. No header (name and description) and no Previous
    Conversations. A one-to-one chat has no participants list, so its pane is not shown at all. */
 #contextPane[nctalk] > #conv-top-info,

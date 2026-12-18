@@ -1426,6 +1426,86 @@ resolve({ label, hidden, listFav, plabel, personFav });"""
     tb.js(LIST + 'L.setSortMode(2, "recent"); L.setSortMode(0, "name"); resolve(0);')
 
 
+MEETING = """
+const card = () => doc.getElementById("nctalk-meeting");
+async function meetingOf(token) {
+  await select(acc._convs.get(token));
+  for (let i = 0; i < 50; i++) {
+    const c = card();
+    if (c && !c.hidden && acc._cachedEvent(token) !== undefined) break;
+    if (acc._cachedEvent(token) === null) break;
+    await sleep(100);
+  }
+  const c = card();
+  return c && !c.hidden
+    ? { title: c.querySelector(".nctalk-meeting-title").textContent, when: c.querySelector(".nctalk-meeting-when").textContent,
+        now: c.hasAttribute("nctalk-now"), elements: c.querySelectorAll("*").length }
+    : null;
+}
+"""
+
+
+def test_group_shows_its_next_meeting(tb):
+    with open(os.path.join(HOSTILE, "hostile.json"), encoding="utf-8") as f:
+        hostile = json.load(f)
+    now = int(time.time())
+    tb.server(
+        "/_test/events",
+        [
+            {
+                "start": now + 25 * 60,
+                "summary": "Sprint review",
+                "location": f"{SERVER}/call/GroupAlp03",
+                "calendarAppUrl": f"{SERVER}/apps/calendar/edit/abc",
+            },
+            {"start": now - 300, "summary": "Daily", "location": f"{SERVER}/index.php/call/GroupBet04"},
+            {"start": now + 3600, "summary": hostile["names"][1], "location": f"{SERVER}/call/GroupZed05"},
+            {"start": now + 7200, "summary": hostile["names"][0], "location": f"{SERVER}/call/GroupCal07"},
+        ],
+    )
+    r = tb.js(
+        MEETING
+        + """
+acc._events?.clear(); // earlier tests opened these rooms
+const M = ChromeUtils.importESModule("resource://nctalk/modules/talkUiMeeting.sys.mjs");
+const soon = await meetingOf("GroupAlp03");
+const opened = [];
+const open = M.meetingLinks.open;
+M.meetingLinks.open = url => opened.push(url);
+const shown = new Promise(res => {
+  const f = e => {
+    if (e.target.id === "nctalk-meeting-menu") {
+      doc.removeEventListener("popupshown", f);
+      res();
+    }
+  };
+  doc.addEventListener("popupshown", f);
+});
+card().dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 40, screenY: 40 }));
+await shown;
+const m = doc.getElementById("nctalk-meeting-menu");
+const label = m.firstChild.getAttribute("label");
+m.hidePopup();
+m.firstChild.doCommand();
+M.meetingLinks.open = open;
+const started = await meetingOf("GroupBet04");
+const none = await meetingOf("GroupFin02");
+const bidi = await meetingOf("GroupZed05");
+const html = await meetingOf("GroupCal07");
+resolve({ soon, label, opened, started, none, bidi, html, pwned: win.nctalkPwned || null,
+  injected: doc.querySelectorAll("#nctalk-meeting img, #nctalk-meeting script").length });"""
+    )
+    assert r["soon"]["title"] == "Sprint review", r
+    assert r["soon"]["when"].startswith("Today · ") and r["soon"]["when"].endswith(" min"), r
+    assert not r["soon"]["now"], r
+    assert r["label"] == "Open in Calendar" and r["opened"] == [f"{SERVER}/apps/calendar/edit/abc"], r
+    assert r["started"]["now"] and r["started"]["when"].startswith("Now · started"), r
+    assert r["none"] is None, r
+    assert r["bidi"]["title"] == hostile["names"][1].replace("\u202e", ""), r
+    assert r["html"]["title"] == hostile["names"][0] and r["html"]["elements"] == 4, r
+    assert r["pwned"] is None and r["injected"] == 0, r
+
+
 def test_auto_update_finds_and_installs_a_newer_version(tb):
     # A copy of the installed build with a higher version, offered by updates.json on the fake server.
     with open(os.path.join(os.path.dirname(RUN), "..", "manifest.json")) as f:

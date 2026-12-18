@@ -45,6 +45,7 @@ NOTIF_IDS = itertools.count(1)  # ids only grow, also when notifications are rem
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MENTIONS_SENT = []  # messages with mentions that the add-on sent (e2e: /_test/mentions)
 EDITS = []  # edits that the add-on saved (e2e: /_test/edits)
+EVENTS = []  # calendar events of "me", as the DAV app lists them (e2e: /_test/events)
 BIG_ROOM = 1200  # messages in "Big Room"
 # Talk's hidden system messages (as talkFormat.HIDDEN_SYSTEM): never the last message of a room.
 HIDDEN = {
@@ -715,6 +716,23 @@ class H(BaseHTTPRequestHandler):
             else:
                 self.notify(b["token"], b.get("subject", "chat"))
             return self.send(200, {"clients": len(PUSH)})
+        if p == "/_test/events" and m == "POST":
+            # [{start, summary, location, calendarAppUrl}]: the calendar events that the DAV app lists for "me".
+            EVENTS[:] = self.body()
+            return self.send(200, {"ok": True})
+        if p == "/ocs/v2.php/apps/dav/api/v1/events/upcoming" and m == "GET":
+            # As Nextcloud: the location filter is a part of the text, at most 3 events.
+            loc = q.get("location", "")
+            found = [e for e in EVENTS if loc in e.get("location", "")]
+            return self.send(
+                200,
+                {
+                    "events": [
+                        {"uri": f"ev{i}.ics", "recurrenceId": None, "calendarUri": "personal", **e}
+                        for i, e in enumerate(found[:3])
+                    ]
+                },
+            )
         if p == "/_test/mentions":
             return self.send(200, raw=json.dumps(MENTIONS_SENT[-20:]).encode())
         if p == "/_test/edits":

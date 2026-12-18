@@ -40,6 +40,7 @@ import { AvatarMethods } from "./talkAvatars.sys.mjs";
 import { MentionMethods, editDraft, mentionText } from "./talkMentions.sys.mjs";
 import { PushMethods } from "./talkPush.sys.mjs";
 import { CallMethods } from "./talkCall.sys.mjs";
+import { EventMethods } from "./talkEvents.sys.mjs";
 export { folderPrivacy, safeFileName } from "./talkFiles.sys.mjs";
 import * as fmt from "./talkFormat.sys.mjs";
 import { loadEmoji } from "./talkEmoji.sys.mjs";
@@ -2640,7 +2641,7 @@ TalkAccount.prototype = {
   },
 };
 
-// Attachments and the sticker library (talkFiles), avatars and images (talkAvatars).
+// Attachments and the sticker library (talkFiles), avatars and images (talkAvatars), meetings (talkEvents).
 Object.assign(
   TalkAccount.prototype,
   FileMethods,
@@ -2652,4 +2653,5 @@ Object.assign(
   MentionMethods,
   PushMethods,
   CallMethods,
+  EventMethods,
 );
