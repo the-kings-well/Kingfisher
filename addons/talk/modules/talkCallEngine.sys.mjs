@@ -154,7 +154,8 @@ class Peer {
 
   async answer(sdp) {
     await this.pc.setRemoteDescription({ type: "offer", sdp });
-    if (this.kind === "mesh") {
+    // Own media go only on the video connection. A received screen share gets an answer without media.
+    if (this.kind === "mesh" && this.roomType === "video") {
       for (const t of this.pc.getTransceivers()) {
         const kind = t.receiver.track?.kind;
         if (kind === "audio" || kind === "video") {

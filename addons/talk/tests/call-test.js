@@ -601,6 +601,13 @@ class FakePC {
   async setRemoteDescription(d) {
     this.remoteDescription = d;
     this.signalingState = d.type === "offer" ? "have-remote-offer" : "stable";
+    // An offer with audio and video: the receiving transceivers, as a browser makes them.
+    if (d.type === "offer" && !this.transceivers.length) {
+      for (const kind of ["audio", "video"]) {
+        const sender = { track: null, replaceTrack: async t => (sender.track = t) };
+        this.transceivers.push({ direction: "recvonly", receiver: { track: { kind } }, sender });
+      }
+    }
   }
   async addIceCandidate() {}
   close() {
@@ -715,6 +722,21 @@ class FakeSignaling {
   await settle();
   const ans = sig2.sent.find(m => m.type === "answer");
   ok("mesh: answer with the sid of the offer", ans?.to === "session-zz-9999" && ans.sid === "5");
+  const sends = pc => pc.transceivers.filter(t => t.direction === "sendrecv" && t.sender.track).length;
+  ok("mesh: own audio and video on the video connection", sends(e2.peers.get("session-zz-9999|video").pc) === 2);
+  await sig2.handlers.message({
+    from: "session-zz-9999",
+    type: "offer",
+    roomType: "screen",
+    sid: "6",
+    payload: { sdp: SDP },
+  });
+  await settle();
+  const screenPeer = e2.peers.get("session-zz-9999|screen");
+  ok(
+    "mesh: a received screen share: answer without own media",
+    screenPeer?.answered && sends(screenPeer.pc) === 0 && sig2.sent.some(m => m.type === "answer" && m.sid === "6"),
+  );
   e2.stop();
 
   // media server: publish to the own session, request the offers of the others, answer them
