@@ -781,6 +781,7 @@ class H(BaseHTTPRequestHandler):
                                 "markdown-messages",
                                 "rich-object-sharing",
                                 "chat-get-context",
+                                "favorites",
                             ],
                             "config": {
                                 "chat": {"max-length": 32000},
@@ -811,6 +812,12 @@ class H(BaseHTTPRequestHandler):
             ]
             return self.send(200, rooms, headers={"X-Nextcloud-Talk-Modified-Before": str(NOW())})
         parts = p.split("/")
+        if p.startswith(SP4 + "/room/") and p.endswith("/favorite") and m in ("POST", "DELETE"):
+            r = S.rooms.get(parts[-2])
+            if not r:
+                return self.send(404, None)
+            r["isFavorite"] = m == "POST"
+            return self.send(200, None)
         if p.startswith(SP4 + "/room/") and p.endswith("/participants"):
             r = S.rooms.get(parts[-2])
             inc = q.get("includeStatus") == "true"

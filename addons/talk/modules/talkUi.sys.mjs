@@ -7,6 +7,9 @@
  * - A click on a section header collapses or expands that section (saved in the pref COLLAPSE_PREF).
  *   Hidden items are display:none, so keyboard navigation skips them. A collapsed section keeps its header
  *   and shows its unread count. Selecting a hidden conversation (for example from a notification) expands it.
+ * - You can drag a Talk chat to a new place in its section (the section then uses its custom order), into
+ *   ★ Favourites, or out of it into its own section (talkUiDrag). The menus of the list and of the participants pane
+ *   add and remove favourites.
  * - Selecting a Talk conversation tells its account, which moves the long poll to it (fast updates).
  * - Talk conversations have no nick colours (Teams style). People are shown with avatars: next to the message
  *   bubbles, in the participants pane and in the conversation list.
@@ -50,6 +53,7 @@ import {
   removeTickObserver,
 } from "./talkUiMessages.sys.mjs";
 import { buildPanel } from "./talkUiPicker.sys.mjs";
+import { setupArrange } from "./talkUiDrag.sys.mjs";
 import { removeCalls, setupCalls, updateListMarkers } from "./talkUiCall.sys.mjs";
 import { installDndFilter, removeDndFilter, removeStatusBar, setupStatusBar } from "./talkUiStatus.sys.mjs";
 export { sortKey, compareKeys, SECTIONS } from "./talkUiList.sys.mjs";
@@ -215,6 +219,7 @@ function onLoadWindow(win) {
     ["sections", () => markSections(group)],
     ["contacts", () => updateContacts(list)],
     ["calls", () => setupCalls(win)],
+    ["arrange", () => setupArrange(win, st)],
   ]) {
     try {
       fn();
@@ -290,6 +295,8 @@ const ITEM_ATTRS = [
   "nctalk-item",
   "nctalk-avatar",
   "nctalk-has-status",
+  "nctalk-drop",
+  "nctalk-dragging",
 ];
 const MARK_ATTRS = ["nctalk-nick", "nctalk-contact", "nctalk-empty", "nctalk-thread-name", "nctalk-avatar"];
 const ADDED_NODES = [
@@ -299,6 +306,10 @@ const ADDED_NODES = [
   "#contactlistbox .nctalk-status-line",
   "#contactlistbox .nctalk-avatar",
   "#contactlistbox .nctalk-presence",
+  "#nctalk-fav-drop",
+  "#nctalk-fav-sep",
+  "#nctalk-fav-item",
+  "#nctalk-participant-menu",
 ].join(", ");
 
 /** The list, the participants and the panes without the add-on's attributes and elements. */

@@ -54,6 +54,7 @@ FILES = [
     "modules/talkUi.sys.mjs",
     "modules/talkUiCommon.sys.mjs",
     "modules/talkUiList.sys.mjs",
+    "modules/talkUiDrag.sys.mjs",
     "modules/talkUiPicker.sys.mjs",
     "modules/talkUiMessages.sys.mjs",
     "modules/talkUiComposer.sys.mjs",

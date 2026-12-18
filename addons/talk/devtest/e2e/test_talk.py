@@ -1272,6 +1272,160 @@ resolve(out);""")
     }, r
 
 
+DRAG = """
+const group = doc.getElementById("conversationsGroup");
+const itemOf = token => [...group.contacts].find(e => {
+  const c = e.conv?.target?.wrappedJSObject ?? e.conv?.target;
+  return c?._token === token && !c._threadId;
+});
+const fire = (type, el, y, dt) => {
+  const ev = new win.DragEvent(type, { bubbles: true, cancelable: true, clientY: y, dataTransfer: dt });
+  el.dispatchEvent(ev);
+  return ev.defaultPrevented;
+};
+// Drag the chat fromTok to the upper ("before") or lower ("after") half of the chat toTok.
+async function drag(fromTok, toTok, where) {
+  const from = itemOf(fromTok), to = itemOf(toTok);
+  const dt = new win.DataTransfer();
+  const fr = from.getBoundingClientRect();
+  fire("dragstart", from, fr.top + fr.height / 2, dt);
+  const tr = to.getBoundingClientRect();
+  const y = where === "after" ? tr.bottom - 2 : tr.top + 2;
+  const allowed = fire("dragover", to, y, dt);
+  const line = to.getAttribute("nctalk-drop");
+  if (allowed) fire("drop", to, y, dt);
+  fire("dragend", from, y, dt);
+  await sleep(300);
+  return { allowed, line };
+}
+"""
+
+
+def favorite_requests(tb, token):
+    return [r["m"] for r in tb.requests() if r["p"].endswith(f"/room/{token}/favorite")]
+
+
+def test_drag_a_group_to_a_new_place_sets_the_custom_order(tb):
+    r = tb.js(
+        LIST
+        + DRAG
+        + """
+L.setSortMode(2, "name");
+await sleep(300);
+const groups = tokensOf(2);
+const last = groups[groups.length - 1];
+const d = await drag(last, groups[0], "before");
+const after = tokensOf(2);
+L.resort(group);
+await sleep(300);
+resolve({ d, last, after, again: tokensOf(2), mode: L.sortModeOf(2) });"""
+    )
+    assert r["d"]["allowed"] and r["d"]["line"] == "before", r
+    assert r["after"][0] == r["last"], r
+    assert r["again"] == r["after"], "the custom order stays"
+    assert r["mode"] == "custom", r
+
+
+def test_drag_a_group_into_favourites_and_back(tb):
+    r = tb.js(
+        LIST
+        + DRAG
+        + """
+const into = await drag("GroupZed05", "GroupTeam1", "after");
+for (let i = 0; i < 30 && !tokensOf(0).includes("GroupZed05"); i++) await sleep(100);
+const favs = tokensOf(0);
+const refused = await drag("GroupZed05", tokensOf(1)[0], "before"); // a group into Direct messages
+const out = await drag("GroupZed05", tokensOf(2)[0], "before");
+for (let i = 0; i < 30 && tokensOf(0).includes("GroupZed05"); i++) await sleep(100);
+resolve({ into, favs, refused, out, groups: tokensOf(2), favsAfter: tokensOf(0) });"""
+    )
+    assert r["into"]["allowed"], r
+    assert r["favs"].index("GroupZed05") == r["favs"].index("GroupTeam1") + 1, r
+    assert not r["refused"]["allowed"], r
+    assert r["out"]["allowed"] and r["groups"][0] == "GroupZed05", r
+    assert "GroupZed05" not in r["favsAfter"], r
+    assert favorite_requests(tb, "GroupZed05")[-2:] == ["POST", "DELETE"]
+
+
+def test_drag_does_not_open_the_chat_and_a_click_does(tb):
+    r = tb.js(
+        LIST
+        + DRAG
+        + """
+await select(acc._convs.get("GroupFin02"));
+const list = doc.getElementById("contactlistbox");
+const selected = () => { const c = list.selectedItem?.conv?.target; return (c?.wrappedJSObject ?? c)?._token; };
+const mouse = type => {
+  const item = itemOf("GroupAlp03"); // a drag sorts the list again: Thunderbird then makes new items
+  const rect = item.getBoundingClientRect();
+  item.dispatchEvent(new win.MouseEvent(type, { bubbles: true, cancelable: true, button: 0,
+    clientX: rect.left + 20, clientY: rect.top + rect.height / 2 }));
+};
+mouse("mousedown");
+const afterPress = selected();
+await drag("GroupAlp03", tokensOf(2)[0], "before");
+const afterDrag = selected();
+mouse("mousedown");
+mouse("mouseup");
+mouse("click");
+for (let i = 0; i < 20 && selected() !== "GroupAlp03"; i++) await sleep(100);
+L.setSortMode(2, "recent");
+resolve({ afterPress, afterDrag, afterClick: selected() });"""
+    )
+    assert r["afterPress"] == "GroupFin02", r
+    assert r["afterDrag"] == "GroupFin02", r
+    assert r["afterClick"] == "GroupAlp03", r
+
+
+def test_right_click_adds_a_chat_and_a_participant_to_favourites(tb):
+    r = tb.js(
+        LIST
+        + DRAG
+        + """
+const menu = doc.getElementById("buddyListContextMenu");
+const item = itemOf("GroupBet04");
+const r = item.getBoundingClientRect();
+const ev = new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.left + 20, clientY: r.top + 5 });
+item.dispatchEvent(ev);
+const shown = new Promise(res => menu.addEventListener("popupshown", res, { once: true }));
+menu.openPopupAtScreen(r.left + 20, r.top + 5, true, ev);
+await shown;
+const fav = doc.getElementById("nctalk-fav-item");
+const label = fav.getAttribute("label"), hidden = fav.hidden;
+menu.hidePopup();
+fav.doCommand();
+for (let i = 0; i < 30 && !tokensOf(0).includes("GroupBet04"); i++) await sleep(100);
+const listFav = tokensOf(0).includes("GroupBet04");
+await acc._setFavorite("GroupBet04", false);
+
+await select(acc._convs.get("GroupFin02"));
+let person = null;
+for (let i = 0; i < 50 && !person; i++) {
+  person = [...doc.querySelectorAll("#nicklist richlistitem")].find(e => e.chatBuddy?.wrappedJSObject?._name === "dana");
+  if (!person) await sleep(100);
+}
+const pr = person.getBoundingClientRect();
+const pmenu = doc.getElementById("nctalk-participant-menu");
+const pshown = new Promise(res => pmenu.addEventListener("popupshown", res, { once: true }));
+person.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 50, screenY: 50, clientX: pr.left + 10, clientY: pr.top + 5 }));
+await pshown;
+const plabel = pmenu.firstChild.getAttribute("label");
+pmenu.hidePopup();
+pmenu.firstChild.doCommand();
+for (let i = 0; i < 30 && !acc._rooms.get("DmDanax")?.isFavorite; i++) await sleep(100);
+const personFav = !!acc._rooms.get("DmDanax")?.isFavorite;
+await acc._setFavorite("DmDanax", false);
+resolve({ label, hidden, listFav, plabel, personFav });"""
+    )
+    assert r["label"] == "Add to favourites" and not r["hidden"], r
+    assert r["listFav"], r
+    assert r["plabel"] == "Add to favourites", r
+    assert r["personFav"], r
+    assert favorite_requests(tb, "GroupBet04")[-2:] == ["POST", "DELETE"]
+    assert favorite_requests(tb, "DmDanax")[-2:] == ["POST", "DELETE"]
+    tb.js(LIST + 'L.setSortMode(2, "recent"); L.setSortMode(0, "name"); resolve(0);')
+
+
 def test_auto_update_finds_and_installs_a_newer_version(tb):
     # A copy of the installed build with a higher version, offered by updates.json on the fake server.
     with open(os.path.join(os.path.dirname(RUN), "..", "manifest.json")) as f:

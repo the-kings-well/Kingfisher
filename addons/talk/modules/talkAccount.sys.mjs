@@ -2449,6 +2449,79 @@ TalkAccount.prototype = {
     return this._openRoom(room);
   },
 
+  /** Talk can mark rooms as favourites (POST/DELETE room/{token}/favorite). */
+  canFavorite() {
+    return !!this.connected && !!this._api && !!this._features?.has("favorites");
+  },
+
+  /**
+   * Add a room to your favourites or remove it. The list moves the room at once. If the server refuses, the room
+   * goes back and its conversation tells why.
+   */
+  async _setFavorite(token, on) {
+    const room = this._rooms.get(token);
+    if (!room || !TOKEN_RE.test(String(token)) || !this.canFavorite() || !!room.isFavorite === !!on) {
+      return false;
+    }
+    const apply = value => {
+      const next = { ...this._rooms.get(token), isFavorite: value };
+      this._rooms.set(token, next);
+      for (const c of this._convsOf(token)) {
+        c._applyRoom(next);
+      }
+    };
+    apply(!!on);
+    try {
+      await this._api.ocs(on ? "POST" : "DELETE", `${SPREED4}/room/${token}/favorite`);
+      return true;
+    } catch (e) {
+      this.WARN(`favorite ${token}: HTTP ${e?.status || e?.message}`);
+      apply(!on);
+      const what = on ? "Not added to favourites" : "Not removed from favourites";
+      this._convs.get(token)?._systemLine(`${what}: ${e?.message || "error"}.`, { error: true });
+      return false;
+    }
+  },
+
+  /** The one-to-one room with a person, or undefined. */
+  _directRoomOf(userId) {
+    return [...this._rooms.values()].find(r => r.type === T.ONE_TO_ONE && sameId(r.name, userId));
+  },
+
+  /**
+   * Participants pane: add your one-to-one chat with a person to your favourites, or remove it. A missing room is
+   * created first (never in "Note to self only" mode), and listed without a switch to it.
+   */
+  async _favoritePerson(userId, label, on) {
+    if (!userId || sameId(userId, this._myId) || !this.canFavorite()) {
+      return false;
+    }
+    let room = this._directRoomOf(userId);
+    if (!room) {
+      if (!on) {
+        return false;
+      }
+      if (this.getString("sendMode") !== "all") {
+        this._alert(
+          "Favourites",
+          `Not added: the account setting "Sending" is "Note to self only".\nA new conversation with ${label} is not possible in this mode.`,
+        );
+        return false;
+      }
+      const res = await this._api.ocs("POST", `${SPREED4}/room`, { body: { roomType: T.ONE_TO_ONE, invite: userId } });
+      room = res.data;
+      if (!room || !TOKEN_RE.test(String(room.token))) {
+        throw new TalkError("client", 0, "unexpected answer from the server");
+      }
+      this._rooms.set(room.token, room);
+      this.LOG(`one-to-one room ${room.token} opened`);
+    }
+    if (!this._convs.has(room.token)) {
+      this._openConv(room)._lazy = true; // its history loads when you open it
+    }
+    return this._setFavorite(room.token, on);
+  },
+
   /** Contacts: double-click on a Talk contact. Must return at once: a new room is created in the background. */
   createConversation(userName) {
     const name = String(userName || "").trim();

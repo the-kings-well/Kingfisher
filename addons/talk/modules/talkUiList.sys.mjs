@@ -1,5 +1,5 @@
 /*
- * The conversation list: Talk sections, sort order, collapse, avatars of rooms and contacts, participants pane.
+ * The conversation list: Talk sections, sort order (also a custom order), collapse, avatars of rooms and contacts, participants pane.
  * Part of the window integration, see talkUi.sys.mjs.
  */
 import { countAvatar } from "./talkDiag.sys.mjs";
@@ -28,29 +28,92 @@ function saveCollapsed(set) {
 
 export const collapsed = loadCollapsed(); // section ranks, shared by all windows
 
-// Sort order of each section: "recent" (last message first) or "name". Right-click on a section header.
+// Sort order of each section: "recent" (last message first), "name", or "custom" (the order that you drag the chats
+// into, see talkUiDrag). Right-click on a section header.
 const SORT_PREF = "extensions.nctalk.sectionSort";
 const SORT_DEFAULT = { 1: "recent" }; // Direct messages: the last person you wrote to or who wrote to you first
 
 export const SORT_MODES = [
   ["recent", "Sort by recent activity"],
   ["name", "Sort by name"],
+  ["custom", "Custom order"],
 ];
 
-function loadSort() {
+function loadObject(pref) {
   try {
-    const v = JSON.parse(Services.prefs.getStringPref(SORT_PREF, "{}"));
+    const v = JSON.parse(Services.prefs.getStringPref(pref, "{}"));
     return v && typeof v === "object" && !Array.isArray(v) ? v : {};
   } catch (e) {
     return {};
   }
 }
 
-const sectionSort = loadSort(); // shared by all windows
+const sectionSort = loadObject(SORT_PREF); // shared by all windows
+
+// Custom order of each section: room keys ("<imAccount id>/<token>") from the top down. Threads follow their room.
+const ORDER_PREF = "extensions.nctalk.customOrder";
+const ORDER_MAX = 500; // keys for each section
+
+function loadOrder() {
+  const v = loadObject(ORDER_PREF);
+  const out = {};
+  for (const [rank, keys] of Object.entries(v)) {
+    if (Array.isArray(keys)) {
+      out[rank] = keys.filter(k => typeof k === "string").slice(0, ORDER_MAX);
+    }
+  }
+  return out;
+}
+
+const customOrder = loadOrder(); // shared by all windows
+const orderIndex = new Map(); // rank -> Map(key -> position from 1)
+
+function indexOf(rank) {
+  let m = orderIndex.get(rank);
+  if (!m) {
+    m = new Map((customOrder[rank] || []).map((k, i) => [k, i + 1]));
+    orderIndex.set(rank, m);
+  }
+  return m;
+}
+
+function setOrder(rank, keys) {
+  customOrder[rank] = [...new Set(keys)].slice(0, ORDER_MAX);
+  orderIndex.delete(rank);
+  Services.prefs.setStringPref(ORDER_PREF, JSON.stringify(customOrder));
+}
+
+/** The key of a Talk room in the custom order: the same token can be in two accounts. */
+export function roomKey(talkConv) {
+  return roomKeyOf(talkConv?._account, talkConv?._token);
+}
+
+export function roomKeyOf(account, token) {
+  return `${account?.imAccount?.id || ""}/${token || ""}`;
+}
 
 export function sortModeOf(rank) {
   const m = sectionSort[rank] || SORT_DEFAULT[rank];
   return SORT_MODES.some(([k]) => k === m) ? m : "name";
+}
+
+/** The room keys of a section in the order of the list in a window (threads left out). */
+export function shownKeys(group, rank) {
+  const keys = [];
+  for (const e of group?.contacts || []) {
+    const c = talkConvOf(e.contact);
+    if (c && !c._threadId && sortKey(e.contact, c).rank === rank) {
+      keys.push(roomKey(c));
+    }
+  }
+  return keys;
+}
+
+function resortAll() {
+  for (const st of windows.values()) {
+    resort(st.group);
+    markSections(st.group);
+  }
 }
 
 /** Change the sort order of a section and put the lists of all windows in the new order. */
@@ -58,26 +121,65 @@ export function setSortMode(rank, mode) {
   if (!SORT_MODES.some(([k]) => k === mode) || sortModeOf(rank) === mode) {
     return;
   }
+  if (mode === "custom" && !customOrder[rank]?.length) {
+    // The first custom order is the order that you see now: nothing moves.
+    const st = windows.values().next().value;
+    setOrder(rank, shownKeys(st?.group, rank));
+  }
   sectionSort[rank] = mode;
   Services.prefs.setStringPref(SORT_PREF, JSON.stringify(sectionSort));
-  for (const st of windows.values()) {
-    resort(st.group);
-    markSections(st.group);
+  resortAll();
+}
+
+/**
+ * Put a room into section toRank, before the room beforeKey (null: at the end). The section then uses the custom
+ * order. order: the room keys of the section as the list shows them now.
+ */
+export function moveConversation(key, toRank, beforeKey, order) {
+  for (const rank of Object.keys(customOrder)) {
+    if (Number(rank) !== toRank) {
+      forgetPlace(key, Number(rank)); // a room has its place in one section only
+    }
+  }
+  const keys = order.filter(k => k !== key);
+  const at = beforeKey ? keys.indexOf(beforeKey) : -1;
+  keys.splice(at < 0 ? keys.length : at, 0, key);
+  setOrder(toRank, keys);
+  if (sortModeOf(toRank) !== "custom") {
+    sectionSort[toRank] = "custom";
+    Services.prefs.setStringPref(SORT_PREF, JSON.stringify(sectionSort));
+  }
+  resortAll();
+}
+
+/** Remove a room from the custom order of a section: it then comes to the top as a new room. */
+export function forgetPlace(key, rank) {
+  if (customOrder[rank]?.includes(key)) {
+    setOrder(
+      rank,
+      customOrder[rank].filter(k => k !== key),
+    );
   }
 }
 
 /** Sort key of a conversation in the list. Uses room names, not titles: a changed title never moves a room. */
 export function sortKey(uiConv, talkConv = talkConvOf(uiConv)) {
   if (!talkConv) {
-    return { rank: 3, pin: 1, recent: 0, room: String(uiConv?.title || "").toLowerCase(), thread: "" };
+    return { rank: 3, custom: 0, pin: 1, recent: 0, room: String(uiConv?.title || "").toLowerCase(), thread: "" };
   }
   const r = talkConv._room || {};
   const rank = r.isFavorite ? 0 : T_DIRECT.has(r.type) ? 1 : 2;
   const name = cleanRoomName(r.displayName || r.name).toLowerCase();
+  const mode = sortModeOf(rank);
+  // "custom": the place in the saved order. 0 (not in it): a new room, at the top of its section.
+  const custom = mode === "custom" ? indexOf(rank).get(roomKey(talkConv)) || 0 : 0;
   // "recent": the time of the room's last message (a thread uses its room's time, so it stays below its room).
-  const recent = sortModeOf(rank) === "recent" ? talkConv._account?._activityOf?.(talkConv._token, r) || 0 : 0;
+  // New rooms in a custom order also sort by it.
+  const byTime = mode === "recent" || (mode === "custom" && !custom);
+  const recent = byTime ? talkConv._account?._activityOf?.(talkConv._token, r) || 0 : 0;
   return {
     rank,
+    custom,
     pin: r.type === 6 ? 0 : 1, // note to self first in its section
     recent,
     room: name + "\u0001" + talkConv._token,
@@ -88,6 +190,9 @@ export function sortKey(uiConv, talkConv = talkConvOf(uiConv)) {
 export function compareKeys(ka, kb) {
   if (ka.rank !== kb.rank) {
     return ka.rank - kb.rank;
+  }
+  if ((ka.custom || 0) !== (kb.custom || 0)) {
+    return (ka.custom || 0) - (kb.custom || 0);
   }
   if (ka.pin !== kb.pin) {
     return ka.pin - kb.pin;

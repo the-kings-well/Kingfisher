@@ -13,6 +13,8 @@ import { pastedName, shortcutOf } from "./talkUiComposer.js";
 import { onlyPathsOf, pasteFiles } from "./talkUiDrop.js";
 import { newTalkTokens, pushEndpoint } from "./talkPush.js";
 import { reactionsLine, renderText } from "./talkFormat.js";
+import { moveConversation, roomKey, setSortMode, sortModeOf } from "./talkUiList.js";
+import { dropBefore, dropKind } from "./talkUiDrag.js";
 import GLib from "gi://GLib";
 // The add-on reads resource://nctalk/data/emoji.json. Here: the built file next to this test.
 const emojiFile = GLib.build_filenamev([
@@ -56,6 +58,8 @@ globalThis.Services = {
   },
   prefs: {
     getIntPref: (name, dflt) => dflt,
+    getStringPref: (name, dflt) => dflt,
+    setStringPref: () => {},
     // Custom emoji are "coming soon" (off by default): these tests test them, so they are on here.
     getBoolPref: (name, dflt) =>
       name === "extensions.nctalk.customEmoji" ? globalThis.customEmojiTestOn !== false : dflt,
@@ -413,6 +417,94 @@ ok(
   JSON.stringify(names),
 );
 ok("other accounts last", sortKey({ account: { protocol: { id: "prpl-irc" } }, title: "x" }).rank === 3);
+
+// 10b. custom order and favourites by drag (talkUiList, talkUiDrag)
+{
+  const times = { GrpAaaa1: 300, GrpBbbb2: 200, GrpCccc3: 100, GrpNew04: 400 };
+  const fakeAcc = { imAccount: { id: "account9" }, _activityOf: t => times[t] || 0 };
+  const fake = (token, name, extra = {}) => ({
+    _account: fakeAcc,
+    _token: token,
+    _room: { type: 2, displayName: name, ...extra },
+    _threadId: 0,
+  });
+  const [alpha, beta, gamma] = [fake("GrpAaaa1", "Alpha"), fake("GrpBbbb2", "Beta"), fake("GrpCccc3", "Gamma")];
+  const orderOf = list =>
+    list
+      .map(c => ({ c, k: sortKey(null, c) }))
+      .sort((a, b) => compareKeys(a.k, b.k))
+      .map(x => x.c._room.displayName + (x.c._threadId ? "/thread" : ""));
+  const groups = [beta, gamma, alpha];
+  ok("custom order: by name before a drag", orderOf(groups).join() === "Alpha,Beta,Gamma", orderOf(groups).join());
+  ok("custom order: the key has the account", roomKey(alpha) === "account9/GrpAaaa1");
+  moveConversation(roomKey(gamma), 2, roomKey(alpha), [alpha, beta, gamma].map(roomKey));
+  ok("custom order: a drag sets the section to custom", sortModeOf(2) === "custom");
+  ok(
+    "custom order: the dragged room in its new place",
+    orderOf(groups).join() === "Gamma,Alpha,Beta",
+    orderOf(groups).join(),
+  );
+  const delta = fake("GrpNew04", "Delta");
+  const thread = { ...fake("GrpAaaa1", "Alpha"), _threadId: 7, _threadTitle: "Topic" };
+  const all = [alpha, beta, gamma, delta, thread];
+  ok(
+    "custom order: a new room at the top, a thread under its room",
+    orderOf(all).join() === "Delta,Gamma,Alpha,Alpha/thread,Beta",
+    orderOf(all).join(),
+  );
+  setSortMode(2, "recent");
+  ok("custom order: recent ignores it", orderOf(groups).join() === "Alpha,Beta,Gamma", orderOf(groups).join());
+  setSortMode(2, "custom");
+  ok("custom order: comes back unchanged", orderOf(groups).join() === "Gamma,Alpha,Beta", orderOf(groups).join());
+  moveConversation(roomKey(beta), 0, null, []);
+  ok("custom order: a room moved to Favourites leaves its old place", sortKey(null, beta).custom === 0);
+  beta._room.isFavorite = true;
+  ok("custom order: and has its place in Favourites", sortModeOf(0) === "custom" && sortKey(null, beta).custom === 1);
+  setSortMode(0, "name");
+  setSortMode(2, "name");
+
+  ok("drop: same section moves", dropKind(2, 2, { type: 2 }, false) === "move");
+  ok("drop: into Favourites adds", dropKind(2, 0, { type: 2 }, true) === "add");
+  ok("drop: a group back into Groups removes", dropKind(0, 2, { type: 2 }, true) === "remove");
+  ok("drop: a group into Direct messages refused", dropKind(0, 1, { type: 2 }, true) === "");
+  ok("drop: a direct chat into Groups refused", dropKind(1, 2, { type: 1 }, true) === "");
+  ok("drop: no favourites on the server, no section change", dropKind(2, 0, { type: 2 }, false) === "");
+  const o = ["a", "b", "c"];
+  ok("drop place: upper half, before the item", dropBefore(o, "b", false, "a") === "b");
+  ok("drop place: lower half, before the next item", dropBefore(o, "b", true, "a") === "c");
+  ok("drop place: lower half of the last item, at the end", dropBefore(o, "c", true, "a") === null);
+  ok("drop place: just before itself, no move", dropBefore(o, "b", false, "b") === "c");
+}
+
+// 10d. favourites on the server (talkAccount)
+{
+  const features = acc._features;
+  acc._features = new Set(["favorites"]);
+  Object.defineProperty(acc, "connected", { value: true, configurable: true });
+  posts.length = 0;
+  const done = await acc._setFavorite("aB3dEf7H", true);
+  ok(
+    "favourite: POST and the room in Favourites at once",
+    done && posts[0]?.method === "POST" && posts[0].path.endsWith("/room/aB3dEf7H/favorite") && fin._room.isFavorite,
+    JSON.stringify(posts[0]),
+  );
+  ok("favourite: the list sorts the room into Favourites", sortKey(null, fin).rank === 0);
+  posts.length = 0;
+  ok("favourite: no request without a change", (await acc._setFavorite("aB3dEf7H", true)) === false && !posts.length);
+  postReply = () => {
+    throw new TalkError("client", 404, "HTTP 404");
+  };
+  ok("favourite: refused by the server", (await acc._setFavorite("aB3dEf7H", false)) === false);
+  ok("favourite: refused, the room stays a favourite", fin._room.isFavorite === true);
+  ok("favourite: refused, the chat tells why", /Not removed from favourites/.test(fin.log.at(-1)?.text || ""));
+  postReply = null;
+  await acc._setFavorite("aB3dEf7H", false);
+  ok("favourite: removed", !fin._room.isFavorite && posts.at(-1)?.method === "DELETE");
+  acc._features = new Set();
+  ok("favourite: not without the server feature", (await acc._setFavorite("aB3dEf7H", true)) === false);
+  delete acc.connected;
+  acc._features = features;
+}
 
 // 11. F7: network layer with a recording fetch
 ok(

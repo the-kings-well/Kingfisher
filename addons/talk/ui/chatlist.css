@@ -693,6 +693,39 @@ richlistitem[is="chat-imconv-richlistitem"] .nctalk-status-line[hidden] {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* Drag and drop in the conversation list (modules/talkUiDrag.sys.mjs): the dragged chat, the line where it goes,
+   and the drop zone for the first favourite. */
+richlistitem[is="chat-imconv-richlistitem"][nctalk-dragging] {
+  opacity: 0.5;
+}
+richlistitem[is="chat-imconv-richlistitem"][nctalk-drop="before"] {
+  box-shadow: inset 0 2px 0 var(--nctalk-accent);
+}
+richlistitem[is="chat-imconv-richlistitem"][nctalk-drop="after"] {
+  box-shadow: inset 0 -2px 0 var(--nctalk-accent);
+}
+#nctalk-fav-drop {
+  --nctalk-accent: #2f6fd6;
+  margin: 6px 8px;
+  padding: 10px 8px;
+  border: 1px dashed color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 6px;
+  font-family: var(--nctalk-font);
+  font-size: 13px;
+  text-align: center;
+  opacity: 0.8;
+}
+#nctalk-fav-drop[nctalk-over] {
+  border-color: var(--nctalk-accent);
+  background: color-mix(in srgb, var(--nctalk-accent) 10%, transparent);
+  opacity: 1;
+}
+@media (prefers-color-scheme: dark) {
+  #nctalk-fav-drop {
+    --nctalk-accent: #7fb0ff;
+  }
+}
+
 /* Right pane of a Talk conversation: only the participants. No header (name and description) and no Previous
    Conversations. A one-to-one chat has no participants list, so its pane is not shown at all. */
 #contextPane[nctalk] > #conv-top-info,
