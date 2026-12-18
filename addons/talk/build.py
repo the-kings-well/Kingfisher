@@ -64,6 +64,7 @@ FILES = [
     "modules/talkCallSignaling.sys.mjs",
     "modules/talkCallEngine.sys.mjs",
     "modules/talkUiCall.sys.mjs",
+    "modules/talkCallLayout.sys.mjs",
     "call/call.html",
     "call/call.mjs",
     "call/call.css",

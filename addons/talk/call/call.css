@@ -106,11 +106,12 @@ button img {
   padding: 0 12px;
 }
 
-/* layout() in call.mjs sets --cols, --tile-w and --tile-h. */
+/* layout() in call.mjs sets --cols, --tile-w and --tile-h, and while presenting --rail-w. */
 #grid {
   --cols: 1;
   --tile-w: 320px;
   --tile-h: 180px;
+  --rail-w: 240px;
   flex: 1;
   min-width: 0;
   display: grid;
@@ -122,9 +123,34 @@ button img {
   overflow: hidden;
 }
 
-#grid.presenting .tile.screen {
-  grid-column: span 2;
-  grid-row: span 2;
+/* A screen share: the stage on the left fills the grid; the other tiles are in the rail on the right, which scrolls. */
+#grid.presenting {
+  grid-template-columns: minmax(0, 1fr) var(--rail-w);
+  grid-template-rows: minmax(0, 1fr);
+  justify-content: stretch;
+  align-content: stretch;
+}
+
+#grid.presenting > .tile.on-stage {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+#rail {
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 3px; /* room for the outline of a speaking tile */
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+#rail .tile {
+  flex: none;
+  aspect-ratio: 16 / 9;
 }
 
 .tile {

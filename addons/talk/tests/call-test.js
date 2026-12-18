@@ -23,6 +23,7 @@ import {
   signalingFor,
   signalingModeOf,
 } from "./talkCallSignaling.js";
+import { gridLayout, railWidth, stageKey } from "./talkCallLayout.js";
 import { callBarState } from "./talkUiCall.js";
 
 let fails = 0;
@@ -747,6 +748,45 @@ class FakeSignaling {
     sub?.kind === "subscriber" && sig3.sent.some(m => m.type === "answer" && m.to === BOB),
   );
   e3.stop();
+}
+
+// --- call window layout: grid, stage and rail
+{
+  const fits = (n, width, height) => {
+    const g = gridLayout({ count: n, width, height });
+    const rows = Math.ceil(n / g.cols);
+    return (
+      g.cols * g.tileW + 8 * (g.cols - 1) <= width &&
+      rows * g.tileH + 8 * (rows - 1) <= height &&
+      Math.abs(g.tileW / g.tileH - 16 / 9) < 0.02
+    );
+  };
+  ok("grid: one tile fills the width of a 16:9 area", gridLayout({ count: 1, width: 960, height: 540 }).tileW === 960);
+  ok("grid: two tiles side by side in a wide area", gridLayout({ count: 2, width: 1200, height: 400 }).cols === 2);
+  ok(
+    "grid: two tiles one above the other in a tall area",
+    gridLayout({ count: 2, width: 400, height: 900 }).cols === 1,
+  );
+  ok(
+    "grid: the tiles fit at 16:9",
+    [
+      [1, 960, 540],
+      [3, 900, 500],
+      [7, 1280, 640],
+      [2, 700, 200],
+    ].every(([n, w, h]) => fits(n, w, h)),
+  );
+  ok("rail: 20 % of the width", railWidth({ width: 1200 }) === 240);
+  ok("rail: at least 160 px", railWidth({ width: 600 }) === 160);
+  ok("rail: at most 280 px", railWidth({ width: 2400 }) === 280);
+  ok("rail: the stage keeps one half in a narrow window", railWidth({ width: 300 }) === 146);
+  const tile = (key, screen = false) => ({ key, screen });
+  ok("stage: no screen share, no stage", stageKey([tile("self"), tile("b|video")]) === null);
+  ok("stage: the screen share", stageKey([tile("self"), tile("b|video"), tile("b|screen", true)]) === "b|screen");
+  ok(
+    "stage: the newest of two screen shares",
+    stageKey([tile("self"), tile("b|screen", true), tile("c|video"), tile("c|screen", true)]) === "c|screen",
+  );
 }
 
 // --- logs: no SDP, tickets, tokens or session ids

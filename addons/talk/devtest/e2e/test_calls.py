@@ -5,12 +5,13 @@ real call engine; media are the fake camera and microphone, on 127.0.0.1. The fa
 or a fake High Performance Backend, see devtest/mockcall.py).
 """
 
+import base64
 import json
 import os
 import time
 
 import pytest
-from conftest import ADDON
+from conftest import ADDON, E2E
 
 HOSTILE = os.path.join(ADDON, "tests")
 
@@ -296,3 +297,113 @@ resolve({ text: label.querySelector(".name").textContent, elements: label.queryS
             tb.server("/_test/endcall", {"token": dm})
     finally:
         tb.server("/_test/displayname", {"uid": "alex", "name": "Alex Example"})
+
+
+# A screen share of "alex", as the Talk web client sends it in a mesh call: an extra connection with roomType
+# "screen". The fake camera is the screen picture. args: the CallSession id of alex.
+SHARE_SCREEN = """
+const [alexId] = args;
+const alex = C.sessionById(alexId);
+const aw = alex.window;
+const mine = callWindows().find(w => !w.name.startsWith("alex-"));
+const to = C.sessionById(new URLSearchParams(mine.location.search).get("session")).signaling.sessionId;
+const stream = await aw.navigator.mediaDevices.getUserMedia({ video: true });
+const pc = new aw.RTCPeerConnection({ iceServers: [] });
+for (const t of stream.getTracks()) pc.addTrack(t, stream);
+const sid = "screen-1";
+const early = [];
+alex.signaling.on("message", async msg => {
+  if (msg.roomType !== "screen" || msg.from !== to || pc.signalingState === "closed") return;
+  if (msg.type === "answer") {
+    await pc.setRemoteDescription({ type: "answer", sdp: msg.payload.sdp });
+    for (const c of early.splice(0)) await pc.addIceCandidate(c);
+  } else if (msg.type === "candidate") {
+    if (pc.remoteDescription) await pc.addIceCandidate(msg.payload.candidate);
+    else early.push(msg.payload.candidate);
+  }
+});
+await pc.setLocalDescription(await pc.createOffer());
+await new Promise(r => {
+  pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && r();
+  if (pc.iceGatheringState === "complete") r();
+});
+alex.signaling.send(to, { type: "offer", roomType: "screen", sid, payload: { type: "offer", sdp: pc.localDescription.sdp } });
+aw.nctalkTestScreen = { pc, stream, to };
+resolve(true);
+"""
+
+UNSHARE_SCREEN = """
+const [alexId] = args;
+const alex = C.sessionById(alexId);
+const { pc, stream, to } = alex.window.nctalkTestScreen;
+alex.signaling.send(to, { type: "unshareScreen", roomType: "screen" });
+pc.close();
+for (const t of stream.getTracks()) t.stop();
+resolve(true);
+"""
+
+# The layout of the call window of "me": stage, rail and tiles, with a picture of the window. args: width, height.
+PRESENTING = """
+const [width, height] = args;
+const w = callWindows().find(x => !x.name.startsWith("alex-"));
+w.resizeTo(width, height);
+await sleep(800);
+const d = w.document;
+const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+const grid = box(d.getElementById("grid"));
+const stage = d.querySelector("#grid > .tile.on-stage");
+const railEl = d.getElementById("rail");
+const rail = box(railEl);
+const inRail = [...railEl.querySelectorAll(".tile")];
+const canvas = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+canvas.width = w.innerWidth;
+canvas.height = w.innerHeight;
+canvas.getContext("2d").drawWindow(w, 0, 0, w.innerWidth, w.innerHeight, "rgb(0,0,0)");
+resolve({
+  presenting: d.getElementById("grid").classList.contains("presenting") && !railEl.hidden,
+  grid, rail,
+  railW: parseInt(w.getComputedStyle(d.getElementById("grid")).getPropertyValue("--rail-w")),
+  stage: stage ? { screen: stage.classList.contains("screen"), ...box(stage), track: !!stage.querySelector("video").srcObject?.getVideoTracks().length } : null,
+  tiles: inRail.map(t => ({ screen: t.classList.contains("screen"), ...box(t) })),
+  playing: [...d.querySelectorAll(".tile video")].every(v => !v.paused),
+  png: canvas.toDataURL("image/png").split(",")[1],
+});
+"""
+
+
+def test_a_shared_screen_fills_the_stage_with_the_tiles_on_the_right(tb, no_calls):
+    dm = tb.js(CALL + "resolve(dm);")
+    tb.js(CALL + "acc.startCall(dm, { video: true }); resolve(true);")
+    alex = tb.js(CALL + ALEX, dm, True)
+    wait_connected(tb)
+    tb.js(CALL + SHARE_SCREEN, alex)
+    wait_for(
+        tb, 'resolve(callWindows().find(w => !w.name.startsWith("alex-")).document.querySelector(".tile.on-stage"));'
+    )
+    os.makedirs(E2E, exist_ok=True)
+    for width, height in [(1100, 650), (640, 420)]:
+        r = tb.js(CALL + PRESENTING, width, height)
+        with open(os.path.join(E2E, f"call-presenting-{width}x{height}.png"), "wb") as f:
+            f.write(base64.b64decode(r.pop("png")))
+        grid, rail, stage = r["grid"], r["rail"], r["stage"]
+        assert r["presenting"] and r["playing"], r
+        assert stage and stage["screen"] and stage["track"], r
+        # the stage: the full height of the grid, from its left side to the rail
+        assert abs(stage["l"] - grid["l"]) < 1 and abs(stage["h"] - grid["h"]) < 1, r
+        assert stage["r"] <= rail["l"] and rail["l"] - stage["r"] < 12, r
+        # the rail: on the right, at the computed width, with the two video tiles at 16:9
+        assert abs(rail["r"] - grid["r"]) < 1 and abs(rail["w"] - r["railW"]) < 1, r
+        assert [t["screen"] for t in r["tiles"]] == [False, False], r
+        assert all(t["l"] >= rail["l"] and abs(t["w"] / t["h"] - 16 / 9) < 0.05 for t in r["tiles"]), r
+    tb.js(CALL + UNSHARE_SCREEN, alex)
+    back = wait_for(
+        tb,
+        """
+const d = callWindows().find(w => !w.name.startsWith("alex-")).document;
+const grid = d.getElementById("grid");
+resolve(!grid.classList.contains("presenting") && d.getElementById("rail").hidden
+  && [...grid.children].filter(c => c.classList.contains("tile")).length === 2
+  && [...d.querySelectorAll(".tile video")].every(v => !v.paused));
+""",
+    )
+    assert back is True

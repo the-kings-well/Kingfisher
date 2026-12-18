@@ -11,6 +11,9 @@ const { CALL_TOPIC, callFlagsFor, sessionById } = ChromeUtils.importESModule(
 );
 const { CallEngine, SpeakingMeter } = ChromeUtils.importESModule("resource://nctalk/modules/talkCallEngine.sys.mjs");
 const { fillAvatar } = ChromeUtils.importESModule("resource://nctalk/modules/talkUiCommon.sys.mjs");
+const { gridLayout, railWidth, stageKey } = ChromeUtils.importESModule(
+  "resource://nctalk/modules/talkCallLayout.sys.mjs",
+);
 
 const PREF = {
   audioInput: "extensions.nctalk.call.audioInput",
@@ -223,30 +226,36 @@ function render() {
 }
 
 /**
- * Columns, rows and the tile size, so that all tiles fit in the grid at 16:9. A screen share takes 2 x 2 cells.
- * The tile size is set in pixels: with CSS sizes only, a low window makes the tiles wider than 16:9.
+ * The grid, or with a screen share the stage and the rail. A tile goes into the rail only while a screen share is on
+ * the stage. Tiles move only when their place changes: a move of a video element in the same task keeps it playing.
  */
 function layout() {
   const grid = $("grid");
-  const all = [...tiles.values()];
-  const screens = all.filter(t => t.classList.contains("screen")).length;
-  grid.classList.toggle("presenting", screens > 0);
-  const cells = Math.max(1, all.length + 3 * screens);
-  const gap = 8;
-  const w = grid.clientWidth || 960;
-  const hgt = grid.clientHeight || 540;
-  let best = { cols: 1, width: 0 };
-  for (let cols = screens ? 2 : 1; cols <= Math.max(cells, 2); cols++) {
-    const rows = Math.max(screens ? 2 : 1, Math.ceil(cells / cols));
-    const width = Math.min((w - gap * (cols - 1)) / cols, (((hgt - gap * (rows - 1)) / rows) * 16) / 9);
-    if (width > best.width) {
-      best = { cols, width };
+  const rail = $("rail");
+  const all = [...tiles.entries()];
+  const stage = stageKey(all.map(([key, tile]) => ({ key, screen: tile.classList.contains("screen") })));
+  grid.classList.toggle("presenting", !!stage);
+  rail.hidden = !stage;
+  for (const [key, tile] of all) {
+    tile.classList.toggle("on-stage", key === stage);
+    const place = stage && key !== stage ? rail : grid;
+    if (tile.parentNode !== place) {
+      place.append(tile);
+      const video = tile._parts.video;
+      if (video.paused && video.srcObject) {
+        video.play().catch(() => {});
+      }
     }
   }
-  const width = Math.max(48, Math.floor(best.width));
-  grid.style.setProperty("--cols", String(best.cols));
-  grid.style.setProperty("--tile-w", `${width}px`);
-  grid.style.setProperty("--tile-h", `${Math.floor((width * 9) / 16)}px`);
+  const width = grid.clientWidth || 960;
+  if (stage) {
+    grid.style.setProperty("--rail-w", `${railWidth({ width })}px`);
+    return;
+  }
+  const { cols, tileW, tileH } = gridLayout({ count: all.length, width, height: grid.clientHeight || 540 });
+  grid.style.setProperty("--cols", String(cols));
+  grid.style.setProperty("--tile-w", `${tileW}px`);
+  grid.style.setProperty("--tile-h", `${tileH}px`);
 }
 
 // --- controls ---
