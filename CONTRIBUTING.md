@@ -134,20 +134,6 @@ sha256sum addons/talk/dist/kingfisher-talk-1.0.2.xpi
 
 The SHA-256 must be the digest of the XPI in the GitHub release.
 
-## Roadmap
-
-The goal is a listing on addons.thunderbird.net (ATN). We submit an add-on only when it meets the
-[ATN policies](https://thunderbird.github.io/atn-review-policy/). Until then, the GitHub releases are the
-distribution channel.
-
-Open work for KingsWell Kingfisher Talk:
-
-- Move the logic out of the Experiment into WebExtension code. ATN accepts an Experiment only where no WebExtension
-  API exists, and each Experiment must have one purpose.
-- Use the standard WebExtension entry points for the UI and the settings.
-- Add a `VENDOR.md` for the third-party files.
-- Write the privacy text for the ATN listing.
-
 ## Coding standards
 
 These rules apply to all changes, also to changes made with AI tools. Review generated text and code, and remove

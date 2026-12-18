@@ -88,6 +88,20 @@ Nextcloud only.
   the call.
 - **Call session:** The cookies of a call stay in memory. The add-on deletes them when you leave the call.
 
+## Roadmap
+
+The goal is a listing on addons.thunderbird.net (ATN). I submit the add-on only when it meets the
+[ATN policies](https://thunderbird.github.io/atn-review-policy/). This saves time for the reviewers. Until then, the
+GitHub releases are the distribution channel.
+
+Open work:
+
+- Move the logic out of the Experiment into WebExtension code. ATN accepts an Experiment only where no WebExtension
+  API exists, and each Experiment must have one purpose.
+- Use the standard WebExtension entry points for the UI and the settings.
+- Add a `VENDOR.md` for the third-party files.
+- Write the privacy text for the ATN listing.
+
 ## New messages
 
 | Chat                                  | Method                        | Delay                                           |
