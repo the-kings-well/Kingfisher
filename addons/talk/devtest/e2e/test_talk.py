@@ -213,8 +213,38 @@ resolve([c(panel.querySelector(".nctalk-emoji[title]"))]);"""
         shown.append((title, tb.wait(tooltip, seconds=5)))
     tb.js('doc.getElementById("nctalk-emoji-panel").hidePopup(); resolve(1);')
     hover(tb, 5, 5)  # off the messages: the next tests must not see a hover bar
-    assert card[0][0] == "Bold", card
+    assert card[0][0] == "Bold (Ctrl+B)", card
     assert all(title and text == title for title, text in shown), shown
+
+
+def test_format_shortcuts(tb):
+    """Ctrl+B and Ctrl+Shift+X in the input box put the format signs around the selection."""
+    r = tb.js("""
+const v = await select(acc._convs.get("GroupTeam1"));
+await sleep(300);
+const input = v.inputBox;
+input.focus();
+input.value = "one two";
+input.setSelectionRange(4, 7);
+const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+tip.beginInputTransaction(win, () => {});
+const K = (key, code) => new win.KeyboardEvent("", { key, code });
+const press = (mods, key) => {
+  for (const m of mods) tip.keydown(K(m, m + "Left"));
+  tip.keydown(K(key, "Key" + key.toUpperCase()));
+  tip.keyup(K(key, "Key" + key.toUpperCase()));
+  for (const m of mods.reverse()) tip.keyup(K(m, m + "Left"));
+};
+press(["Control"], "b");
+const bold = input.value;
+input.value = "one two";
+input.setSelectionRange(0, 3);
+press(["Control", "Shift"], "X");
+const strike = input.value;
+input.value = "";
+input.dispatchEvent(new win.Event("input", { bubbles: true }));
+resolve({ bold, strike });""")
+    assert r == {"bold": "one **two**", "strike": "~~one~~ two"}, r
 
 
 def test_push_brings_a_reaction_in_another_chat_at_once(tb):

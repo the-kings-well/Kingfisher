@@ -8,7 +8,7 @@ import { loadEmoji, searchEmoji } from "./talkEmoji.js";
 import { clearAtFor, clearAtLabel, oneEmoji } from "./talkStatus.js";
 import { mutedMessage, statusText } from "./talkUiStatus.js";
 import { everyoneLast, mentionAt, mentionItem, mentionText } from "./talkMentions.js";
-import { pastedName } from "./talkUiComposer.js";
+import { pastedName, shortcutOf } from "./talkUiComposer.js";
 import { onlyPathsOf, pasteFiles } from "./talkUiDrop.js";
 import { newTalkTokens, pushEndpoint } from "./talkPush.js";
 import { reactionsLine, renderText } from "./talkFormat.js";
@@ -1232,6 +1232,12 @@ ok("no POST body contains Finance text", !posts.some(p => JSON.stringify(p.body 
 // 33. format preview: same renderer as messages, escaped, only when there is formatting
 {
   ok("no preview for plain text", previewHTML("hello there") === "");
+  const key = (k, mods = {}) => shortcutOf({ key: k, ctrlKey: false, shiftKey: false, altKey: false, ...mods });
+  ok("shortcut: Ctrl+B", key("b", { ctrlKey: true }) === "Ctrl+B");
+  ok("shortcut: Ctrl+Shift+X", key("X", { ctrlKey: true, shiftKey: true }) === "Ctrl+Shift+X");
+  ok("shortcut: no Ctrl, no shortcut", key("b") === "" && key("b", { shiftKey: true }) === "");
+  ok("shortcut: AltGr is not Ctrl", key("b", { ctrlKey: true, altKey: true }) === "");
+  ok("shortcut: Ctrl and a non-letter", key("Enter", { ctrlKey: true }) === "");
   ok("no preview for a quote alone", previewHTML("> hello\n> there") === "" && previewHTML("> ") === "");
   ok("bold and strike", previewHTML("**a** ~~b~~") === "<b>a</b> <del>b</del>", previewHTML("**a** ~~b~~"));
   ok("italic", previewHTML("an *idea* here") === "an <i>idea</i> here", previewHTML("an *idea* here"));

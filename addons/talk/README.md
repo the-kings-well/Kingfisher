@@ -143,6 +143,16 @@ Public releases are generic builds without organisation settings. Never put pass
    locked.
 4. Type the app password.
 
+## Write messages
+
+| Key                          | Function                                      |
+| ---------------------------- | --------------------------------------------- |
+| Enter                        | Send the message.                             |
+| Shift+Enter                  | Start a new line.                             |
+| Ctrl+B, Ctrl+I, Ctrl+Shift+X | Bold, italic, strikethrough (on macOS: Cmd).  |
+| Esc                          | Cancel the reply when the input box is empty. |
+| @                            | Mention a person.                             |
+
 ## Stickers and GIFs
 
 - **Stickers:** the Noto animated emoji (Google, CC BY 4.0). Enable them with **Enable stickers**.

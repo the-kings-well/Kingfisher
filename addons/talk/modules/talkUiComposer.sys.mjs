@@ -41,10 +41,11 @@ export function prefixLines(input, prefix) {
   fireInput(input);
 }
 
+// [label, title, action, class, shortcut]. The shortcuts are the ones of Teams; Ctrl+K stays Thunderbird's search.
 const FORMATS = [
-  ["B", "Bold", i => wrapSelection(i, "**"), "b"],
-  ["I", "Italic", i => wrapSelection(i, "*"), "i"],
-  ["S", "Strikethrough", i => wrapSelection(i, "~~"), "s"],
+  ["B", "Bold", i => wrapSelection(i, "**"), "b", "Ctrl+B"],
+  ["I", "Italic", i => wrapSelection(i, "*"), "i", "Ctrl+I"],
+  ["S", "Strikethrough", i => wrapSelection(i, "~~"), "s", "Ctrl+Shift+X"],
   ["</>", "Code", i => wrapSelection(i, "`", "`", "code")],
   ["{ }", "Code block", i => wrapSelection(i, "```\n", "\n```", "code")],
   ["❝", "Quote", i => prefixLines(i, "> ")],
@@ -52,6 +53,20 @@ const FORMATS = [
   ["1.", "Numbered list", i => prefixLines(i, n => `${n + 1}. `)],
   ["🔗", "Link", i => wrapSelection(i, "[", "](https://)", "link text")],
 ];
+
+/** The shortcut of a key event, in the form of FORMATS ("Ctrl+Shift+X"). Cmd on macOS is Ctrl. */
+export function shortcutOf(event) {
+  const mac = globalThis.Services?.appinfo?.OS === "Darwin";
+  if (!(mac ? event.metaKey : event.ctrlKey) || event.altKey || !/^[a-z]$/i.test(event.key || "")) {
+    return "";
+  }
+  return `Ctrl+${event.shiftKey ? "Shift+" : ""}${event.key.toUpperCase()}`;
+}
+
+/** The text of a shortcut for this computer: "Cmd+B" on macOS. */
+function shortcutLabel(shortcut) {
+  return globalThis.Services?.appinfo?.OS === "Darwin" ? shortcut.replace(/^Ctrl\+/, "Cmd+") : shortcut;
+}
 
 // Signs that the text box cannot show. A quote ("> ") is visible in the text box: alone, it opens no preview.
 const MD_HINT = /\*\*|~~|`|\[[^\]]+\]\(|^#{1,6} |(^|\s)\*[^*\s]/m;
@@ -171,12 +186,12 @@ function buildCard(view, st) {
   let sending = false;
 
   const format = h(doc, "div", { class: "nctalk-format", hidden: "true" });
-  for (const [label, title, fn, cls] of FORMATS) {
+  for (const [label, title, fn, cls, shortcut] of FORMATS) {
     format.append(
       cell(
         doc,
         `nctalk-fmt ${cls || ""}`,
-        title,
+        shortcut ? `${title} (${shortcutLabel(shortcut)})` : title,
         () => {
           fn(input);
           input.focus();
@@ -351,6 +366,19 @@ function buildCard(view, st) {
       }
     },
     { capture: true, signal },
+  );
+  input.addEventListener(
+    "keydown",
+    event => {
+      const shortcut = shortcutOf(event);
+      const item = shortcut && FORMATS.find(f => f[4] === shortcut);
+      if (item) {
+        event.preventDefault();
+        event.stopPropagation();
+        item[2](input);
+      }
+    },
+    { signal },
   );
   // Enter sends through Thunderbird (resetInput, no input event): update the preview after it.
   input.addEventListener(
