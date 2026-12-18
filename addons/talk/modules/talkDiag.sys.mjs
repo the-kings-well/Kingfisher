@@ -56,7 +56,7 @@ export function layoutReport(view) {
     splitter: box(view.querySelector(":scope > .splitter, :scope > splitter")),
     bottom: box(bottom),
     bottomStyleHeight: bottom?.style.height || "",
-    input: box(view.inputBox),
+    input: box(card?.box || view.inputBox),
     toolbar: box(card?.toolbar),
     tools: box(card?.tools),
     toolbarInBottom: !!card && card.toolbar.parentNode === bottom,

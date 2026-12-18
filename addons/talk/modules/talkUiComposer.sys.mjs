@@ -1,12 +1,12 @@
 /*
- * The input card: format row, preview, attachments (chips), send button, reply banner.
+ * The input card: format row, the input box (talkUiRichBox), attachments (chips), send button, reply banner.
  * Part of the window integration, see talkUi.sys.mjs.
  */
 import { attachMentions } from "./talkUiMention.sys.mjs";
-import { acceptFiles } from "./talkUiDrop.sys.mjs";
+import { acceptFiles, pasteFiles } from "./talkUiDrop.sys.mjs";
+import { attachRichBox, formatBox } from "./talkUiRichBox.sys.mjs";
 import { MEDIA_MAX, mediaURL } from "./talkMedia.sys.mjs";
 import { diag, layoutReport } from "./talkDiag.sys.mjs";
-import { renderText } from "./talkFormat.sys.mjs";
 import { cell, h, signalOf, talkConvOf, watchActivity } from "./talkUiCommon.sys.mjs";
 import { updateCallBar } from "./talkUiCall.sys.mjs";
 
@@ -16,42 +16,18 @@ function fireInput(input) {
   input.dispatchEvent(new input.ownerDocument.defaultView.Event("input", { bubbles: true }));
 }
 
-/** Wrap the selection in markdown signs (or insert them with a placeholder). Never sends. */
-export function wrapSelection(input, before, after = before, placeholder = "text") {
-  const s0 = input.selectionStart;
-  const e0 = input.selectionEnd;
-  const sel = input.value.slice(s0, e0) || placeholder;
-  input.setRangeText(before + sel + after, s0, e0, "end");
-  input.selectionStart = s0 + before.length;
-  input.selectionEnd = s0 + before.length + sel.length;
-  fireInput(input);
-}
-
-/** Put a prefix in front of each selected line ("> ", "- ", "1. "). */
-export function prefixLines(input, prefix) {
-  const v = input.value;
-  const s0 = v.lastIndexOf("\n", input.selectionStart - 1) + 1;
-  let e0 = v.indexOf("\n", input.selectionEnd);
-  if (e0 < 0) {
-    e0 = v.length;
-  }
-  const lines = v.slice(s0, e0).split("\n");
-  const out = lines.map((l, i) => (typeof prefix === "function" ? prefix(i) : prefix) + l).join("\n");
-  input.setRangeText(out, s0, e0, "end");
-  fireInput(input);
-}
-
-// [label, title, action, class, shortcut]. The shortcuts are the ones of Teams; Ctrl+K stays Thunderbird's search.
+// [label, title, format (formatBox), class, shortcut]. The shortcuts are the ones of Teams; Ctrl+K stays
+// Thunderbird's search.
 const FORMATS = [
-  ["B", "Bold", i => wrapSelection(i, "**"), "b", "Ctrl+B"],
-  ["I", "Italic", i => wrapSelection(i, "*"), "i", "Ctrl+I"],
-  ["S", "Strikethrough", i => wrapSelection(i, "~~"), "s", "Ctrl+Shift+X"],
-  ["</>", "Code", i => wrapSelection(i, "`", "`", "code")],
-  ["{ }", "Code block", i => wrapSelection(i, "```\n", "\n```", "code")],
-  ["❝", "Quote", i => prefixLines(i, "> ")],
-  ["•", "Bulleted list", i => prefixLines(i, "- ")],
-  ["1.", "Numbered list", i => prefixLines(i, n => `${n + 1}. `)],
-  ["🔗", "Link", i => wrapSelection(i, "[", "](https://)", "link text")],
+  ["B", "Bold", "bold", "b", "Ctrl+B"],
+  ["I", "Italic", "italic", "i", "Ctrl+I"],
+  ["S", "Strikethrough", "strike", "s", "Ctrl+Shift+X"],
+  ["</>", "Code", "code"],
+  ["{ }", "Code block", "codeblock"],
+  ["❝", "Quote", "quote"],
+  ["•", "Bulleted list", "ul"],
+  ["1.", "Numbered list", "ol"],
+  ["🔗", "Link", "link"],
 ];
 
 /** The shortcut of a key event, in the form of FORMATS ("Ctrl+Shift+X"). Cmd on macOS is Ctrl. */
@@ -66,20 +42,6 @@ export function shortcutOf(event) {
 /** The text of a shortcut for this computer: "Cmd+B" on macOS. */
 function shortcutLabel(shortcut) {
   return globalThis.Services?.appinfo?.OS === "Darwin" ? shortcut.replace(/^Ctrl\+/, "Cmd+") : shortcut;
-}
-
-// Signs that the text box cannot show. A quote ("> ") is visible in the text box: alone, it opens no preview.
-const MD_HINT = /\*\*|~~|`|\[[^\]]+\]\(|^#{1,6} |(^|\s)\*[^*\s]/m;
-
-/** HTML for the format preview: the same renderer as received messages, plus *italic*, quotes and line breaks. */
-export function previewHTML(text) {
-  if (!MD_HINT.test(text)) {
-    return "";
-  }
-  return renderText(text, {}, true)
-    .replace(/(^|[\s>(])\*([^*\n]+)\*(?=$|[\s.,!?:;)<])/g, "$1<i>$2</i>")
-    .replace(/^&gt; ?(.*)$/gm, '<span class="q">$1</span>')
-    .replace(/\n/g, "<br>");
 }
 
 function sizeLabel(n) {
@@ -229,29 +191,41 @@ function editMode(view) {
   return { showEdit, saveEdit };
 }
 
+/** The format row of the box (hidden until you select Format), and the format shortcuts in the box. */
+function formatRow(box) {
+  const doc = box.ownerDocument;
+  const format = h(doc, "div", { class: "nctalk-format", hidden: "true" });
+  for (const [label, title, kind, cls, shortcut] of FORMATS) {
+    const name = shortcut ? `${title} (${shortcutLabel(shortcut)})` : title;
+    const button = cell(doc, `nctalk-fmt ${cls || kind}`, name, () => formatBox(box, kind), [label]);
+    button.addEventListener("mousedown", event => event.preventDefault()); // the box keeps the focus and selection
+    format.append(button);
+  }
+  box.addEventListener(
+    "keydown",
+    event => {
+      const shortcut = shortcutOf(event);
+      const item = shortcut && FORMATS.find(f => f[4] === shortcut);
+      if (item) {
+        event.preventDefault();
+        event.stopPropagation();
+        formatBox(box, item[2]);
+      }
+    },
+    { signal: signalOf(doc.defaultView) },
+  );
+  return format;
+}
+
 function buildCard(view, st) {
   const doc = view.ownerDocument;
   const win = view.ownerDocument.defaultView;
-  const input = view.inputBox;
+  const input = view.inputBox; // hidden: the store of the Markdown of the box
   const bottom = view.convBottom;
   const files = []; // the chips of this view: [{name, size, read}] or pictures (pictureFile)
   let sending = false;
-
-  const format = h(doc, "div", { class: "nctalk-format", hidden: "true" });
-  for (const [label, title, fn, cls, shortcut] of FORMATS) {
-    format.append(
-      cell(
-        doc,
-        `nctalk-fmt ${cls || ""}`,
-        shortcut ? `${title} (${shortcutLabel(shortcut)})` : title,
-        () => {
-          fn(input);
-          input.focus();
-        },
-        [label],
-      ),
-    );
-  }
+  const box = attachRichBox(view, { onEnter: () => sendNow(), onPaste: event => pasteFiles(view, event) });
+  const format = formatRow(box);
   const chips = h(doc, "div", { class: "nctalk-chips", hidden: "true" });
   const renderChips = () => {
     chips.replaceChildren(
@@ -325,12 +299,10 @@ function buildCard(view, st) {
       const text = input.value;
       renderChips();
       view.resetInput();
-      updatePreview();
       if (!(await c._account._sendFiles(c, list, text)) && !files.length && !input.value) {
         files.push(...list);
         input.value = text;
         renderChips();
-        updatePreview();
       }
     } else if (files.length) {
       sending = true;
@@ -340,15 +312,13 @@ function buildCard(view, st) {
           files.length = 0;
           renderChips();
           view.resetInput();
-          updatePreview();
         }
       } finally {
         sending = false;
         chips.removeAttribute("busy");
       }
     } else if (input.value) {
-      view.sendMsg(input.value); // Thunderbird's own send path, the same as Enter
-      updatePreview();
+      view.sendMsg(input.value); // Thunderbird's own send path
     }
     input.focus();
   };
@@ -359,7 +329,7 @@ function buildCard(view, st) {
     format.hidden = !format.hidden;
     fmtBtn.toggleAttribute("selected", !format.hidden);
   });
-  const panel = (btn, mode) => st.openPanel(btn, input, talkConvOf(view._conv), mode);
+  const panel = (btn, mode) => st.openPanel(btn, box, talkConvOf(view._conv), mode);
   // As in Teams, the emoji button opens the picker on All (emoji, GIFs and stickers).
   const emojiBtn = tool("emoji", "Emoji", () => panel(emojiBtn, "all"));
   const gifBtn = tool("gif", "GIFs", () => panel(gifBtn, "gifs"));
@@ -377,78 +347,13 @@ function buildCard(view, st) {
     h(doc, "span", { class: "nctalk-tool-line" }),
     sendBtn,
   ]);
-  // The card is three parts: the format row above Thunderbird's input area, the input area itself, and the
-  // chips and icon row below it. Thunderbird keeps full control of the input area's height (its resize logic
-  // measures that element), so the icon row is never squeezed out of it.
-  // Formatting preview: the text box is plain text (Thunderbird's), so bold, strikethrough and code show here.
-  // The HTML goes through Gecko's sanitizer (nsIParserUtils), links in it cannot be clicked (CSS).
-  const preview = h(doc, "div", { class: "nctalk-md-preview", hidden: "true" });
-  const parser = Cc["@mozilla.org/parserutils;1"].getService(Ci.nsIParserUtils);
-  let previewPending = false;
-  const updatePreview = () => {
-    if (previewPending) {
-      return;
-    }
-    previewPending = true;
-    win.requestAnimationFrame(() => {
-      previewPending = false;
-      const html = previewHTML(input.value);
-      preview.hidden = !html;
-      preview.replaceChildren();
-      if (html) {
-        preview.append(parser.parseFragment(html, 0, false, null, preview));
-      }
-    });
-  };
-  const signal = signalOf(win);
-  input.addEventListener("input", updatePreview, { signal });
-  const tools = h(doc, "div", { class: "nctalk-card-tools" }, [preview, chips, toolbar]);
+  // The card is three parts: the format row above Thunderbird's input area, the input area itself (the box), and
+  // the chips and icon row below it.
+  const tools = h(doc, "div", { class: "nctalk-card-tools" }, [chips, toolbar]);
   view.insertBefore(format, bottom);
   bottom.after(tools);
-  // Enter with attached files sends the files (the text is the caption), and Enter in an edit saves it. Runs
-  // before Thunderbird's own handler.
-  bottom.addEventListener(
-    "keypress",
-    event => {
-      if (
-        event.target === input &&
-        event.keyCode === 13 &&
-        !event.shiftKey &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        (files.length || talkConvOf(view._conv)?._editing)
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        sendNow();
-      }
-    },
-    { capture: true, signal },
-  );
-  input.addEventListener(
-    "keydown",
-    event => {
-      const shortcut = shortcutOf(event);
-      const item = shortcut && FORMATS.find(f => f[4] === shortcut);
-      if (item) {
-        event.preventDefault();
-        event.stopPropagation();
-        item[2](input);
-      }
-    },
-    { signal },
-  );
-  // Enter sends through Thunderbird (resetInput, no input event): update the preview after it.
-  input.addEventListener(
-    "keyup",
-    event => {
-      if (event.key === "Enter") {
-        updatePreview();
-      }
-    },
-    { signal },
-  );
   return {
+    box,
     format,
     chips,
     toolbar,
@@ -472,14 +377,9 @@ function updateConvView(view, st) {
   view.toggleAttribute("nctalk-view", !!c);
   if (c && !view._nctalkCard) {
     view._nctalkCard = buildCard(view, st);
-    view._nctalkMentions = attachMentions(view); // the @ list
-    acceptFiles(view); // paste and drop of files and pictures
+    view._nctalkMentions = attachMentions(view, view._nctalkCard.box); // the @ list
+    acceptFiles(view); // drop of files and pictures
     watchActivity(view, view, signalOf(view.ownerDocument.defaultView)); // reading keeps the long poll
-    try {
-      view.onConvResize(); // the text box height for the new layout (see calculateTextboxDefaultHeight below)
-    } catch (e) {
-      console.error("nctalk: input size", e);
-    }
   }
   const card = view._nctalkCard;
   if (card) {
@@ -518,7 +418,7 @@ function updateReplyBanner(view) {
     banner = h(doc, "div", { class: "nctalk-reply-banner", hidden: "true" });
     // Above the card (the format row is the card's first part, if it exists).
     view.insertBefore(banner, view._nctalkCard?.format || view.convBottom);
-    view.inputBox.addEventListener(
+    (view._nctalkCard?.box || view.inputBox).addEventListener(
       "keydown",
       event => {
         const cv = talkConvOf(view._conv);
@@ -580,21 +480,6 @@ export function patchConvViews(win, st) {
       }
       const orig = proto.initConversationUI;
       proto._nctalkOrigInitUI = orig;
-      // Talk views: the empty text box is one line high (Teams style). Thunderbird's own logic still grows it
-      // while you type (inputExpand) and shrinks it after sending (resetInput).
-      const origCalc = proto.calculateTextboxDefaultHeight;
-      if (typeof origCalc === "function") {
-        proto._nctalkOrigCalc = origCalc;
-        proto.calculateTextboxDefaultHeight = function (...args) {
-          const r = origCalc.apply(this, args);
-          if (this.hasAttribute("nctalk-view")) {
-            const cs = this.ownerDocument.defaultView.getComputedStyle(this.inputBox);
-            const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2 || 18;
-            this.inputBox.defaultHeight = Math.min(this.inputBox.defaultHeight, line);
-          }
-          return r;
-        };
-      }
       proto.initConversationUI = function (...args) {
         const r = orig.apply(this, args);
         try {

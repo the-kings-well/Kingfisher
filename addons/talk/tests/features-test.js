@@ -3,7 +3,8 @@ import "./stubs.js";
 import { TalkAccount, setInlineReactions, folderPrivacy, safeFileName, editRefusal } from "./talkAccount.js";
 import { TalkApi, TalkError, davPath, normalizeServer, isUserAvatarPath, userAvatarPath } from "./talkApi.js";
 import { avatarURL, clearMedia, mediaDir } from "./talkMedia.js";
-import { sortKey, compareKeys, SECTIONS, pillParts, previewHTML } from "./talkUi.js";
+import { sortKey, compareKeys, SECTIONS, pillParts } from "./talkUi.js";
+import { markdownOf, parseMarkdown } from "./talkRichText.js";
 import { loadEmoji, searchEmoji } from "./talkEmoji.js";
 import { clearAtFor, clearAtLabel, oneEmoji } from "./talkStatus.js";
 import { mutedMessage, statusText } from "./talkUiStatus.js";
@@ -1229,24 +1230,103 @@ ok("no POST body contains Finance text", !posts.some(p => JSON.stringify(p.body 
   acc._api.ocs = saved;
 }
 
-// 33. format preview: same renderer as messages, escaped, only when there is formatting
+// A small DOM for the input box tests: text nodes and elements, as markdownOf reads them.
+const T = text => ({ nodeType: 3, nodeValue: text });
+const E = (tag, attrs = {}, ...kids) => ({
+  nodeType: 1,
+  localName: tag,
+  childNodes: kids.map(k => (typeof k === "string" ? T(k) : k)),
+  getAttribute: name => attrs[name] ?? null,
+});
+const domOf = n => (typeof n === "string" ? T(n) : E(n.tag, n.attrs, ...n.children.map(domOf)));
+const boxOf = (md, labels = []) => E("div", {}, ...parseMarkdown(md, labels).map(domOf));
+/** The tags and links of a tree of parseMarkdown. */
+const tagsOf = (trees, out = []) => {
+  for (const n of trees) {
+    if (typeof n !== "string") {
+      out.push(n.attrs.href ? `${n.tag}:${n.attrs.href}` : n.tag);
+      tagsOf(n.children, out);
+    }
+  }
+  return out;
+};
+
+// 33. the input box: Markdown in the box and back, shortcuts
 {
-  ok("no preview for plain text", previewHTML("hello there") === "");
   const key = (k, mods = {}) => shortcutOf({ key: k, ctrlKey: false, shiftKey: false, altKey: false, ...mods });
   ok("shortcut: Ctrl+B", key("b", { ctrlKey: true }) === "Ctrl+B");
   ok("shortcut: Ctrl+Shift+X", key("X", { ctrlKey: true, shiftKey: true }) === "Ctrl+Shift+X");
   ok("shortcut: no Ctrl, no shortcut", key("b") === "" && key("b", { shiftKey: true }) === "");
   ok("shortcut: AltGr is not Ctrl", key("b", { ctrlKey: true, altKey: true }) === "");
   ok("shortcut: Ctrl and a non-letter", key("Enter", { ctrlKey: true }) === "");
-  ok("no preview for a quote alone", previewHTML("> hello\n> there") === "" && previewHTML("> ") === "");
-  ok("bold and strike", previewHTML("**a** ~~b~~") === "<b>a</b> <del>b</del>", previewHTML("**a** ~~b~~"));
-  ok("italic", previewHTML("an *idea* here") === "an <i>idea</i> here", previewHTML("an *idea* here"));
-  ok("HTML is escaped", !previewHTML("**<img src=x onerror=alert(1)>**").includes("<img"));
-  ok("javascript link not a link", !previewHTML("[x](javascript:alert(1)) **b**").includes("href"));
+  const same = [
+    "plain text",
+    "**bold**, *italic*, ~~strike~~ and `code`",
+    "***both***",
+    "one\ntwo\n\nfour",
+    "> a quote\n> **two** lines\nafter it",
+    "- one\n- two",
+    "1. one\n2. two",
+    "3. starts at three",
+    "```\nconst a = 1;\n  indented\n```",
+    "a [link](https://example.com/a?b=1) here",
+    "Hi @Alex Example, look",
+    "2*3*4 and snake_case_name",
+  ];
+  for (const md of same) {
+    const back = markdownOf(boxOf(md, ["Alex Example"]));
+    ok(`box keeps: ${md.split("\n")[0]}`, back === md, JSON.stringify(back));
+  }
+  ok("underscore italic", markdownOf(boxOf("an _idea_")) === "an *idea*");
+  ok("a mention is one unit", tagsOf(parseMarkdown("Hi @Alex Example", ["Alex Example"])).includes("span"));
+  ok("@Name of nobody picked: text", !tagsOf(parseMarkdown("Hi @Alex Example", [])).includes("span"));
+  ok("empty text: no lines", markdownOf(boxOf("")) === "");
+  // What Gecko's editor makes of your typing
+  const md = (...kids) => markdownOf(E("div", {}, ...kids));
+  ok("<br> is a line break", md("a", E("br"), "b") === "a\nb");
+  ok("the last <br> keeps the line open: no line", md("a", E("br")) === "a" && md(E("br")) === "");
+  ok("<br><br>: an empty line", md("a", E("br"), E("br"), "b") === "a\n\nb");
+  ok("lines as <div>", md(E("div", {}, "a"), E("div", {}, E("br")), E("div", {}, "b")) === "a\n\nb");
+  ok("text then a <div>", md("a", E("div", {}, "b")) === "a\nb");
+  ok("no-break spaces are spaces", md("a\u00a0\u00a0b\u200b") === "a  b");
+  ok("spaces stay outside of the signs", md(E("b", {}, "bold "), "text") === "**bold** text");
+  ok("bold next to bold: one part", md(E("b", {}, "a"), E("strong", {}, "b")) === "**ab**");
+  ok("strong, em, del", md(E("strong", {}, "a"), " ", E("em", {}, "b"), " ", E("del", {}, "c")) === "**a** *b* ~~c~~");
+  ok("bold over a line break", md(E("b", {}, "a", E("br"), "b")) === "**a**\n**b**");
   ok(
-    "quote and line breaks",
-    previewHTML("> **q**\nnext") === '<span class="q"><b>q</b></span><br>next',
-    previewHTML("> **q**\nnext"),
+    "a mention unit",
+    md("Hi ", E("span", { "data-mention": "Alex Example" }, "@Alex Example"), "!") === "Hi @Alex Example!",
+  );
+  ok(
+    "a mention with changed text: the text",
+    md(E("span", { "data-mention": "Alex Example" }, "@Alex Ex")) === "@Alex Ex",
+  );
+  ok(
+    "a link that is its address",
+    md(E("a", { href: "https://x.example" }, "https://x.example")) === "https://x.example",
+  );
+  ok("a javascript: link is only text", md(E("a", { href: "javascript:alert(1)" }, "click")) === "click");
+  ok("a picture is its alt text", md(E("img", { alt: "🙂", src: "x" })) === "🙂");
+  ok("code with a backtick", md(E("code", {}, "a`b")) === "``a`b``");
+  ok("a code block keeps its lines", md(E("pre", {}, "a", E("br"), "  b")) === "```\na\n  b\n```");
+  ok(
+    "a nested list",
+    md(E("ul", {}, E("li", {}, "a", E("ul", {}, E("li", {}, "b"))), E("li", {}, "c"))) === "- a\n  - b\n- c",
+    JSON.stringify(md(E("ul", {}, E("li", {}, "a", E("ul", {}, E("li", {}, "b"))), E("li", {}, "c")))),
+  );
+  ok("a quote with an empty line", md(E("blockquote", {}, E("div", {}, "a"), E("div", {}, E("br")))) === "> a\n>");
+  ok("a heading of a paste", md(E("h2", {}, "Title"), E("p", {}, "text")) === "## Title\ntext");
+  ok("HTML source line breaks between blocks", md(E("p", {}, "a"), "\n  ", E("p", {}, "b")) === "a\nb");
+  ok("no text of scripts and styles", md(E("style", {}, "p{}"), "a", E("script", {}, "x()")) === "a");
+  ok("spaces at the end of a line go", md("a ", E("br"), "b") === "a\nb");
+  ok("table cells and unknown tags: their text", md(E("table", {}, E("tr", {}, E("td", {}, "x")))) === "x");
+  ok("trailing spaces and lines go", md("a ", E("br"), E("br"), E("br")) === "a");
+  // Hostile text: the box makes only its own elements, links only to http(s)
+  const bad = tagsOf(parseMarkdown("<img src=x onerror=alert(1)> [x](javascript:alert(1)) [y](https://ok.example)"));
+  ok(
+    "hostile Markdown: only an https link",
+    JSON.stringify(bad) === '["div","a:https://ok.example"]',
+    JSON.stringify(bad),
   );
 }
 
@@ -2440,9 +2520,12 @@ ok("no POST body contains Finance text", !posts.some(p => JSON.stringify(p.body 
     const html = renderText(text, m.params || [], true);
     const bad = problems(html);
     ok(`hostile message: ${m.name}`, !bad.length, bad.join(", "));
-    const pre = previewHTML(text);
-    const badPre = problems(pre);
-    ok(`hostile preview: ${m.name}`, !badPre.length, badPre.join(", "));
+    const tags = tagsOf(parseMarkdown(text)).filter(t => !/^(div|br|b|i|s|code|pre|blockquote|ul|ol|li)$/.test(t));
+    ok(
+      `hostile input box: ${m.name}`,
+      tags.every(t => /^a:https?:\/\//.test(t)),
+      tags.join(", "),
+    );
   }
   const line = reactionsLine(Object.fromEntries(hostile.reactions.map(e => [e, 2])), [hostile.reactions[0]]);
   ok("hostile reactions line", !problems(line).length, problems(line).join(", "));

@@ -54,7 +54,6 @@ import { removeCalls, setupCalls, updateListMarkers } from "./talkUiCall.sys.mjs
 import { installDndFilter, removeDndFilter, removeStatusBar, setupStatusBar } from "./talkUiStatus.sys.mjs";
 export { sortKey, compareKeys, SECTIONS } from "./talkUiList.sys.mjs";
 export { pillParts } from "./talkUiMessages.sys.mjs";
-export { previewHTML, wrapSelection, prefixLines } from "./talkUiComposer.sys.mjs";
 
 const SHEET = "resource://nctalk/ui/chatlist.css";
 
@@ -279,7 +278,6 @@ function restorePatches(st) {
       e.update?.();
     }
   }
-  restoreMethod(st.viewProto, "calculateTextboxDefaultHeight", "_nctalkOrigCalc");
   restoreMethod(st.viewProto, "initConversationUI", "_nctalkOrigInitUI");
 }
 
@@ -329,6 +327,7 @@ function clearViews(win) {
     const card = view._nctalkCard;
     if (card) {
       card.files.length = 0;
+      card.box.detach();
       card.format.remove();
       card.tools.remove();
       delete view._nctalkCard;

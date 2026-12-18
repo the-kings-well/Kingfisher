@@ -1,8 +1,7 @@
 /*
  * Paste and drop of files, as in Teams. A picture or a file that you paste into the input box, or files that you
  * drop on the input card or on the messages, go into the card as chips (the same as 📎 Attach files). Send then
- * sends them, with the text as the caption. Thunderbird's input box is a plain text box: without this, a pasted
- * picture did nothing.
+ * sends them, with the text as the caption.
  */
 import { signalOf, talkConvOf } from "./talkUiCommon.sys.mjs";
 
@@ -101,11 +100,9 @@ export function pasteFiles(view, event) {
   return true;
 }
 
-/** Paste into the input box, and drop on the input card, of one conversation view. */
+/** Drop on the input card of one conversation view. The input box calls pasteFiles for a paste. */
 export function acceptFiles(view) {
-  const signal = signalOf(view.ownerDocument.defaultView);
-  view.inputBox.addEventListener("paste", event => pasteFiles(view, event), { signal });
-  dropTarget(view, view, signal);
+  dropTarget(view, view, signalOf(view.ownerDocument.defaultView));
 }
 
 /** Drop on the messages of a view (its conversation document). browser: the view's conversation browser. */

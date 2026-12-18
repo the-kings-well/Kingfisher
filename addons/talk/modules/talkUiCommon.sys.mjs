@@ -111,14 +111,6 @@ export function h(doc, tag, props = {}, children = []) {
   return el;
 }
 
-/** Insert text at the cursor of the chat input, as if typed. Nothing is sent. */
-export function insertAtCursor(input, text) {
-  const start = input.selectionStart ?? input.value.length;
-  const end = input.selectionEnd ?? start;
-  input.setRangeText(text, start, end, "end");
-  input.dispatchEvent(new input.ownerDocument.defaultView.Event("input", { bubbles: true }));
-}
-
 /** A grid cell that acts as a button (click, Enter, Space). Not a <button>: Thunderbird styles buttons. */
 export function cell(doc, cls, title, onActivate, children) {
   const el = h(doc, "div", { class: cls, title, role: "button", tabindex: "0" }, children);

@@ -1,24 +1,24 @@
 /*
  * The @ list of the input card, as in Teams: type @ and the start of a name, pick a person (or everyone) with a
- * click, or with Up, Down and Enter or Tab. Escape closes the list. The input box gets "@Name "; the people you
- * picked go with the next message (talkMentions.mentionText makes Talk mentions of them).
+ * click, or with Up, Down and Enter or Tab. Escape closes the list. The input box gets a mention "@Name" (one unit);
+ * the people you picked go with the next message (talkMentions.mentionText makes Talk mentions of them).
  */
-import { everyoneLast, mentionAt } from "./talkMentions.sys.mjs";
+import { everyoneLast } from "./talkMentions.sys.mjs";
+import { insertMention, mentionAtCursor } from "./talkUiRichBox.sys.mjs";
 import { fillAvatar, h, signalOf, talkConvOf } from "./talkUiCommon.sys.mjs";
 
 const WAIT_MS = 120; // ms after the last key before the list asks the server
 
-/** The @ list of one conversation view (chat-conversation element). Call one time for each view. */
-export function attachMentions(view) {
+/** The @ list of one conversation view (chat-conversation element) and its input box. Call one time for each view. */
+export function attachMentions(view, input) {
   const doc = view.ownerDocument;
   const win = doc.defaultView;
-  const input = view.inputBox;
   const signal = signalOf(win);
   const list = h(doc, "div", { class: "nctalk-mention-list", role: "listbox", hidden: "true" });
   view.append(list);
   let items = [];
   let selected = 0;
-  let at = null; // {start, query} of the @word at the cursor
+  let at = null; // {range, query} of the @word at the cursor
   let timer = 0;
   let run = 0;
 
@@ -34,20 +34,16 @@ export function attachMentions(view) {
     [...list.children].forEach((el, k) => el.toggleAttribute("selected", k === selected));
     list.children[selected]?.scrollIntoView({ block: "nearest" });
   };
-  /** Put "@Name " in place of the @word, and remember the person for the send. */
+  /** Put the mention in place of the @word, and remember the person for the send. */
   const pick = item => {
     const conv = talkConvOf(view._conv);
     if (!conv || !at) {
       return;
     }
-    const text = `@${item.label} `;
-    const end = input.selectionStart;
-    input.value = input.value.slice(0, at.start) + text + input.value.slice(end);
-    input.selectionStart = input.selectionEnd = at.start + text.length;
+    const range = at.range;
     conv._mentions = [...(conv._mentions || []).filter(p => p.label !== item.label), item];
     close();
-    input.focus();
-    input.dispatchEvent(new win.Event("input", { bubbles: true })); // Thunderbird's input size, our preview
+    insertMention(input, range, item.label);
   };
   /** The list above the input box, at the left edge of the card. */
   const place = () => {
@@ -88,7 +84,7 @@ export function attachMentions(view) {
   };
   const update = () => {
     const conv = talkConvOf(view._conv);
-    at = conv ? mentionAt(input.value, input.selectionStart) : null;
+    at = conv ? mentionAtCursor(input) : null;
     win.clearTimeout(timer);
     if (!at) {
       close();

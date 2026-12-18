@@ -5,7 +5,8 @@
  */
 import { emojiList } from "./talkUiEmojiList.sys.mjs";
 import { loadEmoji } from "./talkEmoji.sys.mjs";
-import { addRecent, insertAtCursor, recentEmoji } from "./talkUiCommon.sys.mjs";
+import { addRecent, recentEmoji } from "./talkUiCommon.sys.mjs";
+import { insertText } from "./talkUiRichBox.sys.mjs";
 import { addEmojiForm } from "./talkUiCustomEmoji.sys.mjs";
 
 export function emojiMode(ui) {
@@ -13,7 +14,7 @@ export function emojiMode(ui) {
 
   const insert = value => {
     if (ui.st.target?.isConnected) {
-      insertAtCursor(ui.st.target, value);
+      insertText(ui.st.target, value);
       addRecent(value);
     }
     ui.close();

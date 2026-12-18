@@ -65,14 +65,16 @@ const c = acc._convs.get("GroupTeam1");
 const v = await select(c);
 await sleep(300);
 const input = v.inputBox;
+const box = v._nctalkCard.box;
 const list = v.querySelector(".nctalk-mention-list");
-const type = text => {
+const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+tip.beginInputTransaction(win, () => {});
+const type = (text, more = false) => {
+  if (!more) input.value = "";
   input.focus();
-  input.value = text;
-  input.selectionStart = input.selectionEnd = text.length;
-  input.dispatchEvent(new win.Event("input", { bubbles: true }));
+  tip.commitCompositionWith(text);
 };
-const key = k => input.dispatchEvent(new win.KeyboardEvent("keypress", { key: k, bubbles: true, cancelable: true }));
+const key = k => box.dispatchEvent(new win.KeyboardEvent("keypress", { key: k, bubbles: true, cancelable: true }));
 const names = () => [...list.querySelectorAll(".nctalk-mention-name")].map(n => n.textContent);
 const shown = async (ok = n => n.length) => {
   for (let i = 0; i < 40; i++) {
@@ -88,8 +90,9 @@ const right = names(); // at once (before the server answers): no older suggesti
 const matched = await shown(n => n[0] === "Alex Example");
 const sentBefore = c._pending.size;
 key("Enter"); // picks: does not send
-const afterPick = { value: input.value, open: !list.hidden, sending: c._pending.size !== sentBefore };
-type(input.value + "please look");
+const afterPick = { value: input.value, open: !list.hidden, sending: c._pending.size !== sentBefore,
+  unit: box.querySelector("[data-mention]")?.textContent };
+type("please look", true);
 [...v.querySelectorAll(".nctalk-tool.send")].find(b => b.checkVisibility()).click();
 const d = v.convBrowser.contentDocument;
 let bubble = "";
@@ -99,12 +102,12 @@ for (let i = 0; i < 40 && !bubble.includes("please look"); i++) {
 }
 type("@");
 await shown();
-input.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+box.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 resolve({ all, right, names: matched, afterPick, bubble, closed: list.hidden });""")
     assert r["all"][0] == "Project Team" and "Alex Example" in r["all"], r
     # "@al": Alex first; everyone ("all" starts with "al", as in Talk) after the people
     assert r["names"] == ["Alex Example", "Project Team"] and r["right"][0] == "Alex Example", r
-    assert r["afterPick"] == {"value": "Hi @Alex Example ", "open": False, "sending": False}, r
+    assert r["afterPick"] == {"value": "Hi @Alex Example", "open": False, "sending": False, "unit": "@Alex Example"}, r
     assert "<b>@Alex Example</b>" in r["bubble"], r
     assert r["closed"], "Escape closes the list"
     sent = tb.server("/_test/mentions")[-1]
@@ -300,14 +303,19 @@ resolve([c(panel.querySelector(".nctalk-emoji[title]"))]);"""
 
 
 def test_format_shortcuts(tb):
-    """Ctrl+B and Ctrl+Shift+X in the input box put the format signs around the selection."""
+    """Ctrl+B and Ctrl+Shift+X in the input box format the selection; the text for Talk has the Markdown signs."""
     r = tb.js("""
 const v = await select(acc._convs.get("GroupTeam1"));
 await sleep(300);
 const input = v.inputBox;
+const box = v._nctalkCard.box;
+const pick = (from, to) => {
+  const text = box.querySelector("div").firstChild;
+  win.getSelection().setBaseAndExtent(text, from, text, to);
+};
 input.focus();
 input.value = "one two";
-input.setSelectionRange(4, 7);
+pick(4, 7);
 const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
 tip.beginInputTransaction(win, () => {});
 const K = (key, code) => new win.KeyboardEvent("", { key, code });
@@ -318,15 +326,109 @@ const press = (mods, key) => {
   for (const m of mods.reverse()) tip.keyup(K(m, m + "Left"));
 };
 press(["Control"], "b");
-const bold = input.value;
+const bold = [input.value, box.querySelector("b")?.textContent];
 input.value = "one two";
-input.setSelectionRange(0, 3);
+pick(0, 3);
 press(["Control", "Shift"], "X");
-const strike = input.value;
+const strike = [input.value, box.querySelector("s, strike")?.textContent];
 input.value = "";
-input.dispatchEvent(new win.Event("input", { bubbles: true }));
 resolve({ bold, strike });""")
-    assert r == {"bold": "one **two**", "strike": "~~one~~ two"}, r
+    assert r == {"bold": ["one **two**", "two"], "strike": ["~~one~~ two", "one"]}, r
+
+
+COMPOSE = """
+const c = acc._convs.get("GroupTeam1");
+const v = await select(c);
+await sleep(300);
+const input = v.inputBox;
+const box = v._nctalkCard.box;
+const button = cls => v._nctalkCard.format.querySelector(".nctalk-fmt." + cls);
+const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+tip.beginInputTransaction(win, () => {});
+const K = (key, code) => new win.KeyboardEvent("", { key, code, keyCode: { Enter: 13 }[key] || 0 });
+const press = (mods, key, code = key) => {
+  for (const m of mods) tip.keydown(K(m, m + "Left"));
+  tip.keydown(K(key, code));
+  tip.keyup(K(key, code));
+  for (const m of [...mods].reverse()) tip.keyup(K(m, m + "Left"));
+};
+const type = text => tip.commitCompositionWith(text);
+const ownRaw = word => [...c._cache.entries()].reverse().find(([k, e]) => e.props._own && e.raw.includes(word));
+"""
+
+
+def test_format_in_the_input_box(tb):
+    """The input box shows the formatting without Markdown signs; Talk gets Markdown. Edit shows it again."""
+    r = tb.js(
+        COMPOSE
+        + """
+input.value = "";
+input.focus();
+type("Agenda ");
+press(["Control"], "b", "KeyB");
+type("today");
+press(["Control"], "b", "KeyB");
+press(["Shift"], "Enter");
+button("ul").click();
+type("first");
+press([], "Enter");
+type("second");
+press([], "Enter");
+press([], "Enter"); // an empty item ends the list
+type("call ");
+button("code").click();
+type("run()");
+const shown = { html: box.innerHTML, text: box.textContent, value: input.value };
+press([], "Enter"); // sends
+let sent = null;
+for (let i = 0; i < 50 && !sent; i++) {
+  await sleep(100);
+  sent = ownRaw("Agenda");
+}
+const afterSend = { value: input.value, empty: box.hasAttribute("empty") };
+// Edit: the box shows the formatting again
+c._actionsFor({ _talkId: sent[0] }).find(a => a.kind === "edit").run();
+await sleep(200);
+const edit = { bold: box.querySelector("b")?.textContent, items: box.querySelectorAll("li").length,
+  code: box.querySelector("code")?.textContent, text: box.textContent };
+type(" now");
+press([], "Enter"); // saves
+await sleep(500);
+resolve({ shown, raw: sent[1].raw, afterSend, edit });"""
+    )
+    assert r["shown"]["value"] == "Agenda **today**\n- first\n- second\ncall `run()`", r
+    assert not re.search(r"[*`]", r["shown"]["text"]), "the box shows no Markdown signs"
+    assert "<b" in r["shown"]["html"] and "<li>" in r["shown"]["html"] and "<code" in r["shown"]["html"], r
+    assert r["raw"] == r["shown"]["value"], "Talk gets the Markdown"
+    assert r["afterSend"] == {"value": "", "empty": True}, r
+    assert r["edit"]["bold"] == "today" and r["edit"]["items"] == 2 and r["edit"]["code"] == "run()", r
+    assert not re.search(r"[*`]", r["edit"]["text"]), r
+    edits = tb.server("/_test/edits")
+    assert edits[-1]["message"] == "Agenda **today**\n- first\n- second\ncall `run()` now", edits[-1]
+
+
+def test_paste_html_keeps_the_formatting(tb):
+    """HTML from another program goes into the box with its formatting, without scripts and pictures."""
+    r = tb.js(
+        COMPOSE
+        + """
+input.value = "";
+input.focus();
+// Gecko gives a script-made paste event no clipboard: the test hands the box's paste handler one.
+const { insertPasted } = ChromeUtils.importESModule("resource://nctalk/modules/talkUiRichBox.sys.mjs");
+const dt = new win.DataTransfer();
+dt.setData("text/html", '<p>A <b>bold</b> word <img src="https://evil.example/x.png" onerror="alert(1)"></p>'
+  + '<ul><li>one</li><li>two</li></ul><script>window.nctalkPwned = 1</script>');
+dt.setData("text/plain", "A bold word one two");
+insertPasted(box, v, dt);
+await sleep(200);
+const out = { value: input.value, img: !!box.querySelector("img"), script: !!box.querySelector("script"),
+  pwned: !!win.nctalkPwned };
+input.value = "";
+resolve(out);"""
+    )
+    assert r["value"] == "A **bold** word\n- one\n- two", r
+    assert not r["img"] and not r["script"] and not r["pwned"], r
 
 
 def test_push_brings_a_reaction_in_another_chat_at_once(tb):

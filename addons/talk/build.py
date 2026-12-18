@@ -42,6 +42,8 @@ FILES = [
     "modules/talkMentions.sys.mjs",
     "modules/talkUiMention.sys.mjs",
     "modules/talkUiDrop.sys.mjs",
+    "modules/talkRichText.sys.mjs",
+    "modules/talkUiRichBox.sys.mjs",
     "modules/talkPush.sys.mjs",
     "modules/talkUiCustomEmoji.sys.mjs",
     "modules/talkGifs.sys.mjs",

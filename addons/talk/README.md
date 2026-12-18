@@ -145,13 +145,19 @@ Public releases are generic builds without organisation settings. Never put pass
 
 ## Write messages
 
-| Key                          | Function                                                       |
-| ---------------------------- | -------------------------------------------------------------- |
-| Enter                        | Send the message. During an edit: save the edit.               |
-| Shift+Enter                  | Start a new line.                                              |
-| Ctrl+B, Ctrl+I, Ctrl+Shift+X | Bold, italic, strikethrough (on macOS: Cmd).                   |
-| Esc                          | Cancel the edit. Cancel the reply when the input box is empty. |
-| @                            | Mention a person.                                              |
+The input box shows the formatting of your message. To format text, select **Format** (the pen icon) and use the format
+row: bold, italic, strikethrough, code, code block, quote, bulleted list, numbered list and link. Text that you paste
+from other programs keeps this formatting. Other Talk apps show the same formatting.
+
+| Key                          | Function                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------- |
+| Enter                        | Send the message. During an edit: save the edit. In a list or code block: new line. |
+| Shift+Enter                  | Start a new line.                                                                   |
+| Ctrl+B, Ctrl+I, Ctrl+Shift+X | Bold, italic, strikethrough (on macOS: Cmd).                                        |
+| Esc                          | Cancel the edit. Cancel the reply when the input box is empty.                      |
+| @                            | Mention a person.                                                                   |
+
+To end a list, press Enter in an empty list item. To end a code block, press Enter in its empty last line.
 
 To edit a message of yours, point to it and select **⋯ > Edit message**. The text goes into the input box. Talk
 allows edits for 24 hours after the message was sent. In **Note to self**, there is no time limit.
