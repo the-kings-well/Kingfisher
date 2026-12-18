@@ -172,6 +172,30 @@ resolve({{ pasted, pasteTaken, textTaken, marked,
     assert r["shown"], "the pasted picture shows in the chat"
 
 
+def test_a_received_pdf_shows_alone_and_with_a_caption(tb):
+    """A file that is not a picture shows as a link to the file, with and without a caption."""
+
+    def pdf(fid, name):
+        link = f"{SERVER}/index.php/f/{fid}"
+        return {"type": "file", "id": fid, "name": name, "path": "Talk/" + name, "link": link,
+                "mimetype": "application/pdf", "size": 48000, "preview-available": "yes"}  # fmt: skip
+
+    for text, fid, name in [("{file}", "41001", "Report alone.pdf"), ("Here is the report", "41002", "Report.pdf")]:
+        params = {"file": pdf(fid, name)}
+        tb.server(
+            "/_test/say_raw", {"token": "GroupZed05", "actor": "alex", "message": text, "messageParameters": params}
+        )
+    r = tb.js("""
+const v = await select(acc._convs.get("GroupZed05"));
+const d = v.convBrowser.contentDocument;
+const link = fid => d.querySelector(`a[href$="/index.php/f/${fid}"]`);
+for (let i = 0; i < 100 && !(link("41001") && link("41002")); i++) await sleep(100);
+const shown = fid => ({ name: link(fid)?.textContent, message: link(fid)?.closest("[data-remote-id]")?.textContent || "" });
+resolve({ alone: shown("41001"), caption: shown("41002") });""")
+    assert r["alone"]["name"] == "Report alone.pdf", r
+    assert r["caption"]["name"] == "Report.pdf" and "Here is the report" in r["caption"]["message"], r
+
+
 def hover(tb, x, y):
     """Move the mouse onto (x, y) of the main window, from its corner."""
     move = [{"type": "pointerMove", "x": 5, "y": 5, "origin": "viewport"}]
