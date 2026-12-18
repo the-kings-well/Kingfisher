@@ -13,7 +13,7 @@ import {
   STATUS_TYPES,
   clearAtLabel,
 } from "./talkStatus.sys.mjs";
-import { HTML, PRPL, h, setAttr, signalOf } from "./talkUiCommon.sys.mjs";
+import { PRPL, h, setAttr, signalOf } from "./talkUiCommon.sys.mjs";
 
 /** Status names in the menu, with a coloured symbol (Nextcloud's colours). */
 const MENU_ITEMS = {
@@ -91,8 +91,9 @@ export function updateStatusBar(win) {
     return;
   }
   if (!bar) {
-    bar = doc.createElementNS(HTML, "div");
+    bar = doc.createXULElement("hbox"); // XUL: only XUL elements show the tooltip of an HTML title in them
     bar.id = "nctalk-status-bar";
+    bar.setAttribute("tooltip", "aHTMLTooltip");
     anchor.before(bar);
   }
   const buttons = accounts.map(acc => {
@@ -231,6 +232,7 @@ function openCustomPanel(win, acc, button) {
   const panel = doc.createXULElement("panel");
   panel.id = "nctalk-status-panel";
   panel.setAttribute("type", "arrow");
+  panel.setAttribute("tooltip", "aHTMLTooltip"); // the titles of the HTML items in the panel
   const st = acc._ownStatus || {};
   const icon = h(doc, "input", {
     class: "nctalk-sp-icon",

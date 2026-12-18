@@ -815,6 +815,39 @@ export function muteTimeTooltip(win) {
   tip.addEventListener("popupshowing", onShowing, { signal: signalOf(win) });
 }
 
+/**
+ * Thunderbird's chat tooltip (imTooltip, on each conversation view) shows only messages, names and contacts: it
+ * cancels the tooltip of other elements. The add-on's controls in a Talk view (input card, reply banner, call bar)
+ * have a title: the tooltip shows it.
+ */
+export function showControlTitles(win) {
+  const doc = win.document;
+  const tip = doc.getElementById("imTooltip");
+  if (!tip) {
+    return;
+  }
+  const onShowing = e => {
+    const node = tip.triggerNode;
+    const titled = (node?.nodeType === node?.TEXT_NODE ? node.parentElement : node)?.closest?.("[title]");
+    const text = titled?.getAttribute("title");
+    if (
+      e.target !== tip ||
+      !text ||
+      titled.ownerDocument !== doc ||
+      !titled.closest("chat-conversation[nctalk-view]")
+    ) {
+      return;
+    }
+    e.stopPropagation(); // the chat tooltip's own handler must not cancel it
+    tip.removeAttribute("label");
+    tip.querySelector(".largeTooltip").hidden = true;
+    const html = tip.querySelector(".htmlTooltip");
+    html.textContent = text;
+    html.hidden = false;
+  };
+  doc.addEventListener("popupshowing", onShowing, { capture: true, signal: signalOf(win) });
+}
+
 // --- delivery ticks on your own messages (as in Talk): sending, sent, read by everyone, not sent ---
 
 const TICKS = {

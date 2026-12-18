@@ -45,6 +45,7 @@ import {
   getTalkTheme,
   installTickObserver,
   muteTimeTooltip,
+  showControlTitles,
   patchConvBrowser,
   removeTickObserver,
 } from "./talkUiMessages.sys.mjs";
@@ -208,6 +209,7 @@ function onLoadWindow(win) {
     ["message view", () => patchConvBrowser(win, st)],
     ["unread bubble", () => patchListItems(win, st)],
     ["message tooltip", () => muteTimeTooltip(win)],
+    ["control tooltips", () => showControlTitles(win)],
     ["status", () => setupStatusBar(win, st)],
     ["list width", () => widenList(win)],
     ["list order", () => resort(group)],

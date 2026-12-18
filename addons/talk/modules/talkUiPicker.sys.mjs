@@ -53,6 +53,7 @@ export function buildPanel(win, st) {
   const panel = doc.createXULElement("panel");
   panel.id = "nctalk-emoji-panel";
   panel.setAttribute("type", "arrow");
+  panel.setAttribute("tooltip", "aHTMLTooltip"); // the titles of the HTML items in the panel
   const modes = h(doc, "div", { class: "nctalk-modes", role: "tablist" });
   const search = h(doc, "input", { class: "nctalk-emoji-search", type: "search" });
   const tabs = h(doc, "div", { class: "nctalk-emoji-tabs" });

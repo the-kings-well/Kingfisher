@@ -172,6 +172,51 @@ resolve({{ pasted, pasteTaken, textTaken, marked,
     assert r["shown"], "the pasted picture shows in the chat"
 
 
+def hover(tb, x, y):
+    """Move the mouse onto (x, y) of the main window, from its corner."""
+    move = [{"type": "pointerMove", "x": 5, "y": 5, "origin": "viewport"}]
+    move += [{"type": "pointerMove", "x": int(x), "y": int(y), "origin": "viewport", "duration": 100}]
+    pointer = {"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": move}
+    tb.m.cmd("WebDriver:PerformActions", {"actions": [pointer]})
+    tb.m.cmd("WebDriver:ReleaseActions")
+
+
+def test_controls_show_their_title_as_a_tooltip(tb):
+    """The format and tool buttons, the status button and the picker show their title when the mouse is on them."""
+    centre = "const c = t => { const r = t.getBoundingClientRect(); return [t.title, r.left + r.width / 2, r.top + r.height / 2]; };"
+    tooltip = """
+const tip = [...doc.querySelectorAll("tooltip")].find(t => t.state === "open");
+resolve(tip ? tip.querySelector(".htmlTooltip")?.textContent || tip.label : "");"""
+    card = tb.js(
+        centre
+        + """
+const v = await select(acc._convs.get("GroupTeam1"));
+await sleep(300);
+if (v._nctalkCard.format.hidden) v.querySelector(".nctalk-tool.format").click();
+await sleep(200);
+resolve([c(v._nctalkCard.format.children[0]), c(v.querySelector(".nctalk-tool.send")), c(doc.querySelector(".nctalk-status-btn"))]);"""
+    )
+    picker = tb.js(
+        centre
+        + """
+const v = await select(acc._convs.get("GroupTeam1"));
+v.querySelector(".nctalk-tool.emoji").click();
+const panel = doc.getElementById("nctalk-emoji-panel");
+for (let i = 0; i < 50 && panel.state !== "open"; i++) await sleep(50);
+panel.querySelector('.nctalk-mode[data-mode="emoji"]').click();
+await sleep(500);
+resolve([c(panel.querySelector(".nctalk-emoji[title]"))]);"""
+    )
+    shown = []
+    for title, x, y in card + picker:
+        hover(tb, x, y)
+        shown.append((title, tb.wait(tooltip, seconds=5)))
+    tb.js('doc.getElementById("nctalk-emoji-panel").hidePopup(); resolve(1);')
+    hover(tb, 5, 5)  # off the messages: the next tests must not see a hover bar
+    assert card[0][0] == "Bold", card
+    assert all(title and text == title for title, text in shown), shown
+
+
 def test_push_brings_a_reaction_in_another_chat_at_once(tb):
     """notify_push: a reaction in a chat that is not long-polled shows at once, without a poll tick."""
     r = tb.js("""
