@@ -9,7 +9,7 @@ import { clearAtFor, clearAtLabel, oneEmoji } from "./talkStatus.js";
 import { mutedMessage, statusText } from "./talkUiStatus.js";
 import { everyoneLast, mentionAt, mentionItem, mentionText } from "./talkMentions.js";
 import { pastedName } from "./talkUiComposer.js";
-import { onlyPathsOf } from "./talkUiDrop.js";
+import { onlyPathsOf, pasteFiles } from "./talkUiDrop.js";
 import { newTalkTokens, pushEndpoint } from "./talkPush.js";
 import { reactionsLine, renderText } from "./talkFormat.js";
 import GLib from "gi://GLib";
@@ -2330,6 +2330,34 @@ ok("no POST body contains Finance text", !posts.some(p => JSON.stringify(p.body 
   ok("paste: Windows path", onlyPathsOf("C:\\Users\\me\\notes.txt", fl));
   ok("paste: other text stays text", !onlyPathsOf("Total: 12 notes.txt", fl));
   ok("paste: path of another file stays text", !onlyPathsOf("/home/me/other.txt", fl));
+  // A fake clipboard: which paste goes into the card as a picture, and which stays text
+  const pasteInto = data => {
+    const added = [];
+    const view = {
+      _conv: { account: { protocol: { id: "prpl-nctalk" } }, target: { _token: "t1" } },
+      _nctalkCard: { addFiles: f => (added.push(...f), true) },
+    };
+    const clipboardData = { files: [{ name: "image.png", type: "image/png" }], getData: t => data[t] || "" };
+    const event = {
+      clipboardData,
+      taken: false,
+      preventDefault() {
+        this.taken = true;
+      },
+    };
+    pasteFiles(view, event);
+    return event.taken && added.length === 1;
+  };
+  ok("paste: picture alone", pasteInto({}));
+  ok("paste: picture from a browser (its address)", pasteInto({ "text/plain": "https://example.org/a/cat.png" }));
+  ok("paste: picture from an image viewer (its path)", pasteInto({ "text/plain": "/home/me/Pictures/cat.png\n" }));
+  ok(
+    "paste: picture with an <img> tag",
+    pasteInto({ "text/plain": '<meta charset="utf-8"><img src="https://x.org/c.png">' }),
+  );
+  ok("paste: picture with a data address", pasteInto({ "text/plain": "data:image/png;base64,AAAA" }));
+  ok("paste: text from an office program stays text", !pasteInto({ "text/plain": "Total\t12\nNet\t10" }));
+  ok("paste: text with an address stays text", !pasteInto({ "text/plain": "see https://example.org" }));
 }
 
 // 52. push (notify_push): only to the account's server; which conversations a push names; a check now

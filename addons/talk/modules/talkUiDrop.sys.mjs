@@ -70,15 +70,28 @@ export function onlyPathsOf(text, files) {
 }
 
 /**
+ * True when the text of a paste only names the pasted files: nothing, their paths, or the addresses and <img> tags
+ * that a browser or an image viewer copies with a picture.
+ */
+export function onlyNamesFiles(text, files) {
+  const words = String(text)
+    .replace(/<(img|meta)\b[^>]*>/gi, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const address = w => /^(https?:|file:|data:|\/[^/\s])/i.test(w);
+  return words.every(address) || onlyPathsOf(text, files);
+}
+
+/**
  * A paste into the input box of view: files and pictures in the clipboard go into the card. Text first: a copy from
- * a table or a document can carry a picture of it as well. But a file manager copies the files with their paths as
- * text: then the files. Returns true when it took the paste.
+ * a table or a document can carry a picture of it as well. But a file manager, a browser and an image viewer copy
+ * a picture or a file with its path or address as text: then the files. Returns true when it took the paste.
  */
 export function pasteFiles(view, event) {
   const dt = event.clipboardData;
   const files = [...(dt?.files || [])];
   const text = dt?.getData("text/plain") || "";
-  if (!files.length || (text && !onlyPathsOf(text, files)) || !talkConvOf(view._conv)) {
+  if (!files.length || !onlyNamesFiles(text, files) || !talkConvOf(view._conv)) {
     return false;
   }
   if (!view._nctalkCard?.addFiles(files)) {
