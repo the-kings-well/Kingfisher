@@ -13,6 +13,8 @@
 /* Section headers, collapsed sections and thread indent in the chat conversation list (modules/talkUi.sys.mjs). */
 #contactlistbox {
   --nctalk-accent: #2f6fd6;
+  /* The list scrolls with the mouse wheel and the keyboard, without a scrollbar. */
+  scrollbar-width: none;
 }
 @media (prefers-color-scheme: dark) {
   #contactlistbox {
@@ -51,6 +53,12 @@ richlistitem[is="chat-imconv-richlistitem"][nctalk-item] {
   padding-block: 2px;
   font-family: var(--nctalk-font);
   font-size: 14px;
+}
+/* A closed Talk conversation opens again when Thunderbird starts, so Talk rows have no close button. The hidden
+   button keeps its space, which aligns the rows with the contact rows. */
+richlistitem[is="chat-imconv-richlistitem"][nctalk-item] .closeConversationButton {
+  visibility: hidden;
+  pointer-events: none;
 }
 richlistitem[is="chat-imconv-richlistitem"][nctalk-item] .convDisplayName {
   font-size: 1em;
@@ -668,6 +676,10 @@ richlistitem[is="chat-imconv-richlistitem"] .nctalk-status-line[hidden] {
 }
 #nicklist richlistitem[nctalk-nick] {
   padding-block: 2px;
+}
+/* A click on a participant does nothing, so a row has no hover highlight. */
+#nicklist richlistitem[nctalk-nick]:not([selected]):hover {
+  background-color: transparent !important;
 }
 #nicklist richlistitem[nctalk-nick] > .nctalk-nick-av {
   order: -1;
