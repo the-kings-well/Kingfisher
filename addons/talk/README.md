@@ -1,16 +1,8 @@
-# KingsWell Kingfisher Talk
+# KingsWell Kingfisher Talk (KKT)
 
-KingsWell Kingfisher Talk shows Nextcloud Talk chats in the Thunderbird Chat tab.
+KKT requires Thunderbird 162 or later.
 
-- **Chats:** rooms, one-to-one chats and threads. A thread opens as a separate chat.
-- **Messages:** bubbles, reactions, replies, pictures and delivery ticks.
-- **Input:** formatting, emoji, stickers, GIF search, @mentions and attachments. Paste a picture or a file, or drop
-  files on the chat.
-- **Live updates:** new messages and reactions show immediately when the server has Client Push. See
-  [New messages](#new-messages).
-- **Status:** your Nextcloud status and the status of other people.
-- **Calls:** audio and video calls in a separate call window, and a ring window for incoming calls. See
-  [Calls](#calls).
+KKT shows Nextcloud Talk chats in the Thunderbird Chat tab.
 
 ```mermaid
 flowchart LR
@@ -43,58 +35,6 @@ flowchart LR
   api --> presence
   api --> giphyapp
 ```
-
-## Install
-
-1. Download the XPI file of the add-on from the GitHub release `talk-v<version>`.
-2. In Thunderbird, open **Add-ons and Themes**.
-3. Click the gear icon and select **Install Add-on From File**.
-4. Select the XPI file.
-5. Restart Thunderbird.
-
-Thunderbird installs new releases automatically from the update feed of the add-on.
-
-### Check a download
-
-Each release has a build provenance from GitHub. It shows that the release workflow made the XPI from the tagged
-commit of this repository. To check it, use the [GitHub CLI](https://cli.github.com/):
-
-```sh
-gh attestation verify kingfisher-talk-1.0.2.xpi --repo the-kings-well/Kingfisher
-```
-
-The builds are reproducible: you can build the XPI of a release again and compare it. See
-[CONTRIBUTING.md](../../CONTRIBUTING.md#reproducible-builds).
-
-### Organisation builds
-
-An organisation build contains default settings for all users.
-
-1. Copy `config.mk.example` to `config.mk`.
-2. Set the values in `config.mk`.
-3. Run `make talk` in the root of the repository.
-4. Install the XPI file from `addons/talk/dist/`.
-
-A setting with a value is locked in the account settings. All accounts use this value. An empty setting is a normal
-user setting.
-
-| Setting               | With a value                                                    | Empty                                  |
-| --------------------- | --------------------------------------------------------------- | -------------------------------------- |
-| `TALK_DEFAULT_SERVER` | All accounts use this Nextcloud server.                         | Users type their server.               |
-| `TALK_LIBRARY_FOLDER` | The sticker and GIF library, a folder in each user's files.     | No library until a user sets one.      |
-| `TALK_EMOJI_FOLDER`   | Custom emoji (experimental), a folder that all users can write. | No custom emoji until a user sets one. |
-
-An organisation build does not update automatically. Install each new version again.
-
-Public releases are generic builds without organisation settings. Never put passwords or API keys into `config.mk`.
-
-## Set up
-
-1. In Nextcloud, make an app password: **Settings > Security > Devices & sessions**.
-2. In Thunderbird, select **File > New > Chat Account**, then **Nextcloud Talk**.
-3. Type the server address (`https://…`) and your login name. In an organisation build, the server is set and
-   locked.
-4. Type the app password.
 
 ## Privacy
 
@@ -146,42 +86,62 @@ Open work:
 - Add a `VENDOR.md` for the third-party files.
 - Write the privacy text for the ATN listing.
 
-## New messages
+## Risk
 
-| Chat                                  | Method                        | Delay                                           |
-| ------------------------------------- | ----------------------------- | ----------------------------------------------- |
-| Active chat (used in the last 10 min) | Long poll                     | None. Messages, edits and reactions.            |
-| Other chats, server with Client Push  | Push notification, then check | None, for the events that Talk pushes           |
-| All chats                             | Room list                     | 10 s (setting **Check for new messages every**) |
-| Open chats                            | Chat check                    | 60 s, for edits and reactions                   |
+An update of Thunderbird or of its APIs can break the add-on.
 
-- **Active chat:** a chat that is open, where you read or typed in the last 10 minutes.
-- **Client Push:** the Nextcloud app `notify_push`. Talk pushes a notification for a one-to-one message, a mention,
-  a reply or a reaction to you. The add-on then checks that chat immediately.
-- **Push connection:** The add-on opens the push websocket (`wss`) only to the host of your server. It sends your
-  login name and app password on this connection, because `notify_push` requires them.
+## Install
 
-## Calls
+1. Download the XPI file of the add-on from the GitHub release `talk-v<version>`.
+2. In Thunderbird, open **Add-ons and Themes**.
+3. Click the gear icon and select **Install Add-on From File**.
+4. Select the XPI file.
+5. Restart Thunderbird.
 
-- **Start a call:** open the chat, then click **Audio call** or **Video call** in the call bar above the messages.
-- **Join a call:** a chat with a call in progress shows 📞 in the chat list. Click **Join call** or **Join with
-  video** in the call bar.
-- **Incoming call:** a ring window opens when Talk notifies you of a call. Click **Video**, **Audio** or
-  **Decline**. The ring stops after 45 s, when the call ends, or when you join on another device.
-- **In the call:** the call window shows a tile for each person. The call bar in the chat has **Mute**, **Show
-  call** and **Leave**. In the call window, **Ctrl+M** turns the microphone on or off, and **Ctrl+E** turns the
-  camera on or off. To select the microphone, camera and speaker, click **Devices** in the call window.
-- **One call at a time:** when you start a second call, the add-on asks you to leave the first call.
-- **Screen sharing:** you can see a screen that another person shares. You cannot share your screen.
+Thunderbird installs new releases automatically from the update feed of the add-on.
 
-Calls with many people need a High Performance Backend (HPB) on the Nextcloud server.
+### Check a download (optional)
 
-Calls are not possible in these cases:
+Each release has a build provenance from GitHub. It shows that the release workflow made the XPI from the tagged
+commit of this repository. To check it, use the [GitHub CLI](https://cli.github.com/):
 
-- The admin turned off calls in Talk.
-- The server encrypts calls end to end.
-- The account setting **Sending** is **Note to self** (safe mode).
-- The room permissions do not let you start or join calls.
+```sh
+gh attestation verify kingfisher-talk-1.0.2.xpi --repo the-kings-well/Kingfisher
+```
+
+The builds are reproducible: you can build the XPI of a release again and compare it. See
+[CONTRIBUTING.md](../../CONTRIBUTING.md#reproducible-builds).
+
+### Organisation builds
+
+An organisation build contains default settings for all users. Build it yourself. Do not use the XPI of a GitHub
+release.
+
+1. Copy `config.mk.example` to `config.mk`.
+2. Set the values in `config.mk`.
+3. Run `make talk` in the root of the repository.
+4. Install the XPI file from `addons/talk/dist/`.
+
+A setting with a value is locked in the account settings. All accounts use this value. An empty setting is a normal
+user setting.
+
+| Setting               | With a value                                                    | Empty                                  |
+| --------------------- | --------------------------------------------------------------- | -------------------------------------- |
+| `TALK_DEFAULT_SERVER` | All accounts use this Nextcloud server.                         | Users type their server.               |
+| `TALK_LIBRARY_FOLDER` | The sticker and GIF library, a folder in each user's files.     | No library until a user sets one.      |
+| `TALK_EMOJI_FOLDER`   | Custom emoji (experimental), a folder that all users can write. | No custom emoji until a user sets one. |
+
+An organisation build does not update automatically. Install each new version again.
+
+Public releases are generic builds without organisation settings. Never put passwords or API keys into `config.mk`.
+
+## Set up
+
+1. In Nextcloud, make an app password: **Settings > Security > Devices & sessions**.
+2. In Thunderbird, select **File > New > Chat Account**, then **Nextcloud Talk**.
+3. Type the server address (`https://…`) and your login name. In an organisation build, the server is set and
+   locked.
+4. Type the app password.
 
 ## Stickers and GIFs
 
