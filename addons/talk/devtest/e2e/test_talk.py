@@ -1509,6 +1509,67 @@ resolve({ soon, label, opened, started, none, bidi, html, pwned: win.nctalkPwned
     assert r["pwned"] is None and r["injected"] == 0, r
 
 
+def click(tb, x, y):
+    """A left click at (x, y) of the main window."""
+    acts = [{"type": "pointerMove", "x": int(x), "y": int(y), "origin": "viewport"}]
+    acts += [{"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]
+    pointer = {"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": acts}
+    tb.m.cmd("WebDriver:PerformActions", {"actions": [pointer]})
+    tb.m.cmd("WebDriver:ReleaseActions")
+
+
+NICKS = """
+const nicks = () => [...doc.querySelectorAll("#nicklist richlistitem[nctalk-nick]")];
+const looks = () => nicks().map(e => {
+  const s = win.getComputedStyle(e);
+  return { selected: e.selected, bg: s.backgroundColor, outline: s.outlineStyle };
+});
+"""
+
+
+def test_participants_show_no_highlight(tb):
+    """A click on a participant or on the empty pane, the focus and the mouse never highlight a participant."""
+    where = tb.js(
+        NICKS
+        + """
+await select(acc._convs.get("GroupFin02"));
+for (let i = 0; i < 50 && nicks().length < 3; i++) await sleep(100);
+const r = nicks()[1].getBoundingClientRect(), l = doc.getElementById("nicklist").getBoundingClientRect();
+resolve({ row: [r.left + r.width / 2, r.top + r.height / 2], empty: [l.left + l.width / 2, l.bottom - 10] });"""
+    )
+    seen = []
+    for x, y in (where["row"], where["empty"]):
+        hover(tb, x, y)
+        click(tb, x, y)
+        seen.append(tb.js(NICKS + "resolve(looks());"))
+    # The list selects its first row when it gets the focus without a current row.
+    seen.append(
+        tb.js(
+            NICKS
+            + """
+const list = doc.getElementById("nicklist");
+list.clearSelection();
+list.currentItem = null;
+doc.getElementById("contactlistbox").focus();
+list.focus();
+await sleep(100);
+InspectorUtils.addPseudoClassLock(nicks()[2], ":hover");
+InspectorUtils.addPseudoClassLock(list, ":hover");
+const ls = win.getComputedStyle(list);
+const frame = { appearance: ls.appearance, border: ls.borderTopColor, outline: ls.outlineStyle };
+const out = looks().map(n => ({ ...n, frame }));
+InspectorUtils.removePseudoClassLock(nicks()[2], ":hover");
+InspectorUtils.removePseudoClassLock(list, ":hover");
+resolve(out);"""
+        )
+    )
+    hover(tb, 5, 5)
+    assert all(any(n["selected"] for n in rows) for rows in seen[::2]), seen  # the test made a selection
+    assert all(n["bg"] == "rgba(0, 0, 0, 0)" and n["outline"] == "none" for rows in seen for n in rows), seen
+    # The native frame of the list (blue on hover and focus in KDE Breeze) is off.
+    assert seen[2][0]["frame"] == {"appearance": "none", "border": "rgba(0, 0, 0, 0)", "outline": "none"}, seen[2]
+
+
 def test_auto_update_finds_and_installs_a_newer_version(tb):
     # A copy of the installed build with a higher version, offered by updates.json on the fake server.
     with open(os.path.join(os.path.dirname(RUN), "..", "manifest.json")) as f:

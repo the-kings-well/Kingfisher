@@ -677,9 +677,19 @@ richlistitem[is="chat-imconv-richlistitem"] .nctalk-status-line[hidden] {
 #nicklist richlistitem[nctalk-nick] {
   padding-block: 2px;
 }
-/* A click on a participant does nothing, so a row has no hover highlight. */
-#nicklist richlistitem[nctalk-nick]:not([selected]):hover {
-  background-color: transparent !important;
+/* The participants pane has no frame. The native list frame of some desktop themes (KDE Breeze) turns blue on hover
+   and on focus. */
+#contextPane[nctalk] #nicklist {
+  appearance: none;
+  border-color: transparent;
+  outline: none;
+}
+/* A click on a participant does nothing, so a row never shows a highlight. Thunderbird's list still selects rows: on
+   mousedown, and the first row when the list gets the focus. */
+#nicklist richlistitem[nctalk-nick]:is(:hover, [selected], [current]) {
+  background: transparent !important;
+  outline: none !important;
+  box-shadow: none !important;
 }
 #nicklist richlistitem[nctalk-nick] > .nctalk-nick-av {
   order: -1;
