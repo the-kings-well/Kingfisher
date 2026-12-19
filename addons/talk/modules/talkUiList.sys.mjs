@@ -4,8 +4,10 @@
  * Part of the window integration, see talkUi.sys.mjs.
  */
 import { countAvatar } from "./talkDiag.sys.mjs";
-import { cleanRoomName } from "./talkFormat.sys.mjs";
+import { talkAccountOf } from "./talkAccount.sys.mjs";
+import { cleanRoomName } from "../core/talkFormat.mjs";
 import { HTML, PRPL, fillAvatar, initials, setAttr, talkConvOf, windows } from "./talkUiCommon.sys.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 const ITEM_TAG = "chat-imconv-richlistitem";
 
@@ -86,7 +88,7 @@ function setOrder(rank, keys) {
 
 /** The key of a Talk room in the custom order: the same token can be in two accounts. */
 export function roomKey(talkConv) {
-  return roomKeyOf(talkConv?._account, talkConv?._token);
+  return roomKeyOf(talkConv?.talkAccount, talkConv?.token);
 }
 
 export function roomKeyOf(account, token) {
@@ -103,7 +105,7 @@ export function shownKeys(group, rank) {
   const keys = [];
   for (const e of group?.contacts || []) {
     const c = talkConvOf(e.contact);
-    if (c && !c._threadId && sortKey(e.contact, c).rank === rank) {
+    if (c && !c.threadId && sortKey(e.contact, c).rank === rank) {
       keys.push(roomKey(c));
     }
   }
@@ -168,7 +170,7 @@ export function sortKey(uiConv, talkConv = talkConvOf(uiConv)) {
   if (!talkConv) {
     return { rank: 3, custom: 0, pin: 1, recent: 0, room: String(uiConv?.title || "").toLowerCase(), thread: "" };
   }
-  const r = talkConv._room || {};
+  const r = talkConv.room || {};
   const rank = r.isFavorite ? 0 : T_DIRECT.has(r.type) ? 1 : 2;
   const name = cleanRoomName(r.displayName || r.name).toLowerCase();
   const mode = sortModeOf(rank);
@@ -177,14 +179,14 @@ export function sortKey(uiConv, talkConv = talkConvOf(uiConv)) {
   // "recent": the time of the room's last message (a thread uses its room's time, so it stays below its room).
   // New rooms in a custom order also sort by it.
   const byTime = mode === "recent" || (mode === "custom" && !custom);
-  const recent = byTime ? talkConv._account?._activityOf?.(talkConv._token, r) || 0 : 0;
+  const recent = byTime ? talkConv.talkAccount?.activityOf?.(talkConv.token, r) || 0 : 0;
   return {
     rank,
     custom,
     pin: r.type === 6 ? 0 : 1, // note to self first in its section
     recent,
-    room: name + "\u0001" + talkConv._token,
-    thread: talkConv._threadId ? String(talkConv._threadTitle || "").toLowerCase() + "\u0001" + talkConv._threadId : "",
+    room: name + "\u0001" + talkConv.token,
+    thread: talkConv.threadId ? String(talkConv.threadTitle || "").toLowerCase() + "\u0001" + talkConv.threadId : "",
   };
 }
 
@@ -272,7 +274,7 @@ export function patchListItems(win, st) {
         try {
           groupUnread(this);
         } catch (e) {
-          console.error("nctalk: unread bubble", e);
+          log.error("unread bubble", e);
         }
         return r;
       };
@@ -281,7 +283,7 @@ export function patchListItems(win, st) {
         groupUnread(item);
       }
     })
-    .catch(e => console.error("nctalk: list items", e));
+    .catch(e => log.error("list items", e));
 }
 
 const LIST_WIDTH = 260; // px: room for name, status line and unread bubble
@@ -337,12 +339,11 @@ function drawAvatar(item, { account, token, name, kind, presence, statusIcon, st
   }
   av.dataset.kind = kind;
   // The real picture: one request per room and session. Talk's generated pictures (SVG) keep the initials.
-  const room = token && account._rooms.get(token);
+  const room = token && account.rooms.get(token);
   const ver = room ? `${token}:${room.avatarVersion || ""}` : "";
   if (ver && kind !== "thread" && kind !== "note" && av.dataset.ver !== ver) {
     av.dataset.ver = ver;
-    account
-      ._avatarFor(token)
+    (account.images?.roomAvatar(token) ?? Promise.reject(new Error("not connected")))
       .then(url => {
         countAvatar(true);
         let img = av.querySelector("img");
@@ -378,17 +379,17 @@ function drawAvatar(item, { account, token, name, kind, presence, statusIcon, st
 function updateThreadName(item, c) {
   const box = item.querySelector(".conv-hbox");
   if (box) {
-    setAttr(box, "nctalk-thread-name", c._threadId ? c._threadTitle || "Thread" : null);
+    setAttr(box, "nctalk-thread-name", c.threadId ? c.threadTitle || "Thread" : null);
   }
 }
 
 function updateAvatar(item, c) {
   updateThreadName(item, c);
-  const room = c._account._rooms.get(c._token) || c._room || {};
-  const kind = c._threadId ? "thread" : room.type === 6 ? "note" : T_DIRECT.has(room.type) ? "direct" : "group";
+  const room = c.talkAccount.rooms.get(c.token) || c.room || {};
+  const kind = c.threadId ? "thread" : room.type === 6 ? "note" : T_DIRECT.has(room.type) ? "direct" : "group";
   drawAvatar(item, {
-    account: c._account,
-    token: c._token,
+    account: c.talkAccount,
+    token: c.token,
     name: room.displayName || c.title || "?",
     kind,
     presence: kind === "direct" ? PRESENCE[room.status] || "offline" : "",
@@ -420,10 +421,10 @@ export function updateNicklist(win) {
     return;
   }
   for (const item of list.querySelectorAll("richlistitem")) {
-    const buddy = item.chatBuddy?.wrappedJSObject;
+    const buddy = item.chatBuddy;
     let av = item.querySelector(":scope > .nctalk-nick-av");
     let label = item.querySelector(":scope > .nctalk-nick-name");
-    if (!buddy?._account) {
+    if (!buddy?.talkAccount) {
       av?.remove();
       label?.remove();
       item.removeAttribute("nctalk-nick");
@@ -438,17 +439,17 @@ export function updateNicklist(win) {
       item.append(av, label);
       item.setAttribute("nctalk-nick", "true");
     }
-    const [actorType, actorId] = buddy._name.includes("/") ? buddy._name.split(/\/(.*)/s) : ["users", buddy._name];
+    const [actorType, actorId] = buddy.name.includes("/") ? buddy.name.split(/\/(.*)/s) : ["users", buddy.name];
     // Thunderbird shows the participant's internal name (user id, "guests/…"). Shown here: the display name.
     const shown = buddy.alias || actorId;
     if (label.textContent !== shown) {
       label.textContent = shown;
       label.title = shown;
     }
-    fillAvatar(av, buddy._account, actorType, actorId, shown);
+    fillAvatar(av, buddy.talkAccount, actorType, actorId, shown);
     // Nextcloud status (if the server sent it): a dot on the avatar.
     let dot = item.querySelector(":scope > .nctalk-nick-dot");
-    const presence = buddy._status ? PRESENCE[buddy._status] || "offline" : "";
+    const presence = buddy.status ? PRESENCE[buddy.status] || "offline" : "";
     if (presence && !dot) {
       dot = win.document.createElementNS(HTML, "span");
       dot.className = "nctalk-presence nctalk-nick-dot";
@@ -457,7 +458,7 @@ export function updateNicklist(win) {
     if (dot) {
       dot.hidden = !presence;
       dot.dataset.status = presence;
-      dot.title = presence ? presenceTitle(presence, buddy._statusIcon, buddy._statusMessage) : "";
+      dot.title = presence ? presenceTitle(presence, buddy.statusIcon, buddy.statusMessage) : "";
     }
   }
 }
@@ -513,9 +514,7 @@ export function updateContacts(list) {
       if (ab?.protocol?.id !== PRPL && ab?.account?.protocol?.id !== PRPL) {
         return false;
       }
-      const real = ab.wrappedJSObject || ab;
-      const prpl = ab.account?.prplAccount;
-      const account = real._account?._rooms ? real._account : prpl?.wrappedJSObject || prpl;
+      const account = ab.talkAccount?.sync ? ab.talkAccount : talkAccountOf(ab.account);
       return account?.getBool?.("allDirect") !== false;
     } catch (e) {
       return false;
@@ -541,7 +540,7 @@ export function markSections(group) {
   const items = group.contacts || [];
   const info = items.map(e => {
     const c = talkConvOf(e.contact);
-    return { k: sortKey(e.contact, c), talk: !!c, thread: !!c?._threadId };
+    return { k: sortKey(e.contact, c), talk: !!c, thread: !!c?.threadId };
   });
   const anyTalk = info.some(x => x.talk);
   // With Talk sections, Thunderbird's "Conversations" header is hidden (chatlist.css): the sections stand on the
@@ -585,7 +584,7 @@ export function markSections(group) {
       try {
         updateAvatar(e, c);
       } catch (err) {
-        console.error("nctalk: avatar", err);
+        log.error("avatar", err);
       }
     }
   });

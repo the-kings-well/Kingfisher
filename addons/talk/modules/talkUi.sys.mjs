@@ -63,6 +63,7 @@ import { setupChatCard } from "./talkUiTooltip.sys.mjs";
 import { removeCalls, setupCalls, updateListMarkers } from "./talkUiCall.sys.mjs";
 import { setupPerch } from "./talkUiKingfisher.sys.mjs";
 import { installDndFilter, removeDndFilter, removeStatusBar, setupStatusBar } from "./talkUiStatus.sys.mjs";
+import { log } from "./platformChrome.sys.mjs";
 export { sortKey, compareKeys, SECTIONS } from "./talkUiList.sys.mjs";
 export { pillParts } from "./talkUiMessages.sys.mjs";
 
@@ -97,7 +98,7 @@ function onLoadWindow(win) {
     win.windowUtils.loadSheetUsingURIString(SHEET, win.windowUtils.AUTHOR_SHEET);
     st.sheet = true;
   } catch (e) {
-    console.error("nctalk: list stylesheet", e);
+    log.error("list stylesheet", e);
   }
   let pending = false;
   // Only Thunderbird's changes count: items added, moved or removed, and its "unread"/"displayname" updates.
@@ -201,12 +202,12 @@ function onLoadWindow(win) {
     const pane = doc.getElementById("contextPane");
     if (pane) {
       setAttr(pane, "nctalk", !!c);
-      setAttr(pane, "nctalk-solo", c?._room?.type === 6); // Note to self: nobody else, no participant list
+      setAttr(pane, "nctalk-solo", c?.room?.type === 6); // Note to self: nobody else, no participant list
     }
     try {
-      c?._account?._onSelected?.(c);
+      c?.talkAccount?.onSelected?.(c);
     } catch (e) {
-      console.error("nctalk: select", e);
+      log.error("select", e);
     }
   };
   list.addEventListener("select", st.onSelect, { signal });
@@ -235,7 +236,7 @@ function onLoadWindow(win) {
     try {
       fn();
     } catch (e) {
-      console.error(`nctalk: window setup (${what})`, e);
+      log.error(`window setup (${what})`, e);
     }
   }
 }
@@ -393,12 +394,12 @@ function onUnloadWindow(win, restore = false) {
   try {
     removeStatusBar(win);
   } catch (e) {
-    console.error("nctalk: status bar", e);
+    log.error("status bar", e);
   }
   try {
     resort(st.group);
   } catch (e) {
-    console.error("nctalk: restore list order", e);
+    log.error("restore list order", e);
   }
   if (st.sheet) {
     try {
@@ -456,7 +457,7 @@ export function register(ExtensionSupport) {
     installDndFilter(); // Nextcloud "Do not disturb": no chat pop-ups or sounds for Talk
     installTickObserver(); // delivery ticks on your own messages
   } catch (e) {
-    console.error("nctalk: message style", e);
+    log.error("message style", e);
   }
   registerSettingsUi();
   ExtensionSupport.registerWindowListener("nctalk-ui", {
@@ -470,7 +471,7 @@ export function register(ExtensionSupport) {
       try {
         hookAccountWizard(win);
       } catch (e) {
-        console.error("nctalk: account wizard", e);
+        log.error("account wizard", e);
       }
     },
   });
@@ -480,7 +481,7 @@ export function register(ExtensionSupport) {
       try {
         hookJoinDialog(win);
       } catch (e) {
-        console.error("nctalk: join dialog", e);
+        log.error("join dialog", e);
       }
     },
   });

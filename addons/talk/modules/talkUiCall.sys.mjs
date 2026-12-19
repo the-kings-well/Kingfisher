@@ -7,6 +7,7 @@
  */
 import { CALL_TOPIC, activeCall } from "./talkCall.sys.mjs";
 import { h, setAttr, talkConvOf, windows } from "./talkUiCommon.sys.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 const ONE_TO_ONE = 1;
 
@@ -31,7 +32,7 @@ function barOf(view) {
   const start = video => {
     const c = conv();
     if (c) {
-      c._account.startCall(c._token, { video, prejoin: c._room?.type !== ONE_TO_ONE });
+      c.talkAccount.calls.start(c.token, { video, prejoin: c.room?.type !== ONE_TO_ONE });
     }
   };
   const status = h(doc, "span", { class: "nctalk-call-status", role: "status" });
@@ -89,17 +90,17 @@ export function updateCallBar(view) {
     return;
   }
   const bar = barOf(view);
-  if (!c || c._threadId) {
+  if (!c || c.threadId) {
     bar.hidden = true; // a thread opens as its own chat: its calls are the calls of the room
     return;
   }
-  const account = c._account;
-  const session = account.callIn(c._token);
+  const account = c.talkAccount;
+  const session = account.calls.callIn(c.token);
   const state = callBarState({
-    room: account._rooms.get(c._token),
-    ability: account.callAbilityFor(c._token),
+    room: account.rooms.get(c.token),
+    ability: account.calls.ability(c.token),
     inThisCall: !!session,
-    ringing: account.isRinging(c._token),
+    ringing: account.calls.isRinging(c.token),
     audioOn: session?.controls?.audioOn() ?? true,
   });
   bar.hidden = !state.visible;
@@ -126,7 +127,7 @@ export function updateListMarkers(win) {
   const list = win.document.getElementById("contactlistbox");
   for (const item of list?.querySelectorAll("richlistitem[is='chat-imconv-richlistitem']") || []) {
     const c = talkConvOf(item.conv);
-    const room = c && !c._threadId ? c._account._rooms.get(c._token) : null;
+    const room = c && !c.threadId ? c.talkAccount.rooms.get(c.token) : null;
     setAttr(item, "nctalk-call", !!room?.hasCall);
   }
 }
@@ -136,7 +137,7 @@ function updateWindow(win) {
     try {
       updateCallBar(view);
     } catch (e) {
-      console.error("nctalk: call bar", e);
+      log.error("call bar", e);
     }
   }
   updateListMarkers(win);

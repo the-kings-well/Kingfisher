@@ -1,9 +1,9 @@
 /*
  * Custom emoji in the window: the image for ":name:" in messages, reaction pills and pickers, and the "Add emoji"
- * form. The account side (folder, list, upload) is talkCustomEmoji.sys.mjs.
+ * form. The account side (folder, list, upload) is EmojiService (core/talkCustomEmoji.mjs).
  * Part of the window integration, see talkUi.sys.mjs.
  */
-import { EMOJI_MAX_BYTES, emojiNameProblem, splitCustomEmoji } from "./talkCustomEmoji.sys.mjs";
+import { EMOJI_MAX_BYTES, emojiNameProblem, splitCustomEmoji } from "../core/talkCustomEmoji.mjs";
 import { cell, h } from "./talkUiCommon.sys.mjs";
 
 const CUSTOM_RE = /^:([a-z0-9_-]{2,32}):$/;
@@ -18,8 +18,8 @@ export function customName(value) {
 /** An <img> for a known custom emoji. The source loads in the background (media cache). */
 export function customImage(doc, acc, item) {
   const img = h(doc, "img", { class: "nctalk-custom-emoji", alt: `:${item.name}:`, title: `:${item.name}:` });
-  acc
-    .customEmojiURL(item)
+  acc.emoji
+    .imageURL(item)
     .then(url => (img.src = url))
     .catch(() => img.classList.add("failed"));
   return img;
@@ -27,7 +27,7 @@ export function customImage(doc, acc, item) {
 
 /** Set an element's content to an emoji: the image for a known ":name:", else the text. */
 export function setEmojiFace(el, acc, emoji) {
-  const item = acc?.customEmojiNow?.().get(customName(emoji));
+  const item = acc?.emoji?.now().get(customName(emoji));
   el.replaceChildren(item ? customImage(el.ownerDocument, acc, item) : emoji);
 }
 
@@ -36,14 +36,14 @@ export function setEmojiFace(el, acc, emoji) {
  * (up to 5) shows them large, as in Teams. Loads the list once when it is not there yet.
  */
 export function renderCustomEmoji(doc, roots, acc, retry = true) {
-  if (!acc?.hasCustomEmoji?.()) {
+  if (!acc?.emoji?.available()) {
     return;
   }
-  const known = acc.customEmojiNow();
+  const known = acc.emoji.now();
   if (!known.size) {
     if (retry) {
-      acc
-        .customEmoji()
+      acc.emoji
+        .list()
         .then(list => list.size && renderCustomEmoji(doc, roots, acc, false))
         .catch(() => {});
     }
@@ -90,7 +90,7 @@ export function customCells(doc, acc, items, onPick, onDelete) {
     if (onDelete) {
       c.addEventListener("contextmenu", async event => {
         event.preventDefault();
-        if (await acc.isMyCustomEmoji(item.name)) {
+        if (await acc.emoji.isMine(item.name)) {
           onDelete(item);
         }
       });
@@ -146,7 +146,7 @@ export function addEmojiForm(win, acc, done) {
   const error = h(doc, "div", { class: "nctalk-add-error" });
   const add = h(doc, "button", { class: "nctalk-add-ok", disabled: "true" }, ["Add"]);
   const check = () => {
-    const problem = name.value ? emojiNameProblem(name.value, acc._shortcodes, acc.customEmojiNow()) : "";
+    const problem = name.value ? emojiNameProblem(name.value, acc.shortcodes, acc.emoji.now()) : "";
     error.textContent = problem;
     add.disabled = !file || !name.value || Boolean(problem);
   };
@@ -189,7 +189,7 @@ export function addEmojiForm(win, acc, done) {
     add.disabled = true;
     error.textContent = "Saving…";
     try {
-      await acc.addCustomEmoji(name.value, file.ext, file.bytes);
+      await acc.emoji.add(name.value, file.ext, file.bytes);
       done(name.value);
     } catch (e) {
       error.textContent = e.message;

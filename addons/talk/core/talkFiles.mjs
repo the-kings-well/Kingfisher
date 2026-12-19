@@ -1,0 +1,301 @@
+/*
+ * Your files on the server: attachments (private folder, privacy check, no overwrite), the shares into a room, the
+ * pictures that you sent (kept in memory), and the sticker/GIF library.
+ * FileService: one for each connection of an account (TalkAccount.files).
+ */
+import { TalkError, davPath } from "./talkApi.mjs";
+import { MEDIA_MAX } from "./talkImages.mjs";
+
+export const ATTACH_MAX = 100 * 1024 * 1024;
+
+export const PROPFIND_BODY =
+  '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">' +
+  "<d:prop><oc:share-types/><oc:permissions/><nc:mount-type/></d:prop></d:propfind>";
+
+/**
+ * Is this PROPFIND answer a private folder of yours? Fails closed: anything missing or unexpected is "not private".
+ * Not private: shared with others (share-types), shared with you or mounted (permissions S or M), or a mount
+ * (group folder, external storage, a share).
+ */
+export function folderPrivacy(status, xml) {
+  if (status !== 207 || typeof xml !== "string") {
+    return { ok: false, why: `unexpected answer (HTTP ${status})` };
+  }
+  const perms = /<([a-z0-9]+:)?permissions>([^<]*)<\/([a-z0-9]+:)?permissions>/i.exec(xml);
+  if (!perms) {
+    return { ok: false, why: "no permission information" };
+  }
+  if (/<([a-z0-9]+:)?share-type>\s*\d+\s*<\/([a-z0-9]+:)?share-type>/i.test(xml)) {
+    return { ok: false, why: "it is shared with other people" };
+  }
+  if (/[SM]/.test(perms[2])) {
+    return { ok: false, why: "it is shared with you or is a mounted folder" };
+  }
+  const mount = /<([a-z0-9]+:)?mount-type>([^<]*)<\/([a-z0-9]+:)?mount-type>/i.exec(xml);
+  if (mount && mount[2].trim()) {
+    return { ok: false, why: `it is a ${mount[2].trim()} folder` };
+  }
+  return { ok: true };
+}
+
+/** A safe file name: no path signs, no control characters, no leading dots, at most 200 characters. */
+export function safeFileName(name) {
+  let n = String(name || "")
+    // eslint-disable-next-line no-control-regex -- control characters are not allowed in file names
+    .replace(/[\\/\u0000-\u001f\u007f]/g, "_")
+    .replace(/^\.+/, "")
+    .trim();
+  if (n.length > 200) {
+    const dot = n.lastIndexOf(".");
+    const ext = dot > 0 && n.length - dot <= 10 ? n.slice(dot) : "";
+    n = n.slice(0, 200 - ext.length) + ext;
+  }
+  return n || "file";
+}
+
+export function numbered(name, n) {
+  if (n < 2) {
+    return name;
+  }
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`;
+}
+
+export const LIBRARY_TTL = 2 * 60 * 1000;
+const LOCAL_MAX = 8; // pictures that you sent, kept in memory: the chat shows them without a download
+const PICTURE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+
+/** The library folder of the setting gifFolder, without slashes at the ends. "" when none is set. */
+export function libraryFolderOf(setting) {
+  const f = String(setting || "").replace(/^\/+|\/+$/g, "");
+  if (f.split("/").some(s => s === "." || s === "..")) {
+    throw new TalkError("config", 0, "Invalid GIF library folder.");
+  }
+  return f;
+}
+
+export class FileService {
+  #client;
+  #myId;
+  #attachmentFolder;
+  #libraryFolder;
+  #live;
+  #media;
+  #log;
+  #library = null; // {at, items, folder, found}
+  #localImages = new Map(); // path in your files -> {bytes, type}
+
+  /**
+   * attachmentFolder(), libraryFolder(): the settings. live(): true while the account is connected.
+   * media: the image cache of the platform. log: the Logger of the account.
+   */
+  constructor({ client, myId, attachmentFolder, libraryFolder, live, media, log }) {
+    this.#client = client;
+    this.#myId = myId;
+    this.#attachmentFolder = attachmentFolder;
+    this.#libraryFolder = libraryFolder;
+    this.#live = live;
+    this.#media = media;
+    this.#log = log;
+  }
+
+  /** WebDAV path of the attachment folder. Refuses Talk (or below it) and path tricks. */
+  attachRoot() {
+    const folder = String(this.#attachmentFolder() || "Chat attachments").replace(/^\/+|\/+$/g, "");
+    const segs = folder.split("/");
+    if (!folder || segs.some(s => !s.trim() || s === "." || s === "..")) {
+      throw new TalkError("config", 0, "The attachment folder setting is not valid.");
+    }
+    if (segs[0].toLowerCase() === "talk") {
+      throw new TalkError(
+        "config",
+        0,
+        "Attachments never go into the Talk folder (it can be shared). Choose another folder.",
+      );
+    }
+    return { folder, root: davPath(this.#myId, folder) };
+  }
+
+  /**
+   * Every level from your files root to the folder must be private, at each send. Missing levels are created.
+   * All levels are checked at the same time: one round trip, not one for each level.
+   * scope: the root of the WebDAV calls (TalkApi.dav makes folders only inside it): the attachment folder.
+   */
+  async ensurePrivateFolder(root, scope = root) {
+    const userRoot = davPath(this.#myId, "x").replace(/\/x$/, "");
+    const levels = [userRoot];
+    for (const seg of root.slice(userRoot.length + 1).split("/")) {
+      levels.push(`${levels[levels.length - 1]}/${seg}`);
+    }
+    const answers = await Promise.all(levels.map(l => this.#client.dav("PROPFIND", l, scope, { body: PROPFIND_BODY })));
+    for (let i = 0; i < levels.length; i++) {
+      let res = answers[i];
+      if (res.status === 404 && i > 0) {
+        const made = await this.#client.dav("MKCOL", levels[i], scope);
+        if (made.status !== 201) {
+          throw new TalkError("client", made.status, `Cannot create the attachment folder (HTTP ${made.status}).`);
+        }
+        res = await this.#client.dav("PROPFIND", levels[i], scope, { body: PROPFIND_BODY });
+      }
+      const p = folderPrivacy(res.status, res.text);
+      if (!p.ok) {
+        const name = i === 0 ? "your files root" : decodeURIComponent(levels[i].slice(userRoot.length + 1));
+        throw new TalkError("client", 0, `Not sent: the folder «${name}» is not private (${p.why}).`);
+      }
+    }
+  }
+
+  /** Upload one file of yours. A picture is kept in memory: the chat shows it without a download. */
+  async uploadFile(target, file) {
+    let bytes = null;
+    const name = await this.#uploadUnique(target.root, { ...file, read: async () => (bytes = await file.read()) });
+    const path = `/${target.folder}/${name}`;
+    const type = PICTURE_TYPES[name.split(".").pop().toLowerCase()];
+    if (type && bytes) {
+      this.#rememberLocal(path, { bytes, type });
+    }
+    return { path, referenceId: "" };
+  }
+
+  /** Upload without ever overwriting: name, name (2), name (3), … */
+  async #uploadUnique(root, file) {
+    const base = safeFileName(file.name);
+    const bytes = await file.read();
+    if (bytes.length > ATTACH_MAX) {
+      throw new TalkError("client", 0, "The file is larger than 100 MB.");
+    }
+    for (let n = 1; n <= 50; n++) {
+      const name = numbered(base, n);
+      const res = await this.#client.dav("PUT", `${root}/${encodeURIComponent(name)}`, root, { body: bytes });
+      if (res.status === 201) {
+        return name;
+      }
+      if (res.status !== 412) {
+        throw new TalkError("client", res.status, `Upload failed (HTTP ${res.status}).`);
+      }
+    }
+    throw new TalkError("client", 0, "Upload failed: too many files with this name.");
+  }
+
+  /**
+   * Share a file of yours (path in your files, "/folder/name") into a room: Talk shows it as a message.
+   * meta: Talk's talkMetaData (thread, caption, reply). referenceId: Talk puts it on the file message (as its web
+   * client does): it replaces the local copy.
+   */
+  async shareIntoRoom(token, path, meta = {}, referenceId = "") {
+    try {
+      await this.#client.shareIntoRoom(token, path, { talkMetaData: JSON.stringify(meta), referenceId });
+    } catch (e) {
+      // A file that is already shared with this conversation (the same GIF again): Talk posts it again, then
+      // answers 403 ("Path is already shared with this room", RoomShareProvider). Check that this is the case.
+      if (e.status !== 403 || !(await this.#isSharedWith(path, token))) {
+        throw e;
+      }
+    }
+    this.#log.info(`file shared into ${token}`);
+  }
+
+  async #isSharedWith(path, token) {
+    try {
+      const shares = await this.#client.sharesOf(path);
+      return shares.some(sh => Number(sh.share_type) === 10 && sh.share_with === token);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
+   * Upload a picture from outside your files (a sticker or a GIF) to <attachment folder>/<sub> (private, checked),
+   * for a share later. A file with the same name is the same picture: it is used again. Starts when the picture
+   * goes into the input card, so that Send only shares it. The receivers load the picture from Nextcloud, never
+   * from its source.
+   *
+   * @returns {Promise<{path: string, size: number}>} path: in your files
+   */
+  async prepareOwnImage({ sub, name, load }) {
+    if (!/^[A-Za-z]+$/.test(sub) || !/^[a-z0-9_-]{1,80}\.(gif|webp|png)$/.test(name)) {
+      throw new TalkError("client", 0, "invalid image.");
+    }
+    const target = this.attachRoot();
+    const root = `${target.root}/${sub}`;
+    await this.ensurePrivateFolder(root, target.root);
+    const { bytes, type } = await load();
+    const res = await this.#client.dav("PUT", `${root}/${name}`, root, { body: bytes });
+    if (res.status !== 201 && res.status !== 412) {
+      throw new TalkError("client", res.status, `Upload failed (HTTP ${res.status}).`);
+    }
+    const path = `/${target.folder}/${sub}/${name}`;
+    this.#rememberLocal(path, { bytes, type });
+    return { path, size: bytes.length };
+  }
+
+  /** A picture that you send from this computer, by its path: the chat shows it without a download. */
+  #rememberLocal(path, image) {
+    const key = String(path).replace(/^\/+/, "");
+    this.#localImages.delete(key);
+    this.#localImages.set(key, image);
+    while (this.#localImages.size > LOCAL_MAX) {
+      this.#localImages.delete(this.#localImages.keys().next().value);
+    }
+  }
+
+  /** The local copy of a file in a message, when it has the same size. Else null. */
+  localImage(file) {
+    const hit = this.#localImages.get(String(file.path || "").replace(/^\/+/, ""));
+    return hit && hit.bytes.length === Number(file.size) ? hit : null;
+  }
+
+  // --- the sticker and GIF library: a folder in your files with index.json (written by gifkit)
+
+  /** The library index, cached for 2 minutes. */
+  async libraryIndex(force = false) {
+    if (!this.#live()) {
+      throw new TalkError("network", 0, "not connected");
+    }
+    if (!force && this.#library && Date.now() - this.#library.at < LIBRARY_TTL) {
+      return this.#library.items;
+    }
+    const folder = this.#libraryFolder();
+    if (!folder) {
+      this.#library = { at: Date.now(), items: [], folder, found: false };
+      return [];
+    }
+    let items;
+    let found = true;
+    try {
+      const { bytes } = await this.#client.download(davPath(this.#myId, `${folder}/index.json`), {
+        maxBytes: 5 * 1024 * 1024,
+      });
+      const index = JSON.parse(new TextDecoder().decode(bytes));
+      items = (Array.isArray(index.items) ? index.items : []).filter(
+        it => it && typeof it.file === "string" && !it.file.split("/").includes("..") && /\.gif$/i.test(it.file),
+      );
+    } catch (e) {
+      if (e instanceof TalkError && e.status === 404) {
+        items = []; // no library on the server (yet)
+        found = false;
+      } else {
+        throw e;
+      }
+    }
+    this.#library = { at: Date.now(), items, folder, found };
+    return items;
+  }
+
+  /** The URL of a library item (image cache). */
+  libraryImage(item) {
+    const folder = this.#library?.folder || this.#libraryFolder();
+    return this.#media.url(`lib:${this.#client.server}:${folder}/${item.file}:${item.bytes || 0}`, () =>
+      this.#client.download(davPath(this.#myId, `${folder}/${item.file}`), { maxBytes: MEDIA_MAX }),
+    );
+  }
+
+  /** The path of a library item, for a share: its file is in your files. */
+  libraryPath(item) {
+    const folder = this.#library?.folder || this.#libraryFolder();
+    if (!folder || typeof item.file !== "string" || item.file.split("/").some(s => !s || s === "." || s === "..")) {
+      throw new TalkError("client", 0, "invalid library item.");
+    }
+    return `/${folder}/${item.file}`;
+  }
+}

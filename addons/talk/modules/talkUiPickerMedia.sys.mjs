@@ -6,9 +6,19 @@
  *   GIFs:     your library, and GIF search (your Nextcloud server's GIPHY app, or GIPHY with your own key).
  * Nothing goes to Google or GIPHY before the user enables it here.
  */
-import { gifFileName, giphyConsent, setGiphyConsent } from "./talkGifs.sys.mjs";
-import { googleStickersOn, notoStickers, notoStickerURL, setGoogleStickers } from "./talkStickers.sys.mjs";
+import { GIPHY_CONSENT_PREF, gifFileName } from "../core/talkGifs.mjs";
+import { platform, log } from "./platformChrome.sys.mjs";
+import {
+  googleStickersOn,
+  notoStickers,
+  notoStickerURL,
+  prepareNotoSticker,
+  setGoogleStickers,
+} from "./talkStickers.sys.mjs";
 import { cell, h } from "./talkUiCommon.sys.mjs";
+
+const giphyConsent = () => platform.prefs.bool(GIPHY_CONSENT_PREF, false);
+const setGiphyConsent = on => platform.prefs.setBool(GIPHY_CONSENT_PREF, on);
 
 const RECENT_STICKER_PREF = "extensions.nctalk.recentStickers";
 
@@ -165,7 +175,7 @@ function mediaKit(ui, kind) {
       return [];
     }
     try {
-      return (await acc._libraryIndex()).filter(it =>
+      return (await acc.files.libraryIndex()).filter(it =>
         kind === "sticker" ? it.kind === "sticker" : it.kind !== "sticker",
       );
     } catch (e) {
@@ -178,8 +188,8 @@ function mediaKit(ui, kind) {
     name: String(it.file || "")
       .split("/")
       .pop(),
-    load: () => acc._libraryImage(it),
-    prepare: async () => ({ path: acc._libraryPath(it), size: Number(it.bytes) || 0 }), // already in your files
+    load: () => acc.files.libraryImage(it),
+    prepare: async () => ({ path: acc.files.libraryPath(it), size: Number(it.bytes) || 0 }), // already in your files
   });
   return {
     send,
@@ -208,7 +218,7 @@ export function stickerMode(ui) {
       glyph: s.emoji,
       name: `noto-${s.cp}.webp`,
       load: () => notoStickerURL(s.cp),
-      prepare: () => acc._prepareNotoSticker(s),
+      prepare: () => prepareNotoSticker(acc.files, s),
     });
   const notoFound = async q =>
     recentFirst(
@@ -278,18 +288,18 @@ export function gifMode(ui) {
     id: `gif-${item.source}-${item.id}`,
     title: item.title,
     name: gifFileName(item),
-    load: () => acc.gifImageURL(item),
-    prepare: () => acc._prepareGif(item),
+    load: () => acc.gifs.imageURL(item),
+    prepare: () => acc.gifs.prepare(item),
   });
   /** One page: the search results for q, or the popular GIFs without q. Pages come with infinite scroll. */
   const fetchPage = (acc, source, q, cursor) =>
-    q ? acc.searchGifs(source, q, cursor) : acc.trendingGifs(source, cursor);
+    q ? acc.gifs.search(source, q, cursor) : acc.gifs.trending(source, cursor);
   const page = async (acc, source, q, cursor, mine) => {
     let res;
     try {
       res = await fetchPage(acc, source, q, cursor);
     } catch (e) {
-      console.warn(`nctalk: GIFs (${q ? "search" : "popular"}): ${e.message}`);
+      log.warn(`GIFs (${q ? "search" : "popular"})`, e);
       if (mine === run && cursor === null && !q && e.status === 404) {
         grid.append(quick()); // no popular GIFs: an older GIPHY app on the server
       } else if (mine === run) {
@@ -308,7 +318,7 @@ export function gifMode(ui) {
       pages.set(mine, (pages.get(mine) || 1) + 1);
       const mark = kit.moreMark(() => {
         mark.remove();
-        page(acc, source, q, res.next, mine).catch(e => console.error("nctalk: GIF page", e));
+        page(acc, source, q, res.next, mine).catch(e => log.error("GIF page", e));
       });
       grid.append(mark);
     }
@@ -337,7 +347,7 @@ export function gifMode(ui) {
     pages.clear();
     const acc = ui.acc();
     kit.start();
-    const source = acc ? await acc.gifSource() : "";
+    const source = acc?.gifs ? await acc.gifs.source() : "";
     if (mine !== run) {
       return;
     }
@@ -377,7 +387,7 @@ export function gifMode(ui) {
     const own = matchWords(await kit.library(acc, "gif"), q, libraryText)
       .slice(0, count)
       .map(it => kit.imageCell(kit.libraryEntry(acc, it)));
-    const source = acc ? await acc.gifSource() : "";
+    const source = acc?.gifs ? await acc.gifs.source() : "";
     if (!searchable(source)) {
       const text = source === "giphy" ? "Enable GIF search…" : "No GIF search: see the GIFs tab";
       return own.length ? own : [kit.chips([[text, () => ui.openMode("gifs", q)]])];
@@ -389,7 +399,7 @@ export function gifMode(ui) {
     try {
       items = (await fetchPage(acc, source, q, null)).items;
     } catch (e) {
-      console.warn(`nctalk: GIFs (${q ? "search" : "popular"}): ${e.message}`);
+      log.warn(`GIFs (${q ? "search" : "popular"})`, e);
       if (!own.length) {
         return [!q && e.status === 404 ? quick() : kit.hint(`GIFs are not available (${e.message}).`)];
       }

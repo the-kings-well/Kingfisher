@@ -7,7 +7,8 @@ import { emojiList, preloadEmojiFont } from "./talkUiEmojiList.sys.mjs";
 import { acceptDropsInMessages } from "./talkUiDrop.sys.mjs";
 import { renderCustomEmoji, setEmojiFace } from "./talkUiCustomEmoji.sys.mjs";
 import { diag, noteFill } from "./talkDiag.sys.mjs";
-import { reactorNames } from "./talkFormat.sys.mjs";
+import { reactorNames } from "../core/talkFormat.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 const THEME_NAME = "nctalkstyle"; // CSS at chrome://nctalkstyle/content/ (registered in api/implementation.js)
 
@@ -64,7 +65,7 @@ export function getTalkTheme() {
 }
 
 function injectMedia({ browser, doc, c, id, roots }) {
-  const files = c._media?.get(id);
+  const files = c.media?.get(id);
   if (!files?.length) {
     return;
   }
@@ -114,8 +115,7 @@ function injectMedia({ browser, doc, c, id, roots }) {
           browser._scrollToElement?.(browser._lastElement);
         }
       });
-      c._account
-        ._imageFor(f)
+      (c.talkAccount.images?.messageImage(f) ?? Promise.reject(new Error("not connected")))
         .then(url => (img.src = url))
         .catch(e => {
           // Not shown: the file link comes back, so the message is never empty.
@@ -207,8 +207,7 @@ function openViewer(doc, c, f, thumb, link) {
   win.addEventListener("keydown", onKey, true);
   doc.body.append(box);
   box.focus({ preventScroll: true });
-  c._account
-    ._imageFor(f, VIEWER_SIZE)
+  (c.talkAccount.images?.messageImage(f, VIEWER_SIZE) ?? Promise.reject(new Error("not connected")))
     .then(url => {
       if (box.isConnected) {
         pic.src = url;
@@ -227,7 +226,7 @@ export function pillParts(reactions, self) {
 
 /** Reactions as pills on the bottom edge of the bubble (Teams style). A click adds or removes your reaction. */
 function decorateReactions({ doc, c, id, roots }) {
-  const data = c._reactionData?.get(id);
+  const data = c.reactionData?.get(id);
   const bubbles = new Set();
   for (const root of roots) {
     const b = root.matches(".bubble") ? root : root.querySelector(".bubble:not(.next)");
@@ -253,7 +252,7 @@ function decorateReactions({ doc, c, id, roots }) {
       pill._nctalkPill = { id: Number(id), emoji, n, mine };
       const e = doc.createElement("span");
       e.className = "e";
-      setEmojiFace(e, c._account, emoji);
+      setEmojiFace(e, c.talkAccount, emoji);
       pill.append(e);
       if (count) {
         const num = doc.createElement("span");
@@ -265,7 +264,7 @@ function decorateReactions({ doc, c, id, roots }) {
         event.preventDefault();
         event.stopPropagation();
         muteBar(bars.get(doc), Number(id));
-        c._account._react(c, Number(id), emoji, mine);
+        c.talkAccount.react(c, Number(id), emoji, mine);
       });
       box.append(pill);
     }
@@ -307,15 +306,15 @@ function watchReactors(doc, browser, signal) {
   };
   const fill = (info, conv, actors) => {
     const face = h(doc, "div", { class: "nctalk-reactors-emoji" });
-    setEmojiFace(face, conv._account, info.emoji);
+    setEmojiFace(face, conv.talkAccount, info.emoji);
     const parts = [face];
-    const { people, more } = reactorNames(actors, conv._account._myId);
+    const { people, more } = reactorNames(actors, conv.talkAccount.myId);
     if (!people.length) {
       parts.push(h(doc, "div", { class: "nctalk-reactors-note" }, [countLabel(info.n)]));
     }
     for (const p of people) {
       const av = h(doc, "span", { class: "av" });
-      fillAvatar(av, conv._account, p.actorType, p.actorId, p.name);
+      fillAvatar(av, conv.talkAccount, p.actorType, p.actorId, p.name);
       parts.push(h(doc, "div", { class: "nctalk-reactor", dir: "auto" }, [av, h(doc, "span", {}, [p.name])]));
     }
     if (more) {
@@ -350,7 +349,7 @@ function watchReactors(doc, browser, signal) {
     fill(info, conv, null); // the count, until the names are there
     card.hidden = false;
     place(p);
-    const actors = await conv._account.reactorsOf(conv, info.id, info.emoji, info.n);
+    const actors = await conv.talkAccount.reactorsOf(conv, info.id, info.emoji, info.n);
     const now = current(p);
     if (n === ask && now && actors.length) {
       fill(info, conv, actors);
@@ -383,7 +382,7 @@ function watchReactors(doc, browser, signal) {
 
 /** Custom emoji (":name:") in the message text show as images. */
 function decorateCustomEmoji({ doc, c, roots }) {
-  renderCustomEmoji(doc, roots, c._account);
+  renderCustomEmoji(doc, roots, c.talkAccount);
 }
 
 /** The "↳ Name: snippet" line of a reply gets a quote look. Thunderbird puts the text into .ib-msg-txt. */
@@ -527,7 +526,7 @@ function ensureHoverBar({ browser, doc }) {
   const show = bubble => {
     const conv = talkConvOf(browser._conv);
     const id = bubbleId(bubble);
-    const entry = conv && id ? conv._cache.get(id) : null;
+    const entry = conv && id ? conv.cache.get(id) : null;
     if (!entry || entry.props._deleted || bubble.closest(".status")) {
       hide();
       return;
@@ -535,10 +534,10 @@ function ensureHoverBar({ browser, doc }) {
     stay();
     state.bubble = bubble;
     state.id = id;
-    state.mine = new Set(conv._reactionData?.get(String(id))?.self || []);
-    const quick = conv._account._quickReactions().slice(0, 4);
-    const thread = !!entry.threadTitle && !conv._threadId;
-    const key = [quick.join(" "), thread, conv._account.customEmojiNow?.().size || 0].join("|");
+    state.mine = new Set(conv.reactionData?.get(String(id))?.self || []);
+    const quick = conv.talkAccount.quickReactions().slice(0, 4);
+    const thread = !!entry.threadTitle && !conv.threadId;
+    const key = [quick.join(" "), thread, conv.talkAccount.emoji?.now().size || 0].join("|");
     if (state.setConv !== conv || state.setKey !== key) {
       state.setConv = conv;
       state.setKey = key;
@@ -659,11 +658,11 @@ function barButtons({ doc, browser, state, button, hide }, quick, thread) {
       (cv, mid) => {
         const mine = state.mine.has(e);
         muteBar(state, mid);
-        cv._account._react(cv, mid, e, mine);
+        cv.talkAccount.react(cv, mid, e, mine);
       },
       "emoji",
     );
-    setEmojiFace(b, conv?._account, e);
+    setEmojiFace(b, conv?.talkAccount, e);
     emoji.set(e, b);
     return b;
   });
@@ -687,7 +686,7 @@ function barButtons({ doc, browser, state, button, hide }, quick, thread) {
       "Reply",
       (cv, mid) => {
         hide();
-        if (cv._setReply(mid)) {
+        if (cv.setReply(mid)) {
           browser.closest("chat-conversation")?.inputBox?.focus();
         }
       },
@@ -701,9 +700,9 @@ function barButtons({ doc, browser, state, button, hide }, quick, thread) {
         "Open thread",
         (cv, mid) => {
           hide();
-          const title = cv._cache.get(mid)?.threadTitle;
+          const title = cv.cache.get(mid)?.threadTitle;
           if (title) {
-            cv._account._openThread(cv, mid, title);
+            cv.talkAccount.openThread(cv, mid, title);
           }
         },
         "thread",
@@ -886,12 +885,12 @@ function openPopover(state, doc, anchorRect, cls, build) {
  * that scrolls, the category bar, search). A click reacts, or removes your reaction.
  */
 export function openReactPopover(state, doc, conv, id, anchorRect) {
-  const mine = new Set(conv._reactionData?.get(String(id))?.self || []);
+  const mine = new Set(conv.reactionData?.get(String(id))?.self || []);
   return openPopover(state, doc, anchorRect, "react", (pop, close) => {
     const search = h(doc, "input", { class: "nctalk-pop-search", type: "search", placeholder: "Search emoji" });
     const tabs = h(doc, "div", { class: "nctalk-emoji-tabs" });
     const grid = h(doc, "div", { class: "nctalk-emoji-grid nctalk-pop-grid" });
-    const acc = conv._account;
+    const acc = conv.talkAccount;
     const list = emojiList({
       doc,
       grid,
@@ -902,7 +901,7 @@ export function openReactPopover(state, doc, conv, id, anchorRect) {
         close();
         muteBar(state, id);
         addRecent(emoji);
-        acc._react(conv, id, emoji, mine.has(emoji));
+        acc.react(conv, id, emoji, mine.has(emoji));
       },
       clearSearch: () => (search.value = ""),
     });
@@ -910,7 +909,7 @@ export function openReactPopover(state, doc, conv, id, anchorRect) {
     search.addEventListener("input", () => {
       doc.defaultView.clearTimeout(timer);
       timer = doc.defaultView.setTimeout(() => {
-        list.search(search.value.trim()).catch(e => console.error("nctalk: emoji search", e));
+        list.search(search.value.trim()).catch(e => log.error("emoji search", e));
       }, 120);
     });
     search.addEventListener("keydown", event => {
@@ -923,16 +922,14 @@ export function openReactPopover(state, doc, conv, id, anchorRect) {
     list
       .buildTabs()
       .then(() => list.showList())
-      .catch(e => console.error("nctalk: emoji list", e));
+      .catch(e => log.error("emoji list", e));
     doc.defaultView.setTimeout(() => search.focus({ preventScroll: true }), 0);
   });
 }
 
 /** More options: Edit, Delete, Open thread, Load older, Copy text (what the message allows). */
 export function openMenuPopover(state, doc, conv, id, anchorRect) {
-  const actions = conv
-    ._actionsFor({ _talkId: id, system: false })
-    .filter(a => a.kind !== "react" && a.kind !== "reply");
+  const actions = conv.actionsFor({ _talkId: id, system: false }).filter(a => a.kind !== "react" && a.kind !== "reply");
   if (!actions.length) {
     return null;
   }
@@ -958,14 +955,14 @@ export function openMenuPopover(state, doc, conv, id, anchorRect) {
 
 /** The avatar of the person at the start of a message group (not for your own messages). */
 function decorateAvatar({ c, id, roots }) {
-  const entry = c._cache.get(Number(id));
+  const entry = c.cache.get(Number(id));
   if (!entry || entry.props?._own) {
     return;
   }
   for (const root of roots) {
     const av = root.matches(".msg") ? root.querySelector(":scope > .av") : null;
     if (av) {
-      fillAvatar(av, c._account, entry.actorType, entry.who, entry.props?._alias || entry.who);
+      fillAvatar(av, c.talkAccount, entry.actorType, entry.who, entry.props?._alias || entry.who);
     }
   }
 }
@@ -994,7 +991,7 @@ export function updateDaySeparators(doc, c, now = new Date()) {
   const keep = new Set();
   let prev = "";
   for (const root of doc.querySelectorAll(".msg[data-remote-id], .bubble[data-remote-id], .status[data-remote-id]")) {
-    const time = c._cache.get(Number(root.dataset.remoteId))?.props?.time;
+    const time = c.cache.get(Number(root.dataset.remoteId))?.props?.time;
     if (!time) {
       continue;
     }
@@ -1036,7 +1033,7 @@ function queueDaySeparators({ doc, c }) {
     try {
       updateDaySeparators(doc, c);
     } catch (e) {
-      console.error("nctalk: day separators", e);
+      log.error("day separators", e);
     }
   });
 }
@@ -1114,13 +1111,13 @@ const TICKS = {
 /** The tick state of one message of conversation c: null for messages of other people and system lines. */
 export function tickState(c, id) {
   if (id.startsWith("p")) {
-    return c._pending?.get(id)?.state || null;
+    return c.pending?.get(id)?.state || null;
   }
-  const entry = c._cache.get(Number(id));
+  const entry = c.cache.get(Number(id));
   if (!entry?.props?._own || entry.props._deleted) {
     return null;
   }
-  return Number(id) <= (c._readByAll || 0) ? "read" : "sent";
+  return Number(id) <= (c.readByAll || 0) ? "read" : "sent";
 }
 
 function decorateTick({ doc, c, id, roots }) {
@@ -1151,7 +1148,7 @@ function refreshTicks(key) {
   for (const win of windows.keys()) {
     for (const browser of win.document.querySelectorAll("browser")) {
       const c = browser._conv ? talkConvOf(browser._conv) : null;
-      const doc = c?._key === key ? browser.contentDocument : null;
+      const doc = c?.key === key ? browser.contentDocument : null;
       if (!doc) {
         continue;
       }
@@ -1168,7 +1165,7 @@ const tickObserver = {
     try {
       refreshTicks(key);
     } catch (e) {
-      console.error("nctalk: ticks", e);
+      log.error("ticks", e);
     }
   },
 };
@@ -1218,7 +1215,7 @@ function decorate(browser, remoteId) {
     try {
       fn(ctx);
     } catch (e) {
-      console.error("nctalk: message decoration", e);
+      log.error("message decoration", e);
     }
   }
 }
@@ -1274,7 +1271,7 @@ function reattachFollowers(browser, kept) {
  * Thunderbird removes a message with all elements that carry its remote id. For the first message of a block, that
  * is the whole block: the next messages and the insert point go with it, and Thunderbird then puts the next message
  * of the same person into the view without a block (on the left, without name). This happens when the server's copy
- * of a message replaces the local copy (talkAccount._dropPending) while you send fast. Here only the first bubble
+ * of a message replaces the local copy (talkAccount.dropPending) while you send fast. Here only the first bubble
  * goes, and the next message becomes the first message of the block.
  *
  * @returns {boolean} true if the message is removed here
@@ -1384,7 +1381,7 @@ export function patchConvBrowser(win, st) {
           try {
             this._theme = getTalkTheme(); // Talk conversations use the add-on's message style
           } catch (e) {
-            console.error("nctalk: message style", e);
+            log.error("message style", e);
           }
         }
         return r;
@@ -1403,7 +1400,7 @@ export function patchConvBrowser(win, st) {
                 return (this._theme = getTalkTheme());
               }
             } catch (e) {
-              console.error("nctalk: message style", e);
+              log.error("message style", e);
             }
             return themeDesc.get.call(this);
           },
@@ -1432,7 +1429,7 @@ export function patchConvBrowser(win, st) {
             try {
               fillStep(this, false); // still waiting messages: the next step comes from idle time or a timer
             } catch (e) {
-              console.error("nctalk: view fill", e);
+              log.error("view fill", e);
             }
           }
           return r;
@@ -1456,7 +1453,7 @@ export function patchConvBrowser(win, st) {
         try {
           kept = detachFollowers(this, msg);
         } catch (e) {
-          console.error("nctalk: keep next messages", e);
+          log.error("keep next messages", e);
         }
         let r;
         try {
@@ -1465,7 +1462,7 @@ export function patchConvBrowser(win, st) {
           try {
             reattachFollowers(this, kept);
           } catch (e) {
-            console.error("nctalk: keep next messages", e);
+            log.error("keep next messages", e);
           }
         }
         decorate(this, msg?.remoteId);
@@ -1480,13 +1477,13 @@ export function patchConvBrowser(win, st) {
             return undefined;
           }
         } catch (e) {
-          console.error("nctalk: remove message", e);
+          log.error("remove message", e);
         }
         return orig.removeMessage.call(this, remoteId, ...rest);
       };
       st.browserProto = proto;
     })
-    .catch(e => console.error("nctalk: conversation browser", e));
+    .catch(e => log.error("conversation browser", e));
 }
 
 /** Add (or show or hide) the emoji button in one conversation view. */

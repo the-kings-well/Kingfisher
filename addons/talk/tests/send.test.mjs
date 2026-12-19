@@ -14,7 +14,7 @@ import { editRefusal } from "../modules/talkAccount.sys.mjs";
 const posted = (talk, token) =>
   talk.sent(`/chat/${token}`).filter(r => r.method === "POST" && !r.path.endsWith("/read"));
 const lastLine = conv => conv.log.filter(e => e.op === "new").at(-1)?.text || "";
-const action = (conv, id, kind) => conv._actionsFor({ _talkId: id }).find(a => a.kind === kind);
+const action = (conv, id, kind) => conv.actionsFor({ _talkId: id }).find(a => a.kind === kind);
 
 test("a text from another conversation asks first; Cancel sends nothing", async () => {
   const { talk, conv } = await office({ options: { sendMode: "note-to-self" } });
@@ -71,7 +71,7 @@ test("a thread that no longer exists: the text goes to the main conversation onc
   const { talk, acc, conv } = await office({
     feed: { [FIN]: [message(99, "start", { isThread: true, threadId: 99, threadTitle: "Old thread" })] },
   });
-  await acc._openThread(conv(FIN), 99, "Old thread");
+  await acc.openThread(conv(FIN), 99, "Old thread");
   await settle();
   const thread = conv(`${FIN}/99`);
   talk.route("POST", `/ocs/v2.php/apps/spreed/api/v1/chat/${FIN}`, req => {
@@ -106,8 +106,8 @@ test("a reply: only to a message of this conversation, sent once", async () => {
     feed: { [NOTE]: [message(970, "the message to answer")], [FIN]: [message(971, "a finance message")] },
   });
   const note = conv(NOTE);
-  assert.equal(note._setReply(971), false, "a message of another conversation");
-  assert.equal(note._setReply("970"), false, "an id that is not an integer");
+  assert.equal(note.setReply(971), false, "a message of another conversation");
+  assert.equal(note.setReply("970"), false, "an id that is not an integer");
   action(note, 970, "reply").run();
   await send(note, "my answer");
   await send(note, "next message");
@@ -116,7 +116,7 @@ test("a reply: only to a message of this conversation, sent once", async () => {
   assert.equal(next.body.replyTo, undefined, "the reply ends with its send");
   const local = written(note).find(e => e.text.includes("my answer") && String(e.props.remoteId).startsWith("p"));
   assert.match(local.text, /↳ .*the message to answer/, "the local copy shows the quote");
-  note._replyTo = { id: 971, name: "x", snippet: "" }; // the send checks the id again
+  note.replyTo = { id: 971, name: "x", snippet: "" }; // the send checks the id again
   await send(note, "forced");
   assert.equal(posted(talk, NOTE).at(-1).body.replyTo, undefined, "an id of another conversation is dropped");
 });
@@ -143,7 +143,7 @@ test("a reply in a thread names the thread and the message", async () => {
       ],
     },
   });
-  await acc._openThread(conv(NOTE), 975, "T");
+  await acc.openThread(conv(NOTE), 975, "T");
   await settle();
   const thread = conv(`${NOTE}/975`);
   action(thread, 976, "reply").run();
@@ -269,19 +269,19 @@ test("an edit: the text with @Name in the box, Talk's mention form on save", asy
   });
   const note = conv(NOTE);
   action(note, 1008, "edit").run();
-  assert.equal(note._editing.text, "hi @Bob", "the input box shows @Name");
+  assert.equal(note.editing.text, "hi @Bob", "the input box shows @Name");
   const edits = () => talk.sent(`/chat/${NOTE}/1008`).length;
-  assert.ok(await acc._editMessage(note, 1008, "hi @Bob", note._editing.mentions), "no change");
+  assert.ok(await acc.editMessage(note, 1008, "hi @Bob", note.editing.mentions), "no change");
   assert.equal(edits(), 0, "no change: no request");
-  assert.ok(await acc._editMessage(note, 1008, "hi @Bob, see you\ntomorrow", note._editing.mentions));
+  assert.ok(await acc.editMessage(note, 1008, "hi @Bob, see you\ntomorrow", note.editing.mentions));
   const put = talk.sent(`/chat/${NOTE}/1008`).at(-1);
   assert.equal(put?.method, "PUT");
   assert.equal(put.body.message, 'hi @"bob", see you\ntomorrow');
   talk.route("PUT", `/ocs/v2.php/apps/spreed/api/v1/chat/${NOTE}/1008`, () => ocs(400, { error: "age" }));
-  assert.equal(await acc._editMessage(note, 1008, "new text"), false, "refused: the edit stays open");
+  assert.equal(await acc.editMessage(note, 1008, "new text"), false, "refused: the edit stays open");
   assert.match(lastLine(note), /24 hours/, "Talk's reason");
-  note._endEdit();
-  assert.equal(note._editing, null);
+  note.endEdit();
+  assert.equal(note.editing, null);
 });
 
 test("the reasons for a refused edit", () => {

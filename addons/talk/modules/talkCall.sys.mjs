@@ -1,7 +1,7 @@
 /*
  * Calls of a Talk account: what a conversation allows, the call session (REST and signaling), and ringing.
  * - CallSession: joins the conversation with a new Nextcloud session (Talk keeps the call session in it, so the
- *   requests use a CookieJar), reads the signaling settings, joins the call and leaves it again. The call window
+ *   requests use the CallRequests of talkClient, with a CookieJar of their own), reads the signaling settings, joins the call and leaves it again. The call window
  *   (call/call.mjs) uses one session and the WebRTC engine (talkCallEngine).
  * - One call at a time in Thunderbird (activeCall). Closing the call window leaves the call.
  * - Ringing: Talk makes a "call" notification for the people that it rings (one-to-one, and groups by their
@@ -12,14 +12,11 @@
  * Logs never contain session ids, tickets or names.
  */
 import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
-import { CookieJar, ROOM_TYPE, TalkError, checkToken } from "./talkApi.sys.mjs";
-import { stripBidi } from "./talkFormat.sys.mjs";
+import { ROOM_TYPE, TalkError, checkToken } from "../core/talkApi.mjs";
+import { stripBidi } from "../core/talkFormat.mjs";
 import { CALL_FLAGS } from "./talkCallEngine.sys.mjs";
 import { iceServersOf, isSessionId, signalingFor, signalingModeOf } from "./talkCallSignaling.sys.mjs";
 
-const SPREED3 = "/ocs/v2.php/apps/spreed/api/v3";
-const SPREED4 = "/ocs/v2.php/apps/spreed/api/v4";
-const NOTIFICATIONS = "/ocs/v2.php/apps/notifications/api/v2/notifications";
 const CALL_URL = "chrome://nctalkcall/content/call.html";
 const RING_URL = "chrome://nctalkcall/content/ring.html";
 export const CALL_TOPIC = "nctalk-call-changed";
@@ -139,13 +136,14 @@ function notifyChanged(token) {
 /** One call: REST with its own Nextcloud session, signaling settings, signaling. Used by the call window. */
 export class CallSession {
   /** video: the user started or accepted the call with the camera on. prejoin: show the device check first. */
-  constructor(account, token, { video = false, prejoin = false } = {}) {
+  /** calls: the CallService of the account. */
+  constructor(calls, token, { video = false, prejoin = false } = {}) {
     this.id = nextId++;
-    this.account = account;
+    this.calls = calls;
     this.token = checkToken(token);
     this.video = video;
     this.prejoin = prejoin;
-    this.jar = new CookieJar();
+    this.requests = calls.client.callRequests(this.token);
     this.state = "new"; // new, joining, joined, left
     this.mode = "";
     this.flags = 0;
@@ -154,7 +152,7 @@ export class CallSession {
   }
 
   get room() {
-    return this.account._rooms.get(this.token) || null;
+    return this.calls.room(this.token);
   }
 
   get title() {
@@ -162,26 +160,23 @@ export class CallSession {
   }
 
   get ability() {
-    return this.account.callAbilityFor(this.token);
+    return this.calls.ability(this.token);
   }
 
   get consentNeeded() {
-    return needsConsent(this.account._callConfig, this.room || {});
+    return needsConsent(this.calls.config, this.room || {});
   }
 
-  log(msg) {
-    this.account.LOG(`call: ${msg}`);
-  }
-
-  _ocs(method, path, opts = {}) {
-    return this.account._api.ocs(method, path, { ...opts, jar: this.jar });
+  /** e: an error, of which the log writes only the safe part (core/talkLog.mjs). */
+  log(msg, e) {
+    this.calls.log(msg, e);
   }
 
   /** Joins the conversation (a new Talk session) and reads the signaling settings. */
   async prepare() {
     this.state = "joining";
-    const res = await this._ocs("POST", `${SPREED4}/room/${this.token}/participants/active`, { body: { force: true } });
-    const sid = res.data?.sessionId;
+    const joined = await this.requests.joinRoom();
+    const sid = joined?.sessionId;
     if (!isSessionId(sid)) {
       throw new TalkError("client", 0, "The server gave no session for the call.");
     }
@@ -190,21 +185,18 @@ export class CallSession {
     this.mode = signalingModeOf(this.settings);
     this.iceServers = iceServersOf(this.settings);
     this.log(`signaling ${this.mode || "unusable"}, ice servers ${this.iceServers.length}`);
-    this.loadNames().catch(e => this.log(`names: ${e.status || e.message}`));
+    this.loadNames().catch(e => this.log("names", e));
   }
 
-  async _readSettings() {
-    const res = await this._ocs("GET", `${SPREED3}/signaling/settings`, { query: { token: this.token } });
-    return res.data || {};
+  _readSettings() {
+    return this.requests.signalingSettings();
   }
 
   /** Connects the signaling and joins the call. Resolves with the signaling. */
   async start({ audio, video, consent = false }) {
     const opts = {
-      api: this.account._api,
-      token: this.token,
-      jar: this.jar,
-      server: this.account._server,
+      requests: this.requests,
+      server: this.calls.server,
       WebSocket: this.mode === "external" ? this._webSocket() : null,
       refreshSettings: () => this._readSettings(),
       log: msg => this.log(msg),
@@ -217,10 +209,10 @@ export class CallSession {
     if (consent) {
       body.recordingConsent = true;
     }
-    await this._ocs("POST", `${SPREED4}/call/${this.token}`, { body });
+    await this.requests.joinCall(body);
     this.state = "joined";
     active = this;
-    this.account._stopRing(this.token);
+    this.calls.stopRing(this.token);
     notifyChanged(this.token);
     return this.signaling;
   }
@@ -236,15 +228,12 @@ export class CallSession {
       return;
     }
     this.flags = flags;
-    await this._ocs("PUT", `${SPREED4}/call/${this.token}`, { body: { flags } }).catch(e =>
-      this.log(`flags: ${e.status || e.message}`),
-    );
+    await this.requests.setCallFlags(flags).catch(e => this.log("flags", e));
   }
 
   /** Display names of the people in the conversation, for the tiles. */
   async loadNames() {
-    const res = await this._ocs("GET", `${SPREED4}/room/${this.token}/participants`);
-    for (const p of Array.isArray(res.data) ? res.data : []) {
+    for (const p of await this.requests.participants()) {
       const who = {
         name: typeof p.displayName === "string" ? stripBidi(p.displayName).slice(0, 200) : "",
         actorType: String(p.actorType || ""),
@@ -288,17 +277,17 @@ export class CallSession {
     this.signaling?.close();
     try {
       if (wasJoined) {
-        await this._ocs("DELETE", `${SPREED4}/call/${this.token}`);
+        await this.requests.leaveCall();
       }
       if (this.roomSessionId) {
-        await this._ocs("DELETE", `${SPREED4}/room/${this.token}/participants/active`);
+        await this.requests.leaveRoom();
       }
     } catch (e) {
-      this.log(`leave: ${e.status || e.message}`);
+      this.log("leave", e);
     } finally {
       this._windowless?.close();
       this._windowless = null;
-      this.jar.clear();
+      this.requests.clear();
     }
   }
 }
@@ -309,53 +298,94 @@ function openWindow(url, name, features) {
 }
 
 /** Calls and ringing: methods of TalkAccount. */
-export const CallMethods = {
-  /** After the connection: the call settings of the server (capabilities config.call). */
-  _initCalls(spreedConfig) {
-    this._callConfig = spreedConfig?.call || {};
-    this._ringing ||= new Map(); // token -> ring record
-    this._ringDismissed ||= new Set();
-    this._ringPending ||= new Set();
-    this._callPrev ||= new Map(); // token -> {hasCall, callStartTime, participantFlags} of the last room list
-  },
+/**
+ * The calls of one account: what each room allows, the start of a call, and the ringing. It lives as long as the
+ * account (a call goes on through a reconnect); connected() gives it the data of each new connection.
+ * The CallSessions of the account use it as their owner.
+ */
+export class CallService {
+  #rooms;
+  #sendMode;
+  #alert;
+  #ask;
+  #log;
+  #signal = null;
+  #stopped = true;
+  #ringing = new Map(); // token -> ring record
+  #dismissed = new Set(); // ring keys that you declined
+  #pending = new Set(); // tokens with a new call: ring when Talk made a call notification
+  #prev = new Map(); // token -> {hasCall, callStartTime, participantFlags} of the last room list
+  #ringTimer = null;
 
-  callAbilityFor(token) {
-    return callAbility({
-      room: this._rooms.get(token),
-      callConfig: this._callConfig || {},
-      sendMode: this._setting("sendMode"),
-    });
-  },
+  /**
+   * rooms(token): the room data. sendMode(): the account setting "Sending". alert(title, text), ask(title, text,
+   * yes): the dialogs of the account. log: the Logger of the calls.
+   */
+  constructor({ rooms, sendMode, alert, ask, log }) {
+    this.#rooms = rooms;
+    this.#sendMode = sendMode;
+    this.#alert = alert;
+    this.#ask = ask;
+    this.#log = log;
+    this.config = {};
+  }
+
+  /**
+   * After each connection. config: the call settings of the server (capabilities config.call). images: the
+   * ImageService (the avatars in the call and ring windows).
+   */
+  connected({ client, config, myId, myName, images, signal }) {
+    this.client = client;
+    this.server = client.server;
+    this.config = config || {};
+    this.myId = myId;
+    this.myName = myName;
+    this.images = images;
+    this.#signal = signal;
+    this.#stopped = false;
+  }
+
+  room(token) {
+    return this.#rooms(token) || null;
+  }
+
+  log(msg, e) {
+    this.#log.info(msg, e);
+  }
+
+  ability(token) {
+    return callAbility({ room: this.room(token), callConfig: this.config, sendMode: this.#sendMode() });
+  }
 
   /** The call of this account in the room, if this Thunderbird is in it. */
   callIn(token) {
-    return active && active.account === this && active.token === token ? active : null;
-  },
+    return active && active.calls === this && active.token === token ? active : null;
+  }
 
   /**
    * Starts or joins the call of the room in a call window. When another call is active, it asks first.
    * @returns {CallSession|null}
    */
-  startCall(token, { video = false, prejoin = false } = {}) {
+  start(token, { video = false, prejoin = false } = {}) {
     const mine = this.callIn(token);
     if (mine) {
       mine.window?.focus();
       return mine;
     }
-    const ability = this.callAbilityFor(token);
-    const room = this._rooms.get(token);
+    const ability = this.ability(token);
+    const room = this.room(token);
     if (!(room?.hasCall ? ability.join : ability.start)) {
-      this._alert("Call", ability.reason || "You may not start a call in this conversation.");
+      this.#alert("Call", ability.reason || "You may not start a call in this conversation.");
       return null;
     }
     if (active) {
-      if (!this._ask("Call", "You are in another call. Leave it and join this one?", "Leave and join")) {
+      if (!this.#ask("Call", "You are in another call. Leave it and join this one?", "Leave and join")) {
         return null;
       }
       active.window?.close();
       active.leave();
     }
-    this._stopRing(token);
+    this.stopRing(token);
     const session = new CallSession(this, token, { video, prejoin });
     session.window = openWindow(
       `${CALL_URL}?session=${session.id}`,
@@ -363,80 +393,80 @@ export const CallMethods = {
       "resizable,centerscreen,width=960,height=640",
     );
     return session;
-  },
+  }
 
   /** Called for each room of the room list. */
-  _callRoomUpdate(room) {
-    if (!this._ringing) {
+  roomUpdate(room) {
+    if (this.#stopped) {
       return;
     }
-    const before = this._callPrev.get(room.token);
-    this._callPrev.set(room.token, {
+    const before = this.#prev.get(room.token);
+    this.#prev.set(room.token, {
       hasCall: !!room.hasCall,
       callStartTime: room.callStartTime,
       participantFlags: room.participantFlags,
     });
-    const ring = this._ringing.get(room.token);
+    const ring = this.#ringing.get(room.token);
     const inCall = (Number(room.participantFlags) || 0) & CALL_FLAGS.IN_CALL;
     if (ring && (!room.hasCall || inCall || ring.key !== ringKey(room))) {
-      this._stopRing(room.token);
+      this.stopRing(room.token);
     }
     // A new call: also when the last one ended and this one started between two room lists.
     if (room.hasCall && (!before?.hasCall || before.callStartTime !== room.callStartTime)) {
-      this._ringPending.add(room.token);
-      clearTimeout(this._ringTimer);
-      this._ringTimer = setTimeout(() => this._ringCheck(), RING_CHECK_MS);
+      this.#pending.add(room.token);
+      clearTimeout(this.#ringTimer);
+      this.#ringTimer = setTimeout(() => this.#ringCheck(), RING_CHECK_MS);
     }
     if (!!before?.hasCall !== !!room.hasCall || before?.participantFlags !== room.participantFlags) {
       notifyChanged(room.token);
     }
-  },
+  }
 
   /** Rooms with a new call: ring if Talk made a call notification for you. */
-  async _ringCheck() {
-    const tokens = [...this._ringPending];
-    this._ringPending.clear();
-    if (!tokens.length || this._stopped) {
+  async #ringCheck() {
+    const tokens = [...this.#pending];
+    this.#pending.clear();
+    if (!tokens.length || this.#stopped) {
       return;
     }
     let list;
     try {
-      list = (await this._api.ocs("GET", NOTIFICATIONS, { signal: this._abort?.signal })).data;
+      list = await this.client.notifications({ signal: this.#signal });
     } catch (e) {
-      this.LOG(`call: notifications ${e.status || "network"}`);
+      this.log(`notifications ${e.status || "network"}`);
       return;
     }
-    this._ringFromNotifications(list, new Set(tokens));
-  },
+    this.ringFromNotifications(list, new Set(tokens));
+  }
 
-  /** Also from the push check (talkPush), which reads the notifications anyway. only: limit to these rooms. */
-  _ringFromNotifications(list, only = null) {
-    if (!this._ringing || this._stopped) {
+  /** Also from the push check (PushService), which reads the notifications anyway. only: limit to these rooms. */
+  ringFromNotifications(list, only = null) {
+    if (this.#stopped) {
       return;
     }
     const notified = callNotifications(list);
     for (const [token] of notified) {
-      const room = this._rooms.get(token);
-      if ((only && !only.has(token)) || !room || this._ringing.has(token)) {
+      const room = this.room(token);
+      if ((only && !only.has(token)) || !room || this.#ringing.has(token)) {
         continue;
       }
       const ok = shouldRing({
         room,
         notified: true,
         nowMs: Date.now(),
-        dismissed: this._ringDismissed,
-        activeToken: active?.account === this ? active.token : "",
+        dismissed: this.#dismissed,
+        activeToken: active?.calls === this ? active.token : "",
       });
-      if (ok && this.callAbilityFor(token).join) {
-        this._startRing(room);
+      if (ok && this.ability(token).join) {
+        this.#startRing(room);
       }
     }
-  },
+  }
 
-  _startRing(room) {
+  #startRing(room) {
     const record = {
       id: nextId++,
-      account: this,
+      calls: this,
       token: room.token,
       key: ringKey(room),
       title: stripBidi(room.displayName),
@@ -444,33 +474,33 @@ export const CallMethods = {
       actorId: room.type === ROOM_TYPE.ONE_TO_ONE ? String(room.name || "") : "",
       busy: !!active,
       accept: ({ video }) => {
-        this._stopRing(room.token);
-        this.startCall(room.token, { video });
+        this.stopRing(room.token);
+        this.start(room.token, { video });
       },
       decline: () => {
-        this._ringDismissed.add(record.key);
-        this._stopRing(room.token);
+        this.#dismissed.add(record.key);
+        this.stopRing(room.token);
       },
     };
     rings.set(record.id, record);
-    this._ringing.set(room.token, record);
-    this.LOG("call: ringing");
+    this.#ringing.set(room.token, record);
+    this.log("ringing");
     const left = RING_MS - (Date.now() - (Number(room.callStartTime) || 0) * 1000);
-    record.timer = setTimeout(() => this._stopRing(room.token), Math.max(1000, left));
+    record.timer = setTimeout(() => this.stopRing(room.token), Math.max(1000, left));
     record.window = openWindow(
       `${RING_URL}?ring=${record.id}`,
       `nctalk-ring-${record.id}`,
       "alwaysRaised,centerscreen,width=360,height=240",
     );
     notifyChanged(room.token);
-  },
+  }
 
-  _stopRing(token) {
-    const record = this._ringing?.get(token);
+  stopRing(token) {
+    const record = this.#ringing.get(token);
     if (!record) {
       return;
     }
-    this._ringing.delete(token);
+    this.#ringing.delete(token);
     rings.delete(record.id);
     clearTimeout(record.timer);
     try {
@@ -479,19 +509,20 @@ export const CallMethods = {
       // closed already
     }
     notifyChanged(token);
-  },
+  }
 
   isRinging(token) {
-    return !!this._ringing?.has(token);
-  },
+    return this.#ringing.has(token);
+  }
 
   /** On disconnect: no ringing. leaveCall: also leave the call of this account (user action, removal). */
-  _stopCalls(leaveCall) {
-    clearTimeout(this._ringTimer);
-    for (const token of [...(this._ringing?.keys() || [])]) {
-      this._stopRing(token);
+  stop(leaveCall) {
+    this.#stopped = true;
+    clearTimeout(this.#ringTimer);
+    for (const token of [...this.#ringing.keys()]) {
+      this.stopRing(token);
     }
-    if (leaveCall && active?.account === this) {
+    if (leaveCall && active?.calls === this) {
       const s = active;
       try {
         s.window?.close();
@@ -500,13 +531,13 @@ export const CallMethods = {
       }
       s.leave();
     }
-  },
-};
+  }
+}
 
 /** The add-on stops (update, disable): leave the call, stop ringing. */
 export function shutdownCalls() {
   for (const record of [...rings.values()]) {
-    record.account._stopRing(record.token);
+    record.calls.stopRing(record.token);
   }
   if (active) {
     const s = active;

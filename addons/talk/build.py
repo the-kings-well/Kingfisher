@@ -27,7 +27,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = "kingfisher-talk"
 # The XPI has every file in FOLDERS and the files in EXTRA, without EXCLUDE and without hidden or backup files.
-FOLDERS = ["api", "call", "data", "icons", "modules", "msgstyle", "ui"]
+FOLDERS = ["api", "call", "core", "data", "icons", "modules", "msgstyle", "ui"]
 EXTRA = ["vendor/gemoji/LICENSE"]
 EXCLUDE = ["msgstyle/fonts/"]  # emoji_fonts() adds the fonts
 # Generated files (not in git): data/emoji.json from build_emoji(), msgstyle/emoji-font.css from

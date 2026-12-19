@@ -8,6 +8,7 @@ import { emojiMode } from "./talkUiPickerEmoji.sys.mjs";
 import { gifMode, stickerMode } from "./talkUiPickerMedia.sys.mjs";
 import { h } from "./talkUiCommon.sys.mjs";
 import { preloadEmojiFont } from "./talkUiEmojiList.sys.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 const MODES = [
   ["all", "All"],
@@ -85,7 +86,7 @@ export function buildPanel(win, st) {
     tabs,
     grid,
     footer,
-    acc: () => st.targetConv?._account || null,
+    acc: () => st.targetConv?.talkAccount || null,
     close: () => panel.hidePopup(),
     /** The credit of a source (key: its mode). A late answer of a tab that is no longer on screen adds none. */
     setFooter(key, text, action) {
@@ -120,7 +121,7 @@ export function buildPanel(win, st) {
         try {
           cells = await all[m].preview(q, count);
         } catch (e) {
-          console.error(`nctalk: picker all ${m}`, e);
+          log.error(`picker all ${m}`, e);
           cells = [];
         }
         if (mine === allRun) {
@@ -147,7 +148,7 @@ export function buildPanel(win, st) {
     // Emoji only go into the input field. GIFs and stickers are sent at once: the bar names the conversation.
     target.hidden = m === "emoji";
     target.textContent = `To: ${st.targetConv?.title || ""}`;
-    show(m, q).catch(e => console.error(`nctalk: picker ${m}`, e));
+    show(m, q).catch(e => log.error(`picker ${m}`, e));
     search.focus();
   };
   modes.append(
@@ -163,7 +164,7 @@ export function buildPanel(win, st) {
     win.clearTimeout(searchTimer);
     searchTimer = win.setTimeout(() => {
       const q = search.value.trim();
-      (mode === "all" ? showAll(q) : all[mode].search(q)).catch(e => console.error(`nctalk: picker search ${mode}`, e));
+      (mode === "all" ? showAll(q) : all[mode].search(q)).catch(e => log.error(`picker search ${mode}`, e));
     }, 200);
   });
   search.addEventListener("keydown", event => {

@@ -1,10 +1,11 @@
 /*
  * The next meeting of a Talk group, at the top of the participants pane: its title and when it starts. No
  * buttons: a right-click on the card gives "Open in Calendar". After the start the card shows "Now" (the call bar
- * above the chat has Join). The data comes from talkEvents.sys.mjs. Part of the window integration, see
+ * above the chat has Join). The data comes from EventService (core/talkEvents.mjs). Part of the window integration, see
  * talkUi.sys.mjs.
  */
 import { h, signalOf, talkConvOf, windows } from "./talkUiCommon.sys.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 const GROUP_TYPES = new Set([2, 3]); // group and public rooms
 const TICK_MS = 30 * 1000; // the relative time ("in 25 min") and a new request after the TTL
@@ -129,14 +130,14 @@ export function updateMeeting(win) {
     return;
   }
   const c = talkConvOf(st.list?.selectedItem?.conv);
-  const room = c && (c._account._rooms?.get(c._token) || c._room);
+  const room = c && (c.talkAccount.rooms?.get(c.token) || c.room);
   const existing = win.document.getElementById("nctalk-meeting");
   if (!room || !GROUP_TYPES.has(room.type)) {
     existing?.setAttribute("hidden", "hidden");
     return;
   }
-  c._account._refreshEvent?.(c._token, () => updateMeeting(win));
-  const event = c._account._cachedEvent?.(c._token);
+  c.talkAccount.events?.refresh(c.token, () => updateMeeting(win));
+  const event = c.talkAccount.events?.cached(c.token);
   if (!event) {
     existing?.setAttribute("hidden", "hidden");
     return;
@@ -170,7 +171,7 @@ export function setupMeeting(win, st) {
     try {
       updateMeeting(win);
     } catch (e) {
-      console.error("nctalk: meeting", e);
+      log.error("meeting", e);
     }
   };
   st.list.addEventListener("select", update, { signal: st.ac.signal });

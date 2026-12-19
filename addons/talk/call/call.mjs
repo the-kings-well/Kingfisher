@@ -11,9 +11,7 @@ const { CALL_TOPIC, callFlagsFor, sessionById } = ChromeUtils.importESModule(
 );
 const { CallEngine, SpeakingMeter } = ChromeUtils.importESModule("resource://nctalk/modules/talkCallEngine.sys.mjs");
 const { fillAvatar } = ChromeUtils.importESModule("resource://nctalk/modules/talkUiCommon.sys.mjs");
-const { gridLayout, railWidth, stageKey } = ChromeUtils.importESModule(
-  "resource://nctalk/modules/talkCallLayout.sys.mjs",
-);
+const { gridLayout, railWidth, stageKey } = ChromeUtils.importESModule("resource://nctalk/core/talkCallLayout.mjs");
 
 const PREF = {
   audioInput: "extensions.nctalk.call.audioInput",
@@ -195,7 +193,7 @@ function render() {
     let audioOn;
     let videoOn;
     if (item.local) {
-      who = { name: session.account._myName || "You", actorType: "users", actorId: session.account._myId };
+      who = { name: session.calls.myName || "You", actorType: "users", actorId: session.calls.myId };
       audioOn = engine.audioOn;
       videoOn = engine.videoOn;
     } else {
@@ -214,7 +212,7 @@ function render() {
     muted.hidden = audioOn || item.roomType === "screen";
     tile.classList.toggle("no-video", !videoOn);
     if (!videoOn) {
-      fillAvatar(avatar, session.account, who.actorType, who.actorId, who.name);
+      fillAvatar(avatar, session.calls, who.actorType, who.actorId, who.name);
     }
     if (item.stream && item.roomType === "video") {
       meter?.watch(item.key, item.stream);
@@ -441,7 +439,7 @@ async function join() {
     iceServers: session.iceServers,
     localStream,
     flags: session.flags,
-    nick: session.account._myName || "",
+    nick: session.calls.myName || "",
     log: msg => session.log(msg),
   });
   engine.audioOn = hasAudio && localStream.getAudioTracks()[0].enabled;

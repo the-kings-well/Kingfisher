@@ -4,7 +4,7 @@
  *   text and buttons stay below it. ui/chatlist.css animates it; with "reduce motion" in the system settings, it does
  *   not move. Talk chats have no close button: Escape closes the open Talk chat, from the conversation list or from
  *   the chat itself.
- * - The start mark: the bird above "Start of the conversation." (talkAccount._startMark, msgstyle/main.css).
+ * - The start mark: the bird above "Start of the conversation." (talkAccount.startMark, msgstyle/main.css).
  * Part of the window integration, see talkUi.sys.mjs.
  */
 import { h, talkConvOf } from "./talkUiCommon.sys.mjs";

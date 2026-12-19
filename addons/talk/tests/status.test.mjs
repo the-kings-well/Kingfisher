@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { office } from "./lib/office.mjs";
 import { settle } from "./lib/clock.mjs";
 import { idle } from "./lib/globals.mjs";
-import { clearAtFor, clearAtLabel, oneEmoji } from "../modules/talkStatus.sys.mjs";
+import { clearAtFor, clearAtLabel, oneEmoji } from "../core/talkStatus.mjs";
 import { mutedMessage, statusText } from "../modules/talkUiStatus.sys.mjs";
 
 const US = "/ocs/v2.php/apps/user_status/api/v1";
@@ -36,29 +36,29 @@ test("a status icon is one emoji", () => {
 test("the status menu: the visible predefined messages, a new status, the messages", async () => {
   const { acc, talk } = await withStatus();
   assert.deepEqual(
-    acc._predefined.map(p => p.id),
+    acc.userStatus.predefined.map(p => p.id),
     ["meeting"],
     "only the visible ones",
   );
   let from = talk.requests.length;
-  await acc._setStatusType("dnd");
+  await acc.userStatus.setType("dnd");
   assert.ok(requests(talk, from).includes('PUT /user_status/status {"statusType":"dnd"}'));
-  assert.equal(acc._ownStatus.status, "dnd", "then read");
+  assert.equal(acc.userStatus.own.status, "dnd", "then read");
   from = talk.requests.length;
-  await assert.rejects(acc._setStatusType("offline-forever"), e => e.kind === "client");
-  await assert.rejects(acc._setCustomMessage("🌴", "x".repeat(81)), /too long/, "80 characters at most");
+  await assert.rejects(acc.userStatus.setType("offline-forever"), e => e.kind === "client");
+  await assert.rejects(acc.userStatus.setCustomMessage("🌴", "x".repeat(81)), /too long/, "80 characters at most");
   assert.equal(talk.requests.length, from, "refused without a request");
-  await acc._setPredefinedMessage("meeting");
+  await acc.userStatus.setPredefinedMessage("meeting");
   const pre = talk.sent("/message/predefined")[0]?.body;
   assert.equal(pre.messageId, "meeting");
   assert.ok(pre.clearAt > Date.now() / 1000, "with its clear time");
-  await acc._setCustomMessage("🌴", "  Off to the beach  ", "none");
+  await acc.userStatus.setCustomMessage("🌴", "  Off to the beach  ", "none");
   assert.deepEqual(talk.sent("/message/custom")[0]?.body, {
     statusIcon: "🌴",
     message: "Off to the beach",
     clearAt: null,
   });
-  await acc._setCustomMessage("", "", "none");
+  await acc.userStatus.setCustomMessage("", "", "none");
   assert.ok(
     talk.sent("/user_status/message").some(r => r.method === "DELETE"),
     "an empty message clears it",
@@ -83,18 +83,18 @@ test("an automatic status of the calendar: Back to the saved status", async () =
   const { acc, talk } = await withStatus();
   Object.assign(talk.status, { status: "busy", statusIsUserDefined: true, icon: "📅", message: "In a meeting" });
   talk.status.messageId = "meeting";
-  await acc._fetchOwnStatus();
-  assert.equal(acc._ownStatus.backup?.status, "online", "the saved status");
-  await acc._revertStatus();
+  await acc.userStatus.refresh();
+  assert.equal(acc.userStatus.own.backup?.status, "online", "the saved status");
+  await acc.userStatus.revert();
   assert.ok(talk.sent("/user_status/revert/meeting").some(r => r.method === "DELETE"));
 });
 
 test("Do not disturb: no Thunderbird pop-up for Talk, other accounts unchanged", async () => {
   const { acc, talk } = await withStatus();
-  const message = { conversation: { _account: acc } };
+  const message = { conversation: { talkAccount: acc } };
   assert.equal(mutedMessage(message), false, "online");
   talk.status.status = "dnd";
-  await acc._fetchOwnStatus();
+  await acc.userStatus.refresh();
   assert.equal(mutedMessage(message), true, "dnd");
   assert.equal(mutedMessage({ conversation: { account: { protocol: { id: "prpl-irc" } } } }), false);
 });

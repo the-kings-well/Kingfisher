@@ -6,7 +6,7 @@ import { CAROL, FIN, office } from "./lib/office.mjs";
 import { windows } from "./lib/globals.mjs";
 import { clock, settle } from "./lib/clock.mjs";
 import { fakeTalk } from "./lib/talk.mjs";
-import { CookieJar, TalkApi, TalkError } from "../modules/talkApi.sys.mjs";
+import { CookieJar, TalkApi, TalkError } from "../core/talkApi.mjs";
 import {
   PERMISSIONS,
   RING_MS,
@@ -30,7 +30,7 @@ import {
   signalingFor,
   signalingModeOf,
 } from "../modules/talkCallSignaling.sys.mjs";
-import { gridLayout, railWidth, stageKey } from "../modules/talkCallLayout.sys.mjs";
+import { gridLayout, railWidth, stageKey } from "../core/talkCallLayout.mjs";
 import { callBarState } from "../modules/talkUiCall.sys.mjs";
 
 // Values that must never go into a log line.
@@ -202,7 +202,7 @@ test("a new call rings when Talk made a call notification for it", async () => {
   callNote(talk, CAROL);
   startCall(talk, CAROL);
   await tick();
-  assert.ok(acc.isRinging(CAROL));
+  assert.ok(acc.calls.isRinging(CAROL));
   assert.equal(ringWindows().length, 1, "one ring window");
   assert.equal(ringWindows()[0].closed, false);
 });
@@ -213,7 +213,7 @@ test("a new call without a call notification does not ring", async () => {
   startCall(talk, CAROL);
   await tick();
   assert.equal(checks(talk, from), 1, "the notifications are read");
-  assert.ok(!acc.isRinging(CAROL));
+  assert.ok(!acc.calls.isRinging(CAROL));
   assert.equal(ringWindows().length, 0);
 });
 
@@ -238,7 +238,7 @@ test("the ring stops when I join the call on another device", async () => {
   await tick();
   talk.update(CAROL, { participantFlags: 1 });
   await tick();
-  assert.ok(!acc.isRinging(CAROL));
+  assert.ok(!acc.calls.isRinging(CAROL));
   assert.ok(ringWindows()[0].closed, "the ring window closes");
 });
 
@@ -249,7 +249,7 @@ test("the ring stops when the call ends", async () => {
   await tick();
   talk.update(CAROL, { hasCall: false });
   await tick();
-  assert.ok(!acc.isRinging(CAROL));
+  assert.ok(!acc.calls.isRinging(CAROL));
   assert.ok(ringWindows()[0].closed);
 });
 
@@ -260,13 +260,13 @@ test("the ring stops at the latest 45 s after the call started; decline stops it
   startCall(talk, CAROL);
   startCall(talk, FIN);
   await tick();
-  assert.ok(acc.isRinging(CAROL) && acc.isRinging(FIN));
+  assert.ok(acc.calls.isRinging(CAROL) && acc.calls.isRinging(FIN));
   const finWindow = ringWindows().find(w => ringById(new URL(w.url).searchParams.get("ring"))?.token === FIN);
   ringById(new URL(finWindow.url).searchParams.get("ring")).decline();
-  assert.ok(!acc.isRinging(FIN), "declined");
+  assert.ok(!acc.calls.isRinging(FIN), "declined");
   assert.ok(finWindow.closed);
   await clock.advance(RING_MS);
-  assert.ok(!acc.isRinging(CAROL), "after 45 s");
+  assert.ok(!acc.calls.isRinging(CAROL), "after 45 s");
 });
 
 test("a check for a new call rings only for that room", async () => {
@@ -277,8 +277,8 @@ test("a check for a new call rings only for that room", async () => {
   callNote(talk, CAROL);
   startCall(talk, CAROL);
   await tick();
-  assert.ok(acc.isRinging(CAROL));
-  assert.ok(!acc.isRinging(FIN), "the call of the other room is not new");
+  assert.ok(acc.calls.isRinging(CAROL));
+  assert.ok(!acc.calls.isRinging(FIN), "the call of the other room is not new");
 });
 
 test("no ring when the user may not join the call, or in safe mode", async () => {
@@ -287,14 +287,14 @@ test("no ring when the user may not join the call, or in safe mode", async () =>
     callNote(talk, CAROL);
     startCall(talk, CAROL, { permissions: 1 });
     await tick();
-    assert.ok(!acc.isRinging(CAROL), "may not join");
+    assert.ok(!acc.calls.isRinging(CAROL), "may not join");
   }
   {
     const { talk, acc } = await ringOffice({ sendMode: "note-to-self" });
     callNote(talk, CAROL);
     startCall(talk, CAROL);
     await tick();
-    assert.ok(!acc.isRinging(CAROL), "safe mode");
+    assert.ok(!acc.calls.isRinging(CAROL), "safe mode");
   }
   assert.equal(ringWindows().length, 0);
 });
@@ -333,10 +333,9 @@ test("the cookie jar: stores, deletes, refuses bad values", () => {
 
 test("session requests: the cookie of the call session, with the login; other requests without it", async () => {
   const talk = fakeTalk();
-  const api = new TalkApi("https://cloud.example", "me", "app-password");
   const seen = [];
-  // The session requests use a channel of Thunderbird that keeps the cookies.
-  api._sessionTransport = async (url, init) => {
+  // The session requests use the session transport of the platform, which keeps the cookies.
+  const sessionFetch = async (url, init) => {
     seen.push({ cookie: init.headers.Cookie || "", auth: !!init.headers.Authorization });
     return {
       status: 200,
@@ -347,6 +346,7 @@ test("session requests: the cookie of the call session, with the login; other re
       json: async () => ({ ocs: { data: { sessionId: ME } } }),
     };
   };
+  const api = new TalkApi("https://cloud.example", "me", "app-password", { sessionFetch });
   const jar = new CookieJar();
   await api.ocs("POST", "/ocs/v2.php/apps/spreed/api/v4/room/abcd1234/participants/active", { jar });
   await api.ocs("GET", "/ocs/v2.php/apps/spreed/api/v3/signaling/settings", { jar });
@@ -365,52 +365,48 @@ test("session requests: the cookie of the call session, with the login; other re
   assert.equal(talk.requests[0].credentials, "omit", "without cookies");
 });
 
-// --- the internal signaling: long poll and POST with the jar
+// --- the internal signaling: long poll and POST through the call requests
 
-test("internal signaling: poll and send with the session cookies; early messages wait for a listener", async () => {
-  const requests = [];
+test("internal signaling: poll and send through the call requests; early messages wait for a listener", async () => {
   let polls = 0;
   let pollOpen = false;
-  const api = {
-    async ocs(method, path, opts) {
-      requests.push({ method, path, opts });
-      if (method === "POST") {
-        return { data: null };
-      }
+  const sent = [];
+  const requests = {
+    async pollSignaling({ signal }) {
       polls++;
       if (polls === 1) {
-        return {
-          data: [
-            {
-              type: "usersInRoom",
-              data: [{ sessionId: ME, inCall: 7 }, { sessionId: BOB, inCall: 3 }, { sessionId: "x y" }],
-            },
-            {
-              type: "message",
-              data: JSON.stringify({
-                from: BOB,
-                to: ME,
-                type: "offer",
-                roomType: "video",
-                sid: "1",
-                payload: { sdp: SDP },
-              }),
-            },
-            { type: "message", data: "{not json" },
-          ],
-        };
+        return [
+          {
+            type: "usersInRoom",
+            data: [{ sessionId: ME, inCall: 7 }, { sessionId: BOB, inCall: 3 }, { sessionId: "x y" }],
+          },
+          {
+            type: "message",
+            data: JSON.stringify({
+              from: BOB,
+              to: ME,
+              type: "offer",
+              roomType: "video",
+              sid: "1",
+              payload: { sdp: SDP },
+            }),
+          },
+          { type: "message", data: "{not json" },
+        ];
       }
       pollOpen = true;
       return new Promise((resolve, reject) => {
-        opts.signal.addEventListener("abort", () => {
+        signal.addEventListener("abort", () => {
           pollOpen = false;
           reject(Object.assign(new Error("abort"), { name: "AbortError" }));
         });
       });
     },
+    async sendSignaling(messages) {
+      sent.push(messages);
+    },
   };
-  const jar = new CookieJar();
-  const sig = new InternalSignaling({ api, token: "abcd1234", jar, log });
+  const sig = new InternalSignaling({ requests, log });
   const people = [];
   sig.on("participants", list => people.push(list));
   await sig.connect();
@@ -419,8 +415,6 @@ test("internal signaling: poll and send with the session cookies; early messages
   const msgs = [];
   sig.on("message", m => msgs.push(m));
   await settle();
-  assert.equal(requests[0].method, "GET");
-  assert.equal(requests[0].opts.jar, jar, "the poll with the jar");
   assert.equal(people.length, 1);
   assert.equal(people[0].length, 2, "usersInRoom without the bad session id");
   assert.equal(msgs.length, 1, "the early offer comes to the late listener");
@@ -430,9 +424,8 @@ test("internal signaling: poll and send with the session cookies; early messages
   sig.send(BOB, { type: "answer", roomType: "video", sid: "1", payload: { sdp: SDP } });
   sig.send("bad id", { type: "answer" });
   await settle();
-  const post = requests.find(r => r.method === "POST");
-  assert.equal(post.opts.jar, jar, "the POST with the jar");
-  const batch = JSON.parse(post.opts.body.messages);
+  assert.equal(sent.length, 1);
+  const batch = JSON.parse(sent[0]);
   assert.equal(batch.length, 1, "not to a bad session id");
   assert.equal(batch[0].ev, "message");
   assert.equal(batch[0].sessionId, ME);
@@ -451,12 +444,12 @@ test("internal signaling: 409 ends the call as a duplicate session, 404 and 400 
     [404, "gone"],
     [400, "gone"],
   ]) {
-    const api = {
-      async ocs() {
+    const requests = {
+      async pollSignaling() {
         throw new TalkError("client", status, "x");
       },
     };
-    const sig = new InternalSignaling({ api, token: "abcd1234", jar: new CookieJar(), log });
+    const sig = new InternalSignaling({ requests, log });
     const ended = [];
     sig.on("ended", r => ended.push(r));
     await sig.joinRoom(ME);

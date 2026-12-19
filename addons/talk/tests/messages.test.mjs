@@ -8,7 +8,7 @@ import { headsFor } from "../modules/talkUiMessages.sys.mjs";
 
 test("the hover bar menu: each action has a kind; More options has Copy text and no reactions", async () => {
   const { conv } = await office({ feed: { [NOTE]: [message(970, "the message")] } });
-  const actions = conv(NOTE)._actionsFor({ _talkId: 970, system: false });
+  const actions = conv(NOTE).actionsFor({ _talkId: 970, system: false });
   assert.ok(actions.every(a => typeof a.kind === "string"));
   const more = actions.filter(a => a.kind !== "react" && a.kind !== "reply");
   assert.ok(more.length > 0);
@@ -28,7 +28,7 @@ test("the hover bar stays while the mouse moves toward it", () => {
 test("the quick reactions of the hover bar come from the account setting", async () => {
   const { conv } = await office({ options: { quickReactions: "🎉  👀" }, feed: { [NOTE]: [message(971, "news")] } });
   const reactions = conv(NOTE)
-    ._actionsFor({ _talkId: 971, system: false })
+    .actionsFor({ _talkId: 971, system: false })
     .filter(a => a.kind === "react")
     .map(a => a.label);
   assert.deepEqual(reactions, ["React 🎉", "React 👀"]);

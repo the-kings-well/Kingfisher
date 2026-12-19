@@ -2,9 +2,9 @@
  * Mentions (@name), as in Teams: type @ in the input box and pick a person (or everyone) from the list
  * (talkUiMention). The input box shows "@Name". The message goes out with Talk's form @"id": the server makes a
  * mention of it ({mention-user1}: the person gets a notification, all Talk apps show the name).
- * Methods of TalkAccount (talkAccount.sys.mjs), mixed in with Object.assign.
+ * MentionService: the suggestions, one for each connection of an account (TalkAccount.mentions).
  */
-import { TalkError } from "./talkApi.sys.mjs";
+import { TalkError } from "./talkApi.mjs";
 
 export const MENTION_MAX = 8; // suggestions in the list
 const QUERY_MAX = 32;
@@ -125,29 +125,37 @@ export function everyoneLast(list, query) {
   return [...list.filter(x => !late(x)), ...list.filter(late)];
 }
 
-export const MentionMethods = {
+/** Talk's list of the people that you can mention in a conversation. */
+export class MentionService {
+  #client;
+  #signal;
+  #myId;
+
+  constructor({ client, signal, myId }) {
+    this.#client = client;
+    this.#signal = signal;
+    this.#myId = String(myId);
+  }
+
   /**
-   * Who you can mention in this conversation (Talk's own list: its members, and everyone in a group).
+   * Who you can mention in a conversation (its members, and everyone in a group). conv: {token, threadId}.
    *
    * @returns {Promise<Array<{mentionId, label, source, id}>>}
    */
-  async mentionSuggestions(conv, query) {
-    if (!this._api || !conv?._token) {
+  async suggest(conv, query) {
+    if (!conv?.token) {
       return [];
     }
     const q = String(query || "").slice(0, QUERY_MAX);
-    const query_ = { search: q, limit: MENTION_MAX + 1, includeStatus: 0 };
-    if (conv._threadId) {
-      query_.threadId = conv._threadId;
-    }
     try {
-      const res = await this._api.ocs("GET", `/ocs/v2.php/apps/spreed/api/v1/chat/${conv._token}/mentions`, {
-        query: query_,
-        signal: this._abort?.signal,
+      const found = await this.#client.mentions(conv.token, {
+        search: q,
+        limit: MENTION_MAX + 1,
+        threadId: conv.threadId,
+        signal: this.#signal,
       });
-      const list = (Array.isArray(res.data) ? res.data : [])
-        .map(mentionItem)
-        .filter(x => x && !(x.source === "users" && x.id.toLowerCase() === String(this._myId).toLowerCase()));
+      const me = this.#myId.toLowerCase();
+      const list = found.map(mentionItem).filter(x => x && !(x.source === "users" && x.id.toLowerCase() === me));
       return everyoneLast(list, q).slice(0, MENTION_MAX);
     } catch (e) {
       if (e instanceof TalkError && e.kind === "client") {
@@ -155,5 +163,5 @@ export const MentionMethods = {
       }
       throw e;
     }
-  },
-};
+  }
+}

@@ -23,7 +23,7 @@ test("which paste goes into the card as a picture, and which stays text", () => 
   const pasteInto = data => {
     const added = [];
     const view = {
-      _conv: { account: { protocol: { id: "prpl-nctalk" } }, target: { _token: "t1" } },
+      _conv: { account: { protocol: { id: "prpl-nctalk" } }, target: { token: "t1" } },
       _nctalkCard: { addFiles: f => (added.push(...f), true) },
     };
     const event = {

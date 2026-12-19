@@ -8,6 +8,7 @@ import { loadEmoji } from "./talkEmoji.sys.mjs";
 import { addRecent, recentEmoji } from "./talkUiCommon.sys.mjs";
 import { insertText } from "./talkUiRichBox.sys.mjs";
 import { addEmojiForm } from "./talkUiCustomEmoji.sys.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 export function emojiMode(ui) {
   const { doc, grid, tabs } = ui;
@@ -26,7 +27,7 @@ export function emojiMode(ui) {
       `Delete :${item.name}: for everyone? Messages keep the text :${item.name}:.`,
     );
     if (ok) {
-      await ui.acc().deleteCustomEmoji(item.name);
+      await ui.acc().emoji.remove(item.name);
       await list.showList("custom");
     }
   };
@@ -37,7 +38,7 @@ export function emojiMode(ui) {
     ui.panel.setAttribute("noautohide", "true");
     const done = () => {
       ui.panel.removeAttribute("noautohide");
-      list.showList("custom").catch(e => console.error("nctalk: emoji list", e));
+      list.showList("custom").catch(e => log.error("emoji list", e));
     };
     grid.replaceChildren(addEmojiForm(ui.win, acc, done));
   };

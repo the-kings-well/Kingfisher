@@ -1,5 +1,5 @@
 // A small DOM for the input box tests: text nodes and elements, as talkRichText.markdownOf reads them.
-import { parseMarkdown } from "../../modules/talkRichText.sys.mjs";
+import { parseMarkdown } from "../../core/talkRichText.mjs";
 
 export const T = text => ({ nodeType: 3, nodeValue: text });
 export const E = (tag, attrs = {}, ...kids) => ({

@@ -5,6 +5,8 @@
  * names, user ids, tokens or file names.
  */
 import { IMServices } from "resource:///modules/IMServices.sys.mjs";
+import { talkAccountOf } from "./talkAccount.sys.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 const PRPL = "prpl-nctalk";
 let cached = { at: 0, on: false };
@@ -15,7 +17,7 @@ export function diagOn() {
     let on = false;
     try {
       for (const a of IMServices.accounts.getAccounts()) {
-        if (a.protocol?.id === PRPL && a.prplAccount?.wrappedJSObject?.getBool?.("debugLog")) {
+        if (a.protocol?.id === PRPL && talkAccountOf(a)?.getBool("debugLog")) {
           on = true;
           break;
         }
@@ -30,7 +32,7 @@ export function diagOn() {
 
 export function diag(event, data = {}) {
   if (diagOn()) {
-    console.log(`nctalk diag: ${event} ${JSON.stringify(data)}`);
+    log.info(`diag: ${event} ${JSON.stringify(data)}`);
   }
 }
 

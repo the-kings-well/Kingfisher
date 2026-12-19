@@ -5,7 +5,7 @@ import { FIN, TEAM, office } from "./lib/office.mjs";
 import { clock } from "./lib/clock.mjs";
 import { sockets } from "./lib/globals.mjs";
 import { message } from "./lib/talk.mjs";
-import { newTalkTokens, pushEndpoint } from "../modules/talkPush.sys.mjs";
+import { newTalkTokens, pushEndpoint } from "../core/talkPush.mjs";
 
 const isCatchUp = token => r =>
   r.method === "GET" && r.path.endsWith(`/chat/${token}`) && r.query.lookIntoFuture === "1";
@@ -70,6 +70,36 @@ test("pushes during a tick: one more tick after it, with every pushed conversati
   const after = talk.requests.slice(from);
   assert.equal(after.filter(r => r.path.endsWith("/v4/room")).length, 1, "one more tick");
   assert.ok(after.some(isCatchUp(FIN)) && after.some(isCatchUp(TEAM)), "it checks both");
+});
+
+test("with push, the sweep of every open conversation comes every 5 minutes, without push every minute", async () => {
+  const swept = async push => {
+    const { talk } = await office({ push });
+    await clock.advance(10000); // the first tick: every room
+    const from = talk.requests.length;
+    await clock.advance(60000);
+    const minute = talk.requests.slice(from).filter(isCatchUp(TEAM)).length;
+    await clock.advance(240000);
+    return [minute, talk.requests.slice(from).filter(isCatchUp(TEAM)).length];
+  };
+  assert.deepEqual(await swept(false), [1, 5]);
+  assert.deepEqual(await swept(true), [0, 1]);
+});
+
+test("a push: the chat of the room loads at the same time as the room list", async () => {
+  const { talk } = await office({ push: true });
+  await clock.advance(10000);
+  let release = null;
+  talk.route("GET", "/ocs/v2.php/apps/spreed/api/v4/room", () => new Promise(r => (release = r)).then(() => undefined));
+  talk.addMessage(FIN, message(61, "news"));
+  const from = talk.requests.length;
+  talk.push(FIN);
+  await clock.advance(500);
+  assert.ok(release, "the room list waits");
+  assert.equal(talk.requests.slice(from).filter(isCatchUp(FIN)).length, 1, "the chat did not wait for it");
+  release();
+  await clock.advance(0);
+  assert.equal(talk.requests.slice(from).filter(isCatchUp(FIN)).length, 1, "one check only");
 });
 
 test("no check after the account stopped", async () => {

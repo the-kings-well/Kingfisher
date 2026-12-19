@@ -1,7 +1,9 @@
 // Mentions: the @word at the cursor, Talk's mention form for the people you picked, and the text of an edit.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { editDraft, everyoneLast, mentionAt, mentionItem, mentionText } from "../modules/talkMentions.sys.mjs";
+import { editDraft, everyoneLast, mentionAt, mentionItem, mentionText } from "../core/talkMentions.mjs";
+import { TEAM, office } from "./lib/office.mjs";
+import { ocs } from "./lib/talk.mjs";
 
 test("the @word at the cursor", () => {
   assert.deepEqual(mentionAt("@al", 3), { start: 0, query: "al" });
@@ -66,4 +68,22 @@ test("the text of an edit: @Name for each mention; no edit where a name is not c
   assert.equal(editDraft("{object}", { object: { type: "talk-poll", id: "1", name: "Q" } }), null, "a poll");
   const fed = { "mention-federated-user1": { type: "user", id: "ann", name: "Ann", server: "other.example" } };
   assert.equal(editDraft("{mention-federated-user1}", fed)?.mentions[0].mentionId, "federated_user/ann@other.example");
+});
+
+test("the @ list of a conversation: Talk's list without yourself, in a thread for the thread; none on a refusal", async () => {
+  const { acc, talk } = await office({
+    users: [
+      { id: "me", label: "Me Myself" },
+      { id: "dave", label: "Dave Doe" },
+    ],
+  });
+  const found = await acc.mentions.suggest({ token: TEAM, threadId: 7 }, "d");
+  assert.deepEqual(
+    found.map(x => x.mentionId),
+    ["dave"],
+  );
+  const asked = talk.got("/mentions").at(-1);
+  assert.equal(asked.query.threadId, "7");
+  talk.route("GET", /\/mentions$/, () => ocs(403));
+  assert.deepEqual(await acc.mentions.suggest({ token: TEAM, threadId: 0 }, "d"), []);
 });

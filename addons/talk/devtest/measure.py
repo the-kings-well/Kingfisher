@@ -120,9 +120,9 @@ def thread(m):
             PRE
             + """
 const main = conv("GroupTeam1");
-const start = [...main._cache.entries()].find(([id, e]) => e.threadTitle)?.[0];
+const start = [...(main.cache || main._cache).entries()].find(([id, e]) => e.threadTitle)?.[0];
 if (!start) return resolve({error: "no thread start in cache"});
-await acc._openThread(main, start, "Budget");
+await (acc.openThread || acc._openThread).call(acc, main, start, "Budget");
 const tc = conv("GroupTeam1/" + start);
 const view = await select(tc);
 await sleep(800);
@@ -259,11 +259,11 @@ const origFn = realShow; // our wrapper
 Notifications._showMessageNotification = function (...a) { return origFn.apply(this, a); };
 const restoreAlert = win.AlertsService;
 // count calls that reach Thunderbird's own function: wrap the stored original via a fake message path
-r.dndMuted = (() => { try { return Notifications._showMessageNotification({ conversation: chat }) === undefined && acc._muted(); } catch (e) { return String(e); } })();
+r.dndMuted = (() => { try { return Notifications._showMessageNotification({ conversation: chat }) === undefined && (acc.isMuted?.() ?? acc._muted()); } catch (e) { return String(e); } })();
 Notifications._showMessageNotification = realShow;
 btn.click(); await sleep(150);
 menu.querySelector('[nctalk-type="online"]').doCommand(); menu.hidePopup(); await sleep(400);
-r.back = [dot(), label(), acc._muted()];
+r.back = [dot(), label(), acc.isMuted?.() ?? acc._muted()];
 // participants of the team room: dots from includeStatus
 const view = await select(conv("GroupTeam1")); await sleep(600);
 r.nickDots = [...doc.querySelectorAll("#nicklist .nctalk-nick-dot")].map(d => d.dataset.status + (d.title ? ":" + d.title : ""));
@@ -278,9 +278,9 @@ resolve(r);
         m.js(
             PRE
             + """
-await acc._fetchOwnStatus(); await sleep(300);
+await (acc.userStatus ? acc.userStatus.refresh() : acc._fetchOwnStatus()); await sleep(300);
 const btn = doc.querySelector(".nctalk-status-btn");
-const r = { auto: btn.textContent, backup: acc._ownStatus.backup };
+const r = { auto: btn.textContent, backup: (acc.userStatus?.own || acc._ownStatus).backup };
 btn.click(); await sleep(150);
 const menu = doc.getElementById("nctalk-status-menu");
 const rev = menu.querySelector('[nctalk-item="revert"]');
@@ -370,10 +370,11 @@ def load(m):
 START = (
     PRE
     + """
-for (let i = 0; i < 600 && !acc._tickTimer; i++) await sleep(100); // the start is done when the first tick is planned
+const started = () => acc.sync?.started || !!acc._tickTimer; // the start is done when the first tick is planned
+for (let i = 0; i < 600 && !started(); i++) await sleep(100);
 const group = doc.getElementById("conversationsGroup");
 const titles = [...group.contacts].map(e => e.contact?.title || "").filter(t => /Room|Team|Finance/.test(t));
-resolve({ startDone: !!acc._tickTimer, groupsInOrder: titles.map(t => t.split(" · ")[0]) });
+resolve({ startDone: started(), groupsInOrder: titles.map(t => t.split(" · ")[0]) });
 """
 )
 

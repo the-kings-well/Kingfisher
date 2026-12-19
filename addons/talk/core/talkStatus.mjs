@@ -1,7 +1,7 @@
 /*
  * Your Nextcloud user status: read it, change it, and the heartbeat (online / away) that tells Nextcloud you are
- * active, as the Nextcloud web page and the Talk apps do. Methods of TalkAccount (talkAccount.sys.mjs), mixed in
- * with Object.assign. The status bar at the top of the Chat tab is talkUiStatus.sys.mjs.
+ * active, as the Nextcloud web page and the Talk apps do. StatusService: one for each connection of an account
+ * (TalkAccount.userStatus). The status bar at the top of the Chat tab is talkUiStatus.sys.mjs.
  *
  * Nextcloud user_status API (server apps/user_status):
  * - GET  user_status                 your status {status, statusIsUserDefined, message, messageId, icon, clearAt}
@@ -14,10 +14,7 @@
  * - GET  predefined_statuses         [{id, icon, message, clearAt: {type: period | end-of, time}}]
  * - PUT  heartbeat                   {status: online | away}. Never changes a status that you set.
  */
-import { TalkError } from "./talkApi.sys.mjs";
-import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
-
-const US = "/ocs/v2.php/apps/user_status/api/v1";
+import { TalkError } from "./talkApi.mjs";
 
 export const OWN_STATUS_TOPIC = "nctalk-own-status"; // subject: null, data: the imAccount id
 
@@ -99,31 +96,101 @@ export function oneEmoji(s) {
   return seg.length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(t) ? t : null;
 }
 
-export const StatusMethods = {
+export class StatusService {
+  #client;
+  #signal;
+  #caps;
+  #myId;
+  #accountId;
+  #platform;
+  #presence;
+  #log;
+  #own = null;
+  #predefined = null;
+  #backupChecked = null;
+  #statusAt = 0;
+  #heartbeatTimer = null;
+  #idleWatch = null;
+  #idle = false;
+  #stopped = false;
+
+  /**
+   * caps: the capability user_status (null: the app is off). accountId: the data of OWN_STATUS_TOPIC.
+   * platform: {setTimeout, clearTimeout, notify, watchIdle}. presence(): the account option "report presence".
+   * log: the Logger of the account (core/talkLog.mjs).
+   */
+  constructor({ client, signal, caps, myId, accountId, platform, presence, log }) {
+    this.#client = client;
+    this.#signal = signal;
+    this.#caps = caps?.enabled ? caps : null;
+    this.#myId = myId;
+    this.#accountId = accountId;
+    this.#platform = platform;
+    this.#presence = presence;
+    this.#log = log;
+  }
+
   /** Nextcloud's user_status app is on (capability). Without it, nothing of the status is active. */
-  _statusOn() {
-    return !!this._userStatusCaps?.enabled;
-  },
+  get on() {
+    return !!this.#caps;
+  }
 
-  _presenceOn() {
-    return this._statusOn() && this.getBool("reportPresence") !== false;
-  },
+  get supportsBusy() {
+    return !!this.#caps?.supports_busy;
+  }
 
-  async _statusRequest(method, path, body) {
-    const res = await this._api.ocs(method, US + path, { body, signal: this._abort?.signal });
-    return res;
-  },
+  /** Your status: {status, userDefined, icon, message, messageId, clearAt, backup}, or null (not loaded yet). */
+  get own() {
+    return this.#own;
+  }
+
+  /** The visible predefined messages of the server [{id, icon, message, clearAt}], or null (not loaded yet). */
+  get predefined() {
+    return this.#predefined;
+  }
+
+  /** Do not disturb in Nextcloud: Thunderbird shows no pop-up and plays no sound for this account. */
+  get muted() {
+    return this.#own?.status === "dnd";
+  }
+
+  /** At the start of the connection: the predefined messages, your status and the heartbeat. */
+  start() {
+    this.loadPredefined();
+    this.refresh();
+    this.#startPresence();
+  }
+
+  stop() {
+    this.#stopped = true;
+    this.#stopPresence();
+  }
+
+  /** From the tick: your status at most every minute (changes on other devices, calendar, calls). */
+  tick() {
+    if (this.on && Date.now() - this.#statusAt >= STATUS_POLL_MS) {
+      this.refresh();
+    }
+  }
+
+  get #opts() {
+    return { signal: this.#signal };
+  }
+
+  #presenceOn() {
+    return this.on && this.#presence() !== false;
+  }
 
   /** A request error that must not stop the account: the status is extra, the chat goes on. */
-  _statusWarn(what, e) {
-    if (e?.name === "AbortError" || this._stopped) {
+  #warnOf(what, e) {
+    if (e?.name === "AbortError" || this.#stopped) {
       return;
     }
-    this.WARN(`user status (${what}): ${e instanceof TalkError ? `${e.kind} ${e.status || ""}` : e?.message || e}`);
-  },
+    this.#log.warn(`user status (${what})`, e);
+  }
 
   /** Keep the status from the server and tell the windows when it changed. */
-  _applyOwnStatus(data) {
+  #apply(data) {
     const next = {
       status: data?.status || "offline",
       userDefined: !!data?.statusIsUserDefined,
@@ -131,104 +198,92 @@ export const StatusMethods = {
       message: data?.message || "",
       messageId: data?.messageId || "",
       clearAt: data?.clearAt || null,
-      backup: this._ownStatus?.messageId === (data?.messageId || "") ? this._ownStatus?.backup || null : null,
+      backup: this.#own?.messageId === (data?.messageId || "") ? this.#own?.backup || null : null,
     };
-    const changed = JSON.stringify(next) !== JSON.stringify(this._ownStatus || null);
-    if (next.messageId !== (this._ownStatus?.messageId || "")) {
-      this._backupChecked = null; // a new message: Nextcloud can have saved a status (the same id as one you chose)
+    const changed = JSON.stringify(next) !== JSON.stringify(this.#own);
+    if (next.messageId !== (this.#own?.messageId || "")) {
+      this.#backupChecked = null; // a new message: Nextcloud can have saved a status (the same id as one you chose)
     }
-    this._ownStatus = next;
+    this.#own = next;
     if (changed) {
-      this._notifyOwnStatus();
+      this.#changed();
     }
     return changed;
-  },
+  }
 
-  _notifyOwnStatus() {
-    try {
-      Services.obs.notifyObservers(null, OWN_STATUS_TOPIC, this.imAccount?.id || "");
-    } catch (e) {
-      console.error("nctalk: status notification", e);
-    }
-  },
+  #changed() {
+    this.#platform.notify(OWN_STATUS_TOPIC, this.#accountId);
+  }
 
   /** Your status from the server. With a status that Nextcloud set by itself, also the saved one (Back to …). */
-  async _fetchOwnStatus() {
-    if (!this._statusOn() || this._stopped || !this._api) {
+  async refresh() {
+    if (!this.on || this.#stopped) {
       return;
     }
-    this._statusAt = Date.now();
+    this.#statusAt = Date.now();
     let data;
     try {
-      data = (await this._statusRequest("GET", "/user_status")).data;
+      data = await this.#client.ownStatus(this.#opts);
     } catch (e) {
       if (e instanceof TalkError && e.status === 404) {
         data = { status: "offline" }; // no status yet
       } else {
-        this._statusWarn("get", e);
+        this.#warnOf("get", e);
         return;
       }
     }
-    this._applyOwnStatus(data);
-    const st = this._ownStatus;
-    if (
-      this._userStatusCaps?.restore &&
-      AUTOMATIC.has(st.messageId) &&
-      this._backupChecked !== st.messageId &&
-      this._myId
-    ) {
-      this._backupChecked = st.messageId; // once per automatic status, not every minute
+    this.#apply(data);
+    const st = this.#own;
+    if (this.#caps.restore && AUTOMATIC.has(st.messageId) && this.#backupChecked !== st.messageId && this.#myId) {
+      this.#backupChecked = st.messageId; // once per automatic status, not every minute
       try {
-        const b = (await this._statusRequest("GET", `/statuses/_${encodeURIComponent(this._myId)}`)).data;
+        const b = await this.#client.savedStatus(this.#myId, this.#opts);
         st.backup = b ? { status: b.status || "online", icon: b.icon || "", message: b.message || "" } : null;
-        this._notifyOwnStatus();
+        this.#changed();
       } catch (e) {
         if (!(e instanceof TalkError && e.status === 404)) {
-          this._statusWarn("backup", e);
+          this.#warnOf("backup", e);
         }
       }
     }
-  },
+  }
 
   /** The predefined messages of the server (In a meeting, Commuting, …). Only the visible ones. */
-  async _fetchPredefined() {
-    if (!this._statusOn() || this._stopped || !this._api) {
+  async loadPredefined() {
+    if (!this.on || this.#stopped) {
       return;
     }
     try {
-      const list = (await this._api.ocs("GET", US + "/predefined_statuses", { signal: this._abort?.signal })).data;
-      this._predefined = (Array.isArray(list) ? list : [])
+      const list = await this.#client.predefinedStatuses(this.#opts);
+      this.#predefined = list
         .filter(p => p && typeof p.id === "string" && p.visible !== false)
         .map(p => ({ id: p.id, icon: p.icon || "", message: p.message || p.id, clearAt: p.clearAt || null }));
-      this._notifyOwnStatus();
+      this.#changed();
     } catch (e) {
-      this._statusWarn("predefined", e);
+      this.#warnOf("predefined", e);
     }
-  },
+  }
 
   /** A status type: online, away, busy (if the server has it), dnd or invisible. */
-  async _setStatusType(type) {
-    if (!STATUS_TYPES.includes(type) || (type === "busy" && !this._userStatusCaps?.supports_busy)) {
+  async setType(type) {
+    if (!STATUS_TYPES.includes(type) || (type === "busy" && !this.supportsBusy)) {
       throw new TalkError("client", 0, "Refused: unknown status.");
     }
-    await this._statusRequest("PUT", "/user_status/status", { statusType: type });
-    await this._fetchOwnStatus();
-  },
+    await this.#client.setStatusType(type, this.#opts);
+    await this.refresh();
+  }
 
-  async _setPredefinedMessage(id) {
-    const p = (this._predefined || []).find(x => x.id === id);
+  async setPredefinedMessage(id) {
+    const p = (this.#predefined || []).find(x => x.id === id);
     if (!p) {
       throw new TalkError("client", 0, "Refused: unknown status message.");
     }
-    await this._statusRequest("PUT", "/user_status/message/predefined", {
-      messageId: id,
-      clearAt: clearAtFor(p.clearAt),
-    });
-    await this._fetchOwnStatus();
-  },
+    await this.#client.setPredefinedMessage(id, clearAtFor(p.clearAt), this.#opts);
+    await this.refresh();
+  }
 
   /** A message of your own: one emoji (or none), at most 80 characters, cleared after `clearAfter` (CLEAR_AFTER). */
-  async _setCustomMessage(icon, text, clearAfter = "none") {
+  async setCustomMessage(icon, text, clearAfter = "none") {
     const message = String(text || "").trim();
     if ([...message].length > MESSAGE_MAX) {
       throw new TalkError("client", 0, `The message is too long (${MESSAGE_MAX} characters at most).`);
@@ -238,109 +293,67 @@ export const StatusMethods = {
       throw new TalkError("client", 0, "Use one emoji as the icon.");
     }
     if (!message && !emoji) {
-      return this._clearMessage();
+      return this.clearMessage();
     }
     const spec = CLEAR_AFTER.find(([k]) => k === clearAfter)?.[2] || null;
-    await this._statusRequest("PUT", "/user_status/message/custom", {
-      statusIcon: emoji || null,
-      message,
-      clearAt: clearAtFor(spec),
-    });
-    return this._fetchOwnStatus();
-  },
+    await this.#client.setCustomMessage({ statusIcon: emoji || null, message, clearAt: clearAtFor(spec) }, this.#opts);
+    return this.refresh();
+  }
 
-  async _clearMessage() {
-    await this._statusRequest("DELETE", "/user_status/message");
-    await this._fetchOwnStatus();
-  },
+  async clearMessage() {
+    await this.#client.clearMessage(this.#opts);
+    await this.refresh();
+  }
 
   /** Back to the status from before the call, meeting or out-of-office (Nextcloud's saved status). */
-  async _revertStatus() {
-    const id = this._ownStatus?.messageId;
-    if (!id || !this._ownStatus?.backup) {
+  async revert() {
+    const id = this.#own?.messageId;
+    if (!id || !this.#own?.backup) {
       return;
     }
-    await this._statusRequest("DELETE", `/user_status/revert/${encodeURIComponent(id)}`);
-    this._ownStatus.backup = null;
-    await this._fetchOwnStatus();
-  },
+    await this.#client.revertStatus(id, this.#opts);
+    this.#own.backup = null;
+    await this.refresh();
+  }
 
   // --- heartbeat: online while Thunderbird is open, away when the computer is idle ---
 
-  _startPresence(idleService = null) {
-    this._stopPresence();
-    if (!this._presenceOn()) {
+  #startPresence() {
+    this.#stopPresence();
+    if (!this.#presenceOn()) {
       return;
     }
-    try {
-      const idle = idleService || Cc["@mozilla.org/widget/useridleservice;1"].getService(Ci.nsIUserIdleService);
-      // Thunderbird's own "idle" time (Settings > Chat), in seconds.
-      let secs = 300;
-      try {
-        secs = Math.max(60, Number(Services.prefs.getIntPref("messenger.status.timeBeforeIdle", 300)) || 300);
-      } catch (e) {
-        // default
+    this.#idleWatch = this.#platform.watchIdle(idle => {
+      if (idle !== this.#idle) {
+        this.#idle = idle;
+        this.#heartbeat();
       }
-      this._idleObserver = {
-        observe: (subject, topic) => {
-          const idleNow = topic === "idle";
-          if (idleNow !== this._idle) {
-            this._idle = idleNow;
-            this._heartbeat();
-          }
-        },
-      };
-      idle.addIdleObserver(this._idleObserver, secs);
-      this._idleService = idle;
-      this._idleSecs = secs;
-      this._idle = Number(idle.idleTime) >= secs * 1000;
-    } catch (e) {
-      console.error("nctalk: idle service", e);
-      this._idle = false;
-    }
-    this._heartbeat();
-  },
+    });
+    this.#idle = !!this.#idleWatch?.idle;
+    this.#heartbeat();
+  }
 
-  _stopPresence() {
-    clearTimeout(this._hbTimer);
-    this._hbTimer = null;
-    if (this._idleObserver && this._idleService) {
-      try {
-        this._idleService.removeIdleObserver(this._idleObserver, this._idleSecs);
-      } catch (e) {
-        // already removed
-      }
-    }
-    this._idleObserver = null;
-    this._idleService = null;
-  },
+  #stopPresence() {
+    this.#platform.clearTimeout(this.#heartbeatTimer);
+    this.#heartbeatTimer = null;
+    this.#idleWatch?.stop();
+    this.#idleWatch = null;
+  }
 
-  async _heartbeat() {
-    clearTimeout(this._hbTimer);
-    this._hbTimer = null;
-    if (this._stopped || !this._api || !this._presenceOn()) {
+  async #heartbeat() {
+    this.#platform.clearTimeout(this.#heartbeatTimer);
+    this.#heartbeatTimer = null;
+    if (this.#stopped || !this.#presenceOn()) {
       return;
     }
-    this._hbTimer = setTimeout(() => this._heartbeat(), HEARTBEAT_MS);
+    this.#heartbeatTimer = this.#platform.setTimeout(() => this.#heartbeat(), HEARTBEAT_MS);
     try {
-      const res = await this._statusRequest("PUT", "/heartbeat", { status: this._idle ? "away" : "online" });
-      if (res.status === 200 && res.data) {
-        this._applyOwnStatus(res.data);
+      const status = await this.#client.heartbeat(this.#idle ? "away" : "online", this.#opts);
+      if (status) {
+        this.#apply(status);
       }
     } catch (e) {
-      this._statusWarn("heartbeat", e);
+      this.#warnOf("heartbeat", e);
     }
-  },
-
-  /** From the tick: your status at most every minute (changes on other devices, calendar, calls). */
-  _maybeFetchOwnStatus() {
-    if (this._statusOn() && Date.now() - (this._statusAt || 0) >= STATUS_POLL_MS) {
-      this._fetchOwnStatus();
-    }
-  },
-
-  /** Do not disturb in Nextcloud: Thunderbird shows no pop-up and plays no sound for this account. */
-  _muted() {
-    return this._ownStatus?.status === "dnd";
-  },
-};
+  }
+}

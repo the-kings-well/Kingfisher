@@ -19,7 +19,7 @@ HOSTILE = os.path.join(ADDON, "tests")
 # The one-to-one room of "me" and "alex", and helpers for the call windows.
 CALL = """
 const C = ChromeUtils.importESModule("resource://nctalk/modules/talkCall.sys.mjs");
-const dm = [...acc._rooms.values()].find(r => r.type === 1 && r.name === "alex").token;
+const dm = [...acc.rooms.values()].find(r => r.type === 1 && r.name === "alex").token;
 const callWindows = () => [...Services.wm.getEnumerator(null)].filter(w => w.location?.href.startsWith("chrome://nctalkcall/content/call.html"));
 const ringWindows = () => [...Services.wm.getEnumerator(null)].filter(w => w.location?.href.startsWith("chrome://nctalkcall/content/ring.html"));
 const stateOf = w => (w.nctalkCallState ? w.nctalkCallState() : null);
@@ -28,18 +28,25 @@ const stateOf = w => (w.nctalkCallState ? w.nctalkCallState() : null);
 # A call window for "alex": a CallSession with alex's login, as the account would make it.
 ALEX = """
 const [token, video] = args;
-const { TalkApi } = ChromeUtils.importESModule("resource://nctalk/modules/talkApi.sys.mjs");
+const { TalkClient } = ChromeUtils.importESModule("resource://nctalk/core/talkClient.mjs");
+const { platform } = ChromeUtils.importESModule("resource://nctalk/modules/platformChrome.sys.mjs");
+const client = new TalkClient({
+  server: acc._server,
+  user: "alex",
+  password: "test-password-not-real",
+  sessionFetch: platform.sessionFetch,
+});
 const fake = {
-  _api: new TalkApi(acc._server, "alex", "test-password-not-real"),
-  _server: acc._server,
-  _rooms: new Map([[token, acc._rooms.get(token)]]),
-  _callConfig: {},
-  _myName: "Alex Example",
-  _myId: "alex",
-  LOG() {},
-  _stopRing() {},
-  _userAvatar: () => Promise.reject(new Error("no avatar in this test")),
-  callAbilityFor: () => ({ start: true, join: true, audio: true, video: true, reason: "" }),
+  client,
+  server: client.server,
+  config: {},
+  myName: "Alex Example",
+  myId: "alex",
+  images: { userAvatar: () => Promise.reject(new Error("no avatar in this test")) },
+  room: t => (t === token ? acc.rooms.get(token) : null),
+  ability: () => ({ start: true, join: true, audio: true, video: true, reason: "" }),
+  log() {},
+  stopRing() {},
 };
 const s = new C.CallSession(fake, token, { video });
 s.window = Services.ww.openWindow(null, "chrome://nctalkcall/content/call.html?session=" + s.id, "alex-" + s.id,
@@ -81,14 +88,14 @@ def no_calls(tb):
     tb.server("/_test/endcall", {"token": dm})
     tb.server("/_test/signaling-mode", {"mode": "internal"})
     tb.server("/_test/push", {"raw": "notify_notification"})  # the room list now: the next test starts clean
-    assert tb.wait(CALL + "resolve(!acc._rooms.get(dm).hasCall && !C.activeCall());", seconds=20)
+    assert tb.wait(CALL + "resolve(!acc.rooms.get(dm).hasCall && !C.activeCall());", seconds=20)
 
 
 @pytest.mark.parametrize("mode", ["internal", "hpb", "hpb-mcu"])
 def test_video_call_between_two_logins(tb, no_calls, mode):
     tb.server("/_test/signaling-mode", {"mode": mode})
     dm = tb.js(CALL + "resolve(dm);")
-    tb.js(CALL + "acc.startCall(dm, { video: true }); resolve(true);")
+    tb.js(CALL + "acc.calls.start(dm, { video: true }); resolve(true);")
     tb.js(CALL + ALEX, dm, True)
     states = wait_connected(tb)
     expect = "internal" if mode == "internal" else "external"
@@ -109,7 +116,7 @@ def wait_for(tb, script, *args, seconds=20):
 
 RINGING = """
 const w = ringWindows()[0];
-resolve(w && w.document.readyState === "complete" && acc.isRinging(dm)
+resolve(w && w.document.readyState === "complete" && acc.calls.isRinging(dm)
   ? { name: w.document.getElementById("ring-name").textContent, text: w.document.getElementById("ring-text").textContent }
   : null);
 """
@@ -121,7 +128,7 @@ def test_incoming_call_rings_and_decline_closes_the_ring_window(tb, no_calls):
     ring = wait_for(tb, RINGING)
     assert ring == {"name": "Alex Example", "text": "is calling you"}, ring
     tb.js(CALL + 'ringWindows()[0].document.getElementById("decline").click(); resolve(true);')
-    assert wait_for(tb, "resolve(!ringWindows().length && !acc.isRinging(dm));")
+    assert wait_for(tb, "resolve(!ringWindows().length && !acc.calls.isRinging(dm));")
     # Declined: the same call does not ring again (also after the next room list).
     tb.reset()
     tb.server("/_test/push", {"raw": "notify_notification"})
@@ -137,7 +144,7 @@ def test_ring_stops_when_the_call_ends(tb, no_calls):
     wait_for(tb, RINGING)
     tb.server("/_test/endcall", {"token": dm})
     tb.server("/_test/push", {"raw": "notify_notification"})  # the room list now, not in 10 s
-    assert wait_for(tb, "resolve(!ringWindows().length && !acc.isRinging(dm));")
+    assert wait_for(tb, "resolve(!ringWindows().length && !acc.calls.isRinging(dm));")
 
 
 def test_accept_an_incoming_call_with_audio_only(tb, no_calls):
@@ -154,7 +161,7 @@ def test_accept_an_incoming_call_with_audio_only(tb, no_calls):
 
 def test_camera_off_then_hang_up_leaves_the_call(tb, no_calls):
     dm = tb.js(CALL + "resolve(dm);")
-    tb.js(CALL + "acc.startCall(dm, { video: true }); resolve(true);")
+    tb.js(CALL + "acc.calls.start(dm, { video: true }); resolve(true);")
     tb.js(CALL + ALEX, dm, True)
     wait_connected(tb)
     mine = 'callWindows().find(w => !w.name.startsWith("alex-"))'
@@ -207,7 +214,7 @@ def test_call_bar_in_the_conversation(tb, no_calls):
 
 
 def test_device_panel_selects_a_device(tb, no_calls):
-    tb.js(CALL + "acc.startCall(dm, { video: true }); resolve(true);")
+    tb.js(CALL + "acc.calls.start(dm, { video: true }); resolve(true);")
     wait_for(tb, "resolve(callWindows()[0]?.nctalkCallState?.()?.joined);")
     r = tb.js(
         CALL
@@ -237,7 +244,7 @@ resolve(out);
 
 def test_tiles_keep_16_9_in_a_small_window(tb, no_calls):
     dm = tb.js(CALL + "resolve(dm);")
-    tb.js(CALL + "acc.startCall(dm, { video: true }); resolve(true);")
+    tb.js(CALL + "acc.calls.start(dm, { video: true }); resolve(true);")
     tb.js(CALL + ALEX, dm, True)
     wait_connected(tb)
     r = tb.js(
@@ -276,7 +283,7 @@ def test_hostile_names_show_as_text_in_the_call(tb, no_calls):
     try:
         for name in names:
             tb.server("/_test/displayname", {"uid": "alex", "name": name})
-            tb.js(CALL + "acc.startCall(dm, { video: false }); resolve(true);")
+            tb.js(CALL + "acc.calls.start(dm, { video: false }); resolve(true);")
             tb.js(CALL + ALEX, dm, False)
             wait_for(
                 tb,
@@ -375,7 +382,7 @@ resolve({
 
 def test_a_shared_screen_fills_the_stage_with_the_tiles_on_the_right(tb, no_calls):
     dm = tb.js(CALL + "resolve(dm);")
-    tb.js(CALL + "acc.startCall(dm, { video: true }); resolve(true);")
+    tb.js(CALL + "acc.calls.start(dm, { video: true }); resolve(true);")
     alex = tb.js(CALL + ALEX, dm, True)
     wait_connected(tb)
     tb.js(CALL + SHARE_SCREEN, alex)

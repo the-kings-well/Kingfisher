@@ -39,12 +39,12 @@ test("Join Chat: a person opens a new one-to-one room, never in test mode", asyn
 
 test("suggestions: rooms by name and people of the user search; nothing for one letter", async () => {
   const { acc, talk } = await office();
-  const rooms = (await acc._suggest("fin")).map(x => x.fill);
+  const rooms = (await acc.suggest("fin")).map(x => x.fill);
   assert.ok(rooms.includes(`Finance <#${FIN}>`) && rooms.includes(`Finance team <#${TEAM}>`), JSON.stringify(rooms));
-  const people = await acc._suggest("da");
+  const people = await acc.suggest("da");
   assert.ok(people.some(x => x.fill === "Dave Doe <@dave>" && x.detail.includes("new conversation")));
   const searches = talk.got("/autocomplete").length;
-  assert.deepEqual(await acc._suggest("d"), []);
+  assert.deepEqual(await acc.suggest("d"), []);
   assert.equal(talk.got("/autocomplete").length, searches, "one letter: no request");
 });
 

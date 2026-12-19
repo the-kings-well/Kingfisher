@@ -1,5 +1,5 @@
 // A fake Nextcloud Talk server behind fetch(), with new state for each test. The add-on talks to it through its
-// real client (talkApi), so a test checks the behaviour by the requests (talk.requests) and by what the account
+// real client (talkClient), so a test checks the behaviour by the requests (talk.requests) and by what the account
 // writes into its conversations. Made-up rooms, people and messages only.
 //
 // Answers have the formats of Talk 22+ (as devtest/mockserver.py). A test changes an answer with

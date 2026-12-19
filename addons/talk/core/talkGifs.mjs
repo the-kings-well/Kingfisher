@@ -8,16 +8,16 @@
  * Without a search text the picker shows the popular GIFs (GIPHY "trending"): for "server" through the app's own
  * trending endpoint, so again only the Nextcloud server contacts GIPHY.
  * A sent GIF is uploaded to the private attachment folder and shared from there: receivers never contact GIPHY.
+ * GifService: one for each connection of an account (TalkAccount.gifs).
  */
-import { TalkError } from "./talkApi.sys.mjs";
-import { fetchPublicImage, mediaBytes, mediaURL } from "./talkMedia.sys.mjs";
+import { TalkError } from "./talkApi.mjs";
 
 /** The file name of a sent GIF in your attachment folder: the same GIF is the same file. */
 export const gifFileName = item => `giphy-${item.id.toLowerCase()}.gif`;
 
 const PROVIDER = "giphy-search-gifs";
-const TRENDING = "/ocs/v2.php/apps/integration_giphy/api/v1/gifs/trending";
-const CONSENT_PREF = "extensions.nctalk.giphy.consent";
+/** The user accepted that searches and the IP address go to GIPHY. */
+export const GIPHY_CONSENT_PREF = "extensions.nctalk.giphy.consent";
 // Test runs only (e2e profile): the fake server instead of GIPHY.
 const BASE_PREF = "extensions.nctalk.test.giphyBase";
 const GIPHY = "https://api.giphy.com";
@@ -32,14 +32,6 @@ const CACHE_MAX = 60;
 // logged-in user (private/), trending the public one: the add-on always loads the private one, with its login.
 const PROXY_RE = /^(\/index\.php)?\/apps\/integration_giphy\/(private\/)?gif\/direct(\/[A-Za-z0-9._%-]+){6}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-
-export function giphyConsent() {
-  return Services.prefs.getBoolPref(CONSENT_PREF, false);
-}
-
-export function setGiphyConsent(on) {
-  Services.prefs.setBoolPref(CONSENT_PREF, Boolean(on));
-}
 
 /** The GIF source to use: "server", "giphy" (key set; consent is asked in the picker) or "" (none). */
 export function pickGifSource(serverHasGiphy, giphyKey) {
@@ -142,114 +134,142 @@ export function giphyGifs(json, offset, testHost = false) {
   return { items, next: offset + items.length < total && items.length ? offset + items.length : null };
 }
 
-export const GifMethods = {
+export class GifService {
+  #client;
+  #prefs;
+  #settings;
+  #files;
+  #media;
+  #live;
+  #providers = null; // {at, on}
+  #cache = new Map(); // page key -> {at, page}
+
+  /**
+   * prefs: {bool, string} of the platform. settings: {giphyKey(), giphyRating()}. files: the FileService (the
+   * upload of a sent GIF). media: the image cache of the platform. live(): true while the account is connected.
+   */
+  constructor({ client, prefs, settings, files, media, live }) {
+    this.#client = client;
+    this.#prefs = prefs;
+    this.#settings = settings;
+    this.#files = files;
+    this.#media = media;
+    this.#live = live;
+  }
+
+  #consent() {
+    return this.#prefs.bool(GIPHY_CONSENT_PREF, false);
+  }
+
+  #giphyKey() {
+    return String(this.#settings.giphyKey() || "").trim();
+  }
+
   /** True when the Nextcloud server offers the GIPHY search (cached 10 minutes). */
-  async _serverHasGiphy() {
-    if (this._gifProviders && Date.now() - this._gifProviders.at < PROVIDERS_TTL) {
-      return this._gifProviders.on;
+  async #serverHasGiphy() {
+    if (this.#providers && Date.now() - this.#providers.at < PROVIDERS_TTL) {
+      return this.#providers.on;
     }
     let on;
     try {
-      const { data } = await this._api.ocs("GET", "/ocs/v2.php/search/providers");
-      on = Array.isArray(data) && data.some(p => p?.id === PROVIDER);
+      const providers = await this.#client.searchProviders();
+      on = providers.some(p => p?.id === PROVIDER);
     } catch (e) {
       on = false; // no unified search: no server GIFs
     }
-    this._gifProviders = { at: Date.now(), on };
+    this.#providers = { at: Date.now(), on };
     return on;
-  },
+  }
 
-  async gifSource() {
-    if (!this.connected || !this._api) {
+  /** The GIF source to use: "server", "giphy" or "" (none, or not connected). */
+  async source() {
+    if (!this.#live()) {
       return "";
     }
-    return pickGifSource(await this._serverHasGiphy(), String(this.getString("giphyKey") || "").trim());
-  },
+    return pickGifSource(await this.#serverHasGiphy(), this.#giphyKey());
+  }
+
+  /** A page from memory, or load(): the same page again within ttl sends no request. */
+  async #page(key, ttl, load) {
+    if (key.includes(":giphy:") && !this.#consent()) {
+      throw new TalkError("client", 0, "GIPHY search is not enabled."); // also not from memory
+    }
+    const hit = this.#cache.get(key);
+    if (hit && Date.now() - hit.at < ttl) {
+      return hit.page;
+    }
+    const page = await load();
+    this.#cache.delete(key);
+    this.#cache.set(key, { at: Date.now(), page });
+    while (this.#cache.size > CACHE_MAX) {
+      this.#cache.delete(this.#cache.keys().next().value); // the oldest
+    }
+    return page;
+  }
 
   /**
    * One page of GIFs for the search text. cursor: null for the first page.
    *
    * @returns {Promise<{items: object[], next: any}>}
    */
-  /** A page from memory, or load(): the same page again within ttl sends no request. */
-  async _gifPage(key, ttl, load) {
-    if (key.includes(":giphy:") && !giphyConsent()) {
-      throw new TalkError("client", 0, "GIPHY search is not enabled."); // also not from memory
-    }
-    const cache = (this._gifCache ||= new Map());
-    const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < ttl) {
-      return hit.page;
-    }
-    const page = await load();
-    cache.delete(key);
-    cache.set(key, { at: Date.now(), page });
-    while (cache.size > CACHE_MAX) {
-      cache.delete(cache.keys().next().value); // the oldest
-    }
-    return page;
-  },
-
-  async searchGifs(source, term, cursor = null) {
+  async search(source, term, cursor = null) {
     term = String(term || "")
       .trim()
       .slice(0, 100);
     if (!term) {
       return { items: [], next: null };
     }
-    return this._gifPage(`search:${source}:${cursor}:${term}`, SEARCH_TTL, () =>
-      this._searchGifs(source, term, cursor),
-    );
-  },
+    return this.#page(`search:${source}:${cursor}:${term}`, SEARCH_TTL, () => this.#search(source, term, cursor));
+  }
 
-  async _searchGifs(source, term, cursor) {
+  async #search(source, term, cursor) {
     if (source === "giphy") {
-      return this._giphyPage("search", { q: term }, cursor);
+      return this.#giphyPage("search", { q: term }, cursor);
     }
     if (source === "server") {
       const query = { term, limit: PAGE };
       if (cursor !== null) {
         query.cursor = cursor;
       }
-      const { data } = await this._api.ocs("GET", `/ocs/v2.php/search/providers/${PROVIDER}/search`, { query });
-      return serverGifs(data, this._server);
+      const data = await this.#client.search(PROVIDER, query);
+      return serverGifs(data, this.#client.server);
     }
     return { items: [], next: null };
-  },
+  }
 
   /**
    * One page of the popular GIFs (GIPHY "trending"). cursor: null for the first page.
    *
    * @returns {Promise<{items: object[], next: any}>}
    */
-  async trendingGifs(source, cursor = null) {
+  async trending(source, cursor = null) {
     if (source === "server") {
-      return this._gifPage(`trending:server:${cursor}`, TRENDING_TTL, async () => {
+      return this.#page(`trending:server:${cursor}`, TRENDING_TTL, async () => {
         const query = { cursor: Number(cursor) || 0, limit: PAGE };
-        const { data } = await this._api.ocs("GET", TRENDING, { query });
-        return serverTrending(data, this._server, cursor);
+        const data = await this.#client.giphyTrending(query);
+        return serverTrending(data, this.#client.server, cursor);
       });
     }
     if (source === "giphy") {
-      return this._gifPage(`trending:giphy:${cursor}`, TRENDING_TTL, () => this._giphyPage("trending", {}, cursor));
+      return this.#page(`trending:giphy:${cursor}`, TRENDING_TTL, () => this.#giphyPage("trending", {}, cursor));
     }
     return { items: [], next: null };
-  },
+  }
 
   /** One page of the GIPHY API (endpoint "search" or "trending"), only after the user's consent. */
-  async _giphyPage(endpoint, params, cursor) {
-    if (!giphyConsent()) {
+  async #giphyPage(endpoint, params, cursor) {
+    if (!this.#consent()) {
       throw new TalkError("client", 0, "GIPHY search is not enabled.");
     }
-    const key = String(this.getString("giphyKey") || "").trim();
     const offset = Number(cursor) || 0;
-    const url = new URL(`${Services.prefs.getStringPref(BASE_PREF, "") || GIPHY}/v1/gifs/${endpoint}`);
+    const testBase = this.#prefs.string(BASE_PREF, "");
+    const url = new URL(`${testBase || GIPHY}/v1/gifs/${endpoint}`);
     for (const [k, v] of Object.entries({
-      api_key: key,
+      api_key: this.#giphyKey(),
       ...params,
       limit: PAGE,
       offset,
-      rating: this.getString("giphyRating") || "g",
+      rating: this.#settings.giphyRating() || "g",
     })) {
       url.searchParams.set(k, String(v));
     }
@@ -257,33 +277,34 @@ export const GifMethods = {
     if (!res.ok) {
       throw new TalkError("client", res.status, `GIPHY answered HTTP ${res.status}. Check your API key.`);
     }
-    return giphyGifs(await res.json(), offset, Boolean(Services.prefs.getStringPref(BASE_PREF, "")));
-  },
+    return giphyGifs(await res.json(), offset, Boolean(testBase));
+  }
 
-  _loadGif(item) {
+  #load(item) {
     if (item.source === "server") {
-      return this._api.fetchFile(item.path, { maxBytes: MAX_BYTES });
+      return this.#client.download(item.path, { maxBytes: MAX_BYTES });
     }
-    if (item.source === "giphy" && giphyConsent()) {
-      return fetchPublicImage(item.url, MAX_BYTES);
+    if (item.source === "giphy" && this.#consent()) {
+      return this.#media.fetchPublic(item.url, MAX_BYTES);
     }
     return Promise.reject(new Error("GIF source not available"));
-  },
+  }
 
-  gifImageURL(item) {
-    return mediaURL(this._gifKey(item), () => this._loadGif(item));
-  },
+  #key(item) {
+    return `gif:${item.source}:${this.#client.server}:${item.id}`;
+  }
 
-  _gifKey(item) {
-    return `gif:${item.source}:${this._server}:${item.id}`;
-  },
+  /** The URL of the GIF (image cache). */
+  imageURL(item) {
+    return this.#media.url(this.#key(item), () => this.#load(item));
+  }
 
   /** A GIF for the input card: upload to <attachment folder>/GIFs. The picker's copy is used (no new download). */
-  _prepareGif(item) {
-    return this._prepareOwnImage({
+  prepare(item) {
+    return this.#files.prepareOwnImage({
       sub: "GIFs",
       name: gifFileName(item),
-      load: () => mediaBytes(this._gifKey(item), () => this._loadGif(item)),
+      load: () => this.#media.bytes(this.#key(item), () => this.#load(item)),
     });
-  },
-};
+  }
+}

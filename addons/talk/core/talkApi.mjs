@@ -1,9 +1,10 @@
 /*
- * Minimal OCS/REST client for Nextcloud Talk.
+ * The HTTP transport to one Nextcloud server: OCS, WebDAV and file downloads. TalkClient (talkClient.mjs) gives the
+ * Talk endpoints on top of it.
  * - Basic auth with the Nextcloud login and an app password. No cookies (credentials: "omit").
  * - Exception: the call API needs a Nextcloud session (Talk keeps the call session in it). These requests use a
- *   CookieJar in memory (one for each call) and a channel with LOAD_ANONYMOUS, so the session cookies never go into
- *   Thunderbird's cookie store and never to another request.
+ *   CookieJar in memory (one for each call) and the sessionFetch of the platform, which keeps the session cookies out
+ *   of the application's cookie store and away from other requests.
  * - Throws TalkError with kind: "auth" (401, never retry), "network" (retry later), "client" (4xx), "server" (5xx).
  * - Never logs request bodies or headers.
  */
@@ -89,13 +90,18 @@ export function randomReferenceId() {
 const BACKGROUND_SLOTS = 3; // connections for background requests (see TalkApi._fetch)
 
 export class TalkApi {
-  constructor(server, user, password) {
+  /**
+   * sessionFetch(url, init): the requests with a CookieJar. It sends init.headers.Cookie and gives the Set-Cookie
+   * values of the answer ({status, ok, statusText, headers: {get}, setCookies, json, text}).
+   */
+  constructor(server, user, password, { sessionFetch = null } = {}) {
     this.server = normalizeServer(server);
     if (!this.server) {
       throw new TalkError("config", 0, "Set the server address (https://…) in the account settings.");
     }
     this._origin = new URL(this.server).origin;
     this._auth = basicAuth(user, password);
+    this._sessionFetch = sessionFetch;
   }
 
   /**
@@ -156,7 +162,7 @@ export class TalkApi {
 
     let res;
     try {
-      res = jar ? await this._sessionFetch(url, init, jar) : await this._fetch(url, init, background);
+      res = jar ? await this._jarFetch(url, init, jar) : await this._fetch(url, init, background);
     } catch (e) {
       if (e.name === "AbortError") {
         throw e;
@@ -191,7 +197,10 @@ export class TalkApi {
   }
 
   /** A request with the cookies of jar. Its Set-Cookie answers go into jar only. */
-  async _sessionFetch(url, init, jar) {
+  async _jarFetch(url, init, jar) {
+    if (!this._sessionFetch) {
+      throw new TypeError("no session transport");
+    }
     this.open = (this.open || 0) + 1;
     try {
       const headers = { ...init.headers };
@@ -199,7 +208,7 @@ export class TalkApi {
       if (cookie) {
         headers.Cookie = cookie;
       }
-      const res = await (this._sessionTransport || channelFetch)(String(url), { ...init, headers });
+      const res = await this._sessionFetch(String(url), { ...init, headers });
       jar.store(res.setCookies);
       return res;
     } finally {
@@ -462,77 +471,4 @@ export class CookieJar {
   get size() {
     return this._cookies.size;
   }
-}
-
-/**
- * fetch() cannot send a Cookie header or read Set-Cookie. A channel can. LOAD_ANONYMOUS: Thunderbird adds no
- * cookies of its own store and stores none. No redirects (the login must not go to another URL).
- *
- * @returns {Promise<{status, ok, statusText, headers: {get}, setCookies: string[], json, text}>}
- */
-function channelFetch(url, { method, headers, body, signal }) {
-  const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException("Aborted", "AbortError"));
-      return;
-    }
-    const ch = NetUtil.newChannel({ uri: url, loadUsingSystemPrincipal: true }).QueryInterface(Ci.nsIHttpChannel);
-    ch.loadFlags |= Ci.nsIRequest.LOAD_ANONYMOUS | Ci.nsIRequest.LOAD_BYPASS_CACHE | Ci.nsIRequest.INHIBIT_CACHING;
-    ch.redirectionLimit = 0;
-    const { "Content-Type": type, ...rest } = headers;
-    if (body !== undefined) {
-      const stream = Cc["@mozilla.org/io/string-input-stream;1"].createInstance(Ci.nsIStringInputStream);
-      stream.setUTF8Data(body);
-      ch.QueryInterface(Ci.nsIUploadChannel2).explicitSetUploadStream(stream, type || "", -1, method, false);
-    } else {
-      ch.requestMethod = method;
-    }
-    for (const [k, v] of Object.entries(rest)) {
-      ch.setRequestHeader(k, v, false);
-    }
-    const onAbort = () => ch.cancel(Cr.NS_BINDING_ABORTED);
-    signal?.addEventListener("abort", onAbort, { once: true });
-    NetUtil.asyncFetch(ch, (stream, status) => {
-      signal?.removeEventListener("abort", onAbort);
-      if (signal?.aborted) {
-        reject(new DOMException("Aborted", "AbortError"));
-        return;
-      }
-      let code;
-      try {
-        code = ch.responseStatus;
-      } catch (e) {
-        reject(new TypeError(`channel status 0x${(status >>> 0).toString(16)}`));
-        return;
-      }
-      let text = "";
-      try {
-        text = NetUtil.readInputStreamToString(stream, stream.available(), { charset: "UTF-8" });
-      } catch (e) {
-        // empty body
-      }
-      const setCookies = [];
-      const values = new Map();
-      ch.visitResponseHeaders({
-        visitHeader(name, value) {
-          const key = name.toLowerCase();
-          if (key === "set-cookie") {
-            setCookies.push(...value.split("\n"));
-          } else {
-            values.set(key, value);
-          }
-        },
-      });
-      resolve({
-        status: code,
-        ok: code >= 200 && code < 300,
-        statusText: ch.responseStatusText,
-        headers: { get: name => values.get(String(name).toLowerCase()) ?? null },
-        setCookies,
-        text: async () => text,
-        json: async () => JSON.parse(text),
-      });
-    });
-  });
 }

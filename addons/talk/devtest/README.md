@@ -45,7 +45,7 @@ The fake media server works for two people only.
 ## Benchmark and parity check
 
 Both scripts build the add-on of a git ref and measure it with the lab of the working tree, so two refs are measured
-in the same way. The fake server runs with `--bench`: fixed message times and "Bench Room" (200 messages with a quote,
+in the same way. The ref `worktree` is the add-on of the working tree, with the changes that are not committed. The fake server runs with `--bench`: fixed message times and "Bench Room" (200 messages with a quote,
 code, reactions and a thread). Run them in the dev container, with no other lab running.
 
 ```sh
@@ -69,7 +69,8 @@ takes about 8 minutes: 5 minutes idle (`--idle`) and 1 minute of scripted load (
 | `idle`, `load`  | Requests, kB in and out, and the CPU time of the Thunderbird processes, with a breakdown.           |
 | `memoryMB`      | After the load and a garbage collection: RSS of the main process, PSS of all processes.             |
 
-`parity.py record` writes `run/parity/<commit>/`. `compare` writes a difference picture of each state and
+The probes (the JavaScript in the scripts) use the public names of the add-on first, and the old private names for
+older refs. `parity.py record` writes `run/parity/<commit>/` (or `run/parity/worktree/`). `compare` writes a difference picture of each state and
 `report.json`. Record both refs on the same day.
 
 ## Run Thunderbird manually

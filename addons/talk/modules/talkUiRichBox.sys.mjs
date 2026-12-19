@@ -5,7 +5,14 @@
  * Thunderbird's send (sendMsg, resetInput) and its typing notifications work without change. Code that sets the
  * value (the edit of a message) changes the box too. Markdown that you type becomes its format at once.
  */
-import { blockShortcut, fenceOf, inlineShortcut, markdownOf, mentionNode, parseMarkdown } from "./talkRichText.sys.mjs";
+import {
+  blockShortcut,
+  fenceOf,
+  inlineShortcut,
+  markdownOf,
+  mentionNode,
+  parseMarkdown,
+} from "../core/talkRichText.mjs";
 import { h, signalOf, talkConvOf } from "./talkUiCommon.sys.mjs";
 
 // Keys that scroll the messages when the box is empty, as in Thunderbird's own text box.
@@ -34,7 +41,7 @@ function htmlOf(doc, trees) {
   return holder.innerHTML;
 }
 
-const labelsOf = view => (talkConvOf(view._conv)?._mentions || []).map(p => p.label);
+const labelsOf = view => (talkConvOf(view._conv)?.pickedMentions || []).map(p => p.label);
 
 /** The element of tag that contains the node, inside box, or null. */
 function within(box, n, tag) {

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { office } from "./lib/office.mjs";
 import { fakeTalk } from "./lib/talk.mjs";
 import { loadEmoji, searchEmoji } from "../modules/talkEmoji.sys.mjs";
-import { emojiNameProblem, parseEmojiList, splitCustomEmoji } from "../modules/talkCustomEmoji.sys.mjs";
+import { emojiNameProblem, parseEmojiList, splitCustomEmoji } from "../core/talkCustomEmoji.mjs";
 
 const FOLDER = "/remote.php/dav/files/me/Team/Emoji";
 const CUSTOM_PREF = "extensions.nctalk.customEmoji";
@@ -68,20 +68,20 @@ function emojiFiles(talk) {
 test("custom emoji: no folder, or the preference off: none, and no request", async () => {
   Services.prefs.setBoolPref(CUSTOM_PREF, true);
   const { acc, talk } = await office({ options: { emojiFolder: "" } });
-  assert.ok(!acc.hasCustomEmoji());
-  assert.equal((await acc.customEmoji()).size, 0);
+  assert.ok(!acc.emoji.available());
+  assert.equal((await acc.emoji.list()).size, 0);
   assert.equal(talk.requests.filter(r => r.path.startsWith("/remote.php/dav/")).length, 0);
   Services.prefs.setBoolPref(CUSTOM_PREF, false);
   const soon = await office({ options: { emojiFolder: "/Team/Emoji/" } });
-  assert.ok(!soon.acc.hasCustomEmoji(), "coming soon: the preference is off by default");
+  assert.ok(!soon.acc.emoji.available(), "coming soon: the preference is off by default");
 });
 
 test("custom emoji: add the record first, then the image; never an existing name; delete only your own", async () => {
   const { acc, talk } = await emojiOffice();
   emojiFiles(talk);
-  assert.equal((await acc.customEmoji(true)).size, 2);
+  assert.equal((await acc.emoji.list(true)).size, 2);
   const from = talk.requests.length;
-  await acc.addCustomEmoji("dance", "png", new Uint8Array([1, 2, 3]));
+  await acc.emoji.add("dance", "png", new Uint8Array([1, 2, 3]));
   const puts = talk.requests
     .slice(from)
     .filter(r => r.method === "PUT")
@@ -89,11 +89,11 @@ test("custom emoji: add the record first, then the image; never an existing name
   assert.deepEqual(puts, ["/dance.json", "/dance.png"]);
   const record = JSON.parse(new TextDecoder().decode(talk.files.get(`${FOLDER}/dance.json`).bytes));
   assert.equal(record.addedBy, "me", "the record names you");
-  await assert.rejects(acc.addCustomEmoji("kfparrot", "gif", new Uint8Array([1])), /exists/);
-  await assert.rejects(acc.addCustomEmoji("big", "png", new Uint8Array(300 * 1024)), /256/);
-  assert.ok(await acc.isMyCustomEmoji("dance"));
-  assert.ok(!(await acc.isMyCustomEmoji("kfblob")));
-  await assert.rejects(acc.deleteCustomEmoji("kfblob"), "another person's emoji");
+  await assert.rejects(acc.emoji.add("kfparrot", "gif", new Uint8Array([1])), /exists/);
+  await assert.rejects(acc.emoji.add("big", "png", new Uint8Array(300 * 1024)), /256/);
+  assert.ok(await acc.emoji.isMine("dance"));
+  assert.ok(!(await acc.emoji.isMine("kfblob")));
+  await assert.rejects(acc.emoji.remove("kfblob"), "another person's emoji");
   assert.ok(talk.files.has(`${FOLDER}/kfblob.png`));
 });
 
@@ -103,7 +103,7 @@ test("a missing custom emoji folder is remembered: one request, not one for each
   const answers = [];
   for (let i = 0; i < 3; i++) {
     answers.push(
-      await acc.customEmoji().then(
+      await acc.emoji.list().then(
         () => "list",
         e => e.status,
       ),
@@ -111,5 +111,5 @@ test("a missing custom emoji folder is remembered: one request, not one for each
   }
   assert.equal(finds(), 1, "the start asked one time");
   assert.deepEqual(answers, [404, 404, 404]);
-  assert.ok(acc.customEmojiMissing());
+  assert.ok(acc.emoji.missing());
 });

@@ -4,7 +4,7 @@ states, and a comparison of two records.
 Usage: python3 -I devtest/parity.py record [--ref REF]
        python3 -I devtest/parity.py compare BASE CANDIDATE [--tolerance 24] [--max-ratio 0.0005]
 
-record: builds the add-on of the git ref (default: HEAD) and writes devtest/run/parity/<commit>/: one PNG for each
+record: builds the add-on of the git ref (default: HEAD; "worktree": the working tree) and writes devtest/run/parity/<commit>/: one PNG for each
 state (the window with its open popups), layout.json (size, position and computed colours of the key elements, and
 the areas that change by themselves, for example videos) and meta.json.
 compare: BASE and CANDIDATE are git refs with a record, or the names of record folders. The pixel comparison runs in a headless Thunderbird (canvas);
@@ -226,7 +226,11 @@ resolve(tip.state === "open");
         """
 closePopups();
 doc.getElementById("contactlistbox").scrollTop = 0;
-acc._events?.clear();
+// The meeting of this state is new: no cached events (before step 4: acc._events).
+if (acc.events) {
+  const { EventService } = ChromeUtils.importESModule("resource://nctalk/core/talkEvents.mjs");
+  acc.events = new EventService({ client: acc._client, signal: new AbortController().signal, live: () => true, log: acc.log });
+} else acc._events?.clear();
 await select(conv("GroupTeam1")); // the card loads when the conversation is selected
 const view = await ready(BENCH);
 const card = doc.getElementById("nctalk-meeting");
@@ -348,7 +352,8 @@ def folder_of(ref):
     """The record folder of a git ref, or a folder in devtest/run/parity/ by its name (a kept copy of a record)."""
     if os.path.isfile(os.path.join(OUT, ref, "layout.json")):
         return os.path.join(OUT, ref)
-    return os.path.join(OUT, lab.commit_of(ref)[:7])
+    commit = lab.commit_of(ref)
+    return os.path.join(OUT, commit if commit == lab.WORKTREE else commit[:7])
 
 
 def save_png(path, b64):
@@ -360,14 +365,47 @@ def capture(s, kind):
     return s.js(CAPTURE, kind, KEYS, MASKS, POPUPS)
 
 
+# The call helpers of the e2e tests use the names of the current add-on. For an add-on before step 4 (no
+# acc.calls), these names point to the old members, and ALEX_BEFORE_4 makes alex's call.
+OLD_NAMES = """
+if (!acc.calls) {
+  acc.rooms = acc._rooms;
+  acc.calls = { start: (t, o) => acc.startCall(t, o), isRinging: t => acc.isRinging(t) };
+  resolve(true);
+} else resolve(false);
+"""
+
+ALEX_BEFORE_4 = """
+const [token, video] = args;
+const { TalkApi } = ChromeUtils.importESModule("resource://nctalk/modules/talkApi.sys.mjs");
+const fake = {
+  _api: new TalkApi(acc._server, "alex", "test-password-not-real"),
+  _server: acc._server,
+  _rooms: new Map([[token, acc._rooms.get(token)]]),
+  _callConfig: {},
+  _myName: "Alex Example",
+  _myId: "alex",
+  LOG() {},
+  _stopRing() {},
+  _userAvatar: () => Promise.reject(new Error("no avatar in this test")),
+  callAbilityFor: () => ({ start: true, join: true, audio: true, video: true, reason: "" }),
+};
+const s = new C.CallSession(fake, token, { video });
+s.window = Services.ww.openWindow(null, "chrome://nctalkcall/content/call.html?session=" + s.id, "alex-" + s.id,
+  "chrome,dialog=no,width=640,height=400", null);
+resolve(s.id);
+"""
+
+
 def call_states(s):
     """A video call with "alex" in which alex shares the screen (the presenting layout), then the ring window."""
     import test_calls as calls  # the call helpers of the e2e tests (the second login "alex", the screen share)
 
     out = {}
+    old = s.js(OLD_NAMES)
     dm = s.js(calls.CALL + "resolve(dm);")
-    s.js(calls.CALL + "acc.startCall(dm, { video: true }); resolve(true);")
-    alex = s.js(calls.CALL + calls.ALEX, dm, True)
+    s.js(calls.CALL + "acc.calls.start(dm, { video: true }); resolve(true);")
+    alex = s.js(calls.CALL + (ALEX_BEFORE_4 if old else calls.ALEX), dm, True)
     calls.wait_connected(s)
     s.js(calls.CALL + calls.SHARE_SCREEN, alex)
     calls.wait_for(
@@ -389,7 +427,7 @@ resolve(true);
     s.js(calls.CALL + calls.CLOSE_ALL)
     s.server("/_test/endcall", {"token": dm})
     s.server("/_test/push", {"raw": "notify_notification"})
-    calls.wait_for(s, "resolve(!acc._rooms.get(dm).hasCall && !C.activeCall());")
+    calls.wait_for(s, "resolve(!acc.rooms.get(dm).hasCall && !C.activeCall());")
     s.server("/_test/ring", {"token": dm, "actor": "alex"})
     calls.wait_for(s, calls.RINGING)
     time.sleep(1.5)
@@ -417,7 +455,11 @@ def record(ref):
         tb = lab.Thunderbird(profile)
         s = tb.session
         lab.connect(s)
-        s.js("for (let i = 0; i < 1200 && !acc._tickTimer; i++) await sleep(100); resolve(true);", timeout=180000)
+        s.js(
+            "const started = () => acc.sync?.started || !!acc._tickTimer;"
+            " for (let i = 0; i < 1200 && !started(); i++) await sleep(100); resolve(true);",
+            timeout=180000,
+        )
         s.js(f"win.resizeTo({WIDTH}, {HEIGHT}); await sleep(800); resolve(true);")
         head = f"const POPUPS = {json.dumps(POPUPS)};\nconst BENCH = {json.dumps(BENCH_ROOM)};\n" + VIEW_READY
         for name, kind, script in STATES:

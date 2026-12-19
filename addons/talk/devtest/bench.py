@@ -40,7 +40,7 @@ const [want] = args;
 const talk = IMServices.accounts.getAccounts().find(a => a.protocol.id === "prpl-nctalk");
 const win = Services.wm.getMostRecentWindow("mail:3pane");
 const items = () => win.document.getElementById("conversationsGroup")?.contacts?.length || 0;
-const done = () => talk.prplAccount?.wrappedJSObject?._tickTimer; // the start is done when the first tick is planned
+const done = () => { const a = talk.prplAccount?.wrappedJSObject; return a?.sync?.started || a?._tickTimer; }; // the start is done
 const process = Date.now() - Services.startup.getStartupInfo().process.getTime();
 const t0 = Date.now();
 talk.connect();
@@ -58,8 +58,9 @@ resolve({ thunderbirdMs: process, connectedMs: connected - t0, listMs: listed - 
 
 # The number of list items after the start, and whether the start is done.
 PROBE_SETTLED = """
-for (let i = 0; i < 1200 && !acc._tickTimer; i++) await sleep(100);
-resolve({ done: !!acc._tickTimer, items: doc.getElementById("conversationsGroup").contacts.length });
+const started = () => acc.sync?.started || !!acc._tickTimer;
+for (let i = 0; i < 1200 && !started(); i++) await sleep(100);
+resolve({ done: started(), items: doc.getElementById("conversationsGroup").contacts.length });
 """
 
 # Last bubbles of a view: does one hold the text?
@@ -369,7 +370,7 @@ def run(xpi, n, args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--ref", default="HEAD", help="the git ref of the add-on (default: HEAD)")
+    ap.add_argument("--ref", default="HEAD", help=f"the git ref of the add-on (default: HEAD), or {lab.WORKTREE}")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--idle", type=int, default=300, help="seconds of the idle measurement")
     ap.add_argument("--load", type=int, default=60, help="seconds of the scripted load")
@@ -393,7 +394,8 @@ def main():
         "median": median(runs),
         "runs": runs,
     }
-    name = os.path.join(OUT, f"{commit[:7]}-{time.strftime('%Y%m%d-%H%M%S')}.json")
+    label = commit if commit == lab.WORKTREE else commit[:7]
+    name = os.path.join(OUT, f"{label}-{time.strftime('%Y%m%d-%H%M%S')}.json")
     with open(name, "w") as f:
         json.dump(result, f, indent=1, ensure_ascii=False)
     print(json.dumps(result["median"], indent=1, ensure_ascii=False))

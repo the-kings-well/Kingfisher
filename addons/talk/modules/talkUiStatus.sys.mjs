@@ -2,9 +2,10 @@
  * Your Nextcloud status at the top of the Chat tab, in place of Thunderbird's own status (green dot and the
  * "Available" text field, which Nextcloud does not know). A click opens a menu with Nextcloud's statuses and
  * messages, as on the Nextcloud web page. Also: Do not disturb mutes Thunderbird's chat pop-ups and sounds for Talk.
- * Part of the window integration, see talkUi.sys.mjs. The requests are in talkStatus.sys.mjs.
+ * Part of the window integration, see talkUi.sys.mjs. The requests are in StatusService (core/talkStatus.mjs).
  */
 import { IMServices } from "resource:///modules/IMServices.sys.mjs";
+import { talkAccountOf } from "./talkAccount.sys.mjs";
 import {
   CLEAR_AFTER,
   MESSAGE_MAX,
@@ -12,8 +13,9 @@ import {
   STATUS_LABELS,
   STATUS_TYPES,
   clearAtLabel,
-} from "./talkStatus.sys.mjs";
+} from "../core/talkStatus.mjs";
 import { PRPL, h, setAttr, signalOf } from "./talkUiCommon.sys.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 /** Status names in the menu, with a coloured symbol (Nextcloud's colours). */
 const MENU_ITEMS = {
@@ -35,9 +37,8 @@ function statusAccounts() {
       if (a.protocol?.id !== PRPL || !a.connected) {
         continue;
       }
-      const p = a.prplAccount;
-      const acc = p?.wrappedJSObject || p;
-      if (acc?._statusOn?.()) {
+      const acc = talkAccountOf(a);
+      if (acc?.userStatus?.on) {
         out.push(acc);
       }
     } catch (e) {
@@ -107,7 +108,7 @@ export function updateStatusBar(win) {
       b.dataset.account = id;
       b.addEventListener("click", () => openStatusMenu(win, acc, b));
     }
-    const st = acc._ownStatus;
+    const st = acc.userStatus?.own;
     const { label, title } = statusText(st);
     const prefix = accounts.length > 1 ? `${acc.name}: ` : "";
     b.querySelector(".nctalk-status-label").textContent = prefix + label;
@@ -120,7 +121,7 @@ export function updateStatusBar(win) {
 
 /** Show an error on the button for a few seconds (the request failed). */
 function flashError(win, button, e) {
-  console.error("nctalk: status", e);
+  log.error("status", e);
   const label = button.querySelector(".nctalk-status-label");
   const old = label.textContent;
   button.setAttribute("nctalk-error", "true");
@@ -160,17 +161,17 @@ function openStatusMenu(win, acc, button) {
       e => flashError(win, button, e),
     );
   };
-  const st = acc._ownStatus || {};
+  const st = acc.userStatus?.own || {};
   const items = [];
   for (const type of STATUS_TYPES) {
-    if (type === "busy" && !acc._userStatusCaps?.supports_busy) {
+    if (type === "busy" && !acc.userStatus?.supportsBusy) {
       continue;
     }
     const [sym, text] = MENU_ITEMS[type];
     const mi = menuitem(
       doc,
       `${sym}  ${text}`,
-      run(() => acc._setStatusType(type)),
+      run(() => acc.userStatus.setType(type)),
       { type: "radio", name: "nctalk-status" },
     );
     mi.toggleAttribute("checked", st.status === type);
@@ -185,16 +186,16 @@ function openStatusMenu(win, acc, button) {
       menuitem(
         doc,
         `↩  Back to: ${what}`,
-        run(() => acc._revertStatus()),
+        run(() => acc.userStatus.revert()),
         { "nctalk-item": "revert" },
       ),
     );
   }
-  for (const p of acc._predefined || []) {
+  for (const p of acc.userStatus?.predefined || []) {
     const mi = menuitem(
       doc,
       `${p.icon}  ${p.message}`,
-      run(() => acc._setPredefinedMessage(p.id)),
+      run(() => acc.userStatus.setPredefinedMessage(p.id)),
       { "nctalk-item": `pre:${p.id}` },
     );
     const when = clearAtLabel(p.clearAt);
@@ -203,8 +204,8 @@ function openStatusMenu(win, acc, button) {
     }
     items.push(mi);
   }
-  if (!acc._predefined) {
-    acc._fetchPredefined(); // for the next time
+  if (!acc.userStatus?.predefined) {
+    acc.userStatus?.loadPredefined(); // for the next time
   }
   items.push(doc.createXULElement("menuseparator"));
   items.push(
@@ -213,7 +214,7 @@ function openStatusMenu(win, acc, button) {
   const clear = menuitem(
     doc,
     "Clear status message",
-    run(() => acc._clearMessage()),
+    run(() => acc.userStatus.clearMessage()),
     { "nctalk-item": "clear" },
   );
   if (!st.message && !st.icon) {
@@ -233,7 +234,7 @@ function openCustomPanel(win, acc, button) {
   panel.id = "nctalk-status-panel";
   panel.setAttribute("type", "arrow");
   panel.setAttribute("tooltip", "aHTMLTooltip"); // the titles of the HTML items in the panel
-  const st = acc._ownStatus || {};
+  const st = acc.userStatus?.own || {};
   const icon = h(doc, "input", {
     class: "nctalk-sp-icon",
     type: "text",
@@ -291,7 +292,7 @@ function openCustomPanel(win, acc, button) {
   const submit = () => {
     error.textContent = "";
     setBtn.disabled = true;
-    acc._setCustomMessage(icon.value, text.value, clearList.value || "none").then(
+    acc.userStatus.setCustomMessage(icon.value, text.value, clearList.value || "none").then(
       () => {
         panel.hidePopup();
         updateStatusBar(win);
@@ -299,7 +300,7 @@ function openCustomPanel(win, acc, button) {
       e => {
         setBtn.disabled = false;
         error.textContent = e?.kind === "client" && e?.message ? e.message : "Could not set the message.";
-        console.error("nctalk: status message", e);
+        log.error("status message", e);
       },
     );
   };
@@ -338,7 +339,7 @@ export function setupStatusBar(win, st) {
     try {
       updateStatusBar(win);
     } catch (e) {
-      console.error("nctalk: status bar", e);
+      log.error("status bar", e);
     }
   };
   st.statusObserver = { observe: () => win.setTimeout(redraw, 0) };
@@ -374,23 +375,17 @@ let notifOrig = null;
 function talkAccountOfMessage(msg) {
   const conv = msg?.conversation;
   for (const c of [conv, conv?.target]) {
-    const r = c?.wrappedJSObject || c;
-    if (r?._account?._muted) {
-      return r._account;
+    if (c?.talkAccount?.isMuted) {
+      return c.talkAccount;
     }
   }
-  const a = conv?.account;
-  if (a?.protocol?.id === PRPL) {
-    const p = a.prplAccount;
-    return p?.wrappedJSObject || p || null;
-  }
-  return null;
+  return talkAccountOf(conv?.account);
 }
 
 /** True: Thunderbird must not show a pop-up or play a sound for this message (Nextcloud: Do not disturb). */
 export function mutedMessage(msg) {
   try {
-    return !!talkAccountOfMessage(msg)?._muted?.();
+    return !!talkAccountOfMessage(msg)?.isMuted?.();
   } catch (e) {
     return false;
   }
@@ -417,7 +412,7 @@ export function installDndFilter() {
       return fn.call(this, msg, ...rest);
     };
   } catch (e) {
-    console.error("nctalk: chat notifications", e);
+    log.error("chat notifications", e);
   }
 }
 

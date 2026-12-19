@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SERVER, fakeTalk } from "./lib/talk.mjs";
 import { settle } from "./lib/clock.mjs";
-import { TalkApi, davPath, isUserAvatarPath, normalizeServer, userAvatarPath } from "../modules/talkApi.sys.mjs";
+import { TalkApi, davPath, isUserAvatarPath, normalizeServer, userAvatarPath } from "../core/talkApi.mjs";
 
 const refusedAll = async (calls, talk) => {
   const before = talk.requests.length;

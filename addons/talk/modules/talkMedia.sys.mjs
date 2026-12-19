@@ -6,13 +6,14 @@
  * <profile>/nctalk-media (api/implementation.js) and writes downloaded images there.
  * The folder is emptied when the add-on starts and stops, and it never holds more than MAX_BYTES.
  * Exception: the sub-folder "avatars" (pictures of people and rooms, never chat images) stays between starts,
- * so the chat list shows them at once. It holds at most AVATAR_MAX_BYTES, entries older than 30 days go.
+ * so the chat list shows them at once. It holds at most AVATAR_MAX_BYTES, entries older than 30 days go. It also
+ * keeps "no picture" (Talk's generated SVG avatars are refused), so that each start does not ask for them again.
  * Files are named by a hash of their source, never by the original name.
  */
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
+import { IMAGE_TYPES, MEDIA_MAX } from "../core/talkImages.mjs";
 
-export const IMAGE_TYPES = new Set(["image/gif", "image/png", "image/jpeg", "image/webp"]);
-export const MEDIA_MAX = 8 * 1024 * 1024;
+export { IMAGE_TYPES, MEDIA_MAX };
 
 export const MEDIA_DIR_NAME = "nctalk-media";
 const MAX_BYTES = 150 * 1024 * 1024;
@@ -82,13 +83,16 @@ function pruneAvatars(index, now = Date.now()) {
     }
     delete index[h];
     total -= e.size || 0;
-    IOUtils.remove(PathUtils.join(avatarDir(), `${h}.${e.ext}`), { ignoreAbsent: true }).catch(() => {});
+    if (e.ext) {
+      IOUtils.remove(PathUtils.join(avatarDir(), `${h}.${e.ext}`), { ignoreAbsent: true }).catch(() => {});
+    }
   }
 }
 
 /**
- * chrome:// URL of an avatar, from the persistent cache if it is younger than maxAgeMs.
- * Room avatars: the key holds the avatar version, so a new picture has a new key.
+ * chrome:// URL of an avatar, from the persistent cache if it is younger than maxAgeMs. Rejected when the server
+ * has no raster picture, also from the cache. Room avatars: the key holds the avatar version, so a new picture has a
+ * new key.
  */
 export function avatarURL(key, load, maxAgeMs = AVATAR_MAX_AGE) {
   if (avMem.has(key)) {
@@ -98,18 +102,25 @@ export function avatarURL(key, load, maxAgeMs = AVATAR_MAX_AGE) {
     const index = await loadAvIndex();
     const h = await hashName(key);
     const hit = index[h];
-    const path = hit && PathUtils.join(avatarDir(), `${h}.${hit.ext}`);
-    if (hit && Date.now() - hit.at <= maxAgeMs && (await IOUtils.exists(path))) {
-      return `chrome://nctalkmedia/content/${AVATAR_DIR}/${h}.${hit.ext}`;
+    const path = hit?.ext && PathUtils.join(avatarDir(), `${h}.${hit.ext}`);
+    if (hit && Date.now() - hit.at <= maxAgeMs) {
+      if (!hit.ext) {
+        throw new Error("not an image");
+      }
+      if (await IOUtils.exists(path)) {
+        return `chrome://nctalkmedia/content/${AVATAR_DIR}/${h}.${hit.ext}`;
+      }
     }
     const { bytes, type } = await load();
     const ext = EXT[type];
     if (!ext) {
+      index[h] = { at: Date.now(), size: 0 }; // no picture: no request for it at the next start
+      saveAvIndexSoon(index);
       throw new Error("not an image");
     }
     await IOUtils.makeDirectory(avatarDir(), { ignoreExisting: true, createAncestors: true });
     await IOUtils.write(PathUtils.join(avatarDir(), `${h}.${ext}`), bytes);
-    if (hit && hit.ext !== ext) {
+    if (path && hit.ext !== ext) {
       IOUtils.remove(path, { ignoreAbsent: true }).catch(() => {});
     }
     index[h] = { ext, at: Date.now(), size: bytes.length };

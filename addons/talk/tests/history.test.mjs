@@ -131,7 +131,7 @@ test("the same messages delivered again change nothing", async () => {
 
 test("Load older messages: 100 more each time, not logged, in order, up to the start", async () => {
   const { main } = await team();
-  const more = () => main._actionsFor({ _talkId: 0 }).find(a => a.kind === "more");
+  const more = () => main.actionsFor({ _talkId: 0 }).find(a => a.kind === "more");
   main.log.length = 0;
   await more().run();
   await settle();
@@ -178,7 +178,7 @@ test("messages up to Talk's read marker are not new; a read marker from here cou
   assert.equal(byId(41).incoming, false, "read: no unread count, no notification");
   assert.equal(byId(41).outgoing, false);
   assert.equal(byId(42).incoming, true);
-  conv(CAROL)._onDisplayed(44); // Thunderbird showed the conversation up to 44
+  conv(CAROL).onDisplayed(44); // Thunderbird showed the conversation up to 44
   await clock.advance(1500);
   assert.equal(talk.sent(`/chat/${CAROL}/read`).at(-1)?.body.lastReadMessage, 44, "the read marker goes to Talk");
   talk.rooms.get(CAROL).lastReadMessage = 41; // the room list does not know it yet
@@ -196,8 +196,8 @@ test("reactions: pills on the bubble, or a line in the text with another message
   await clock.advance(10000);
   const pill = written(conv(CAROL)).find(e => e.props._talkId === 960);
   assert.ok(!pill.text.includes("👍"), "no reaction line in the text");
-  assert.deepEqual(conv(CAROL)._reactionData.get("960"), { reactions: { "👍": 2 }, self: ["👍"] });
-  assert.ok(!conv(FIN)._reactionData.has("960"), "the data stays in its conversation");
+  assert.deepEqual(conv(CAROL).reactionData.get("960"), { reactions: { "👍": 2 }, self: ["👍"] });
+  assert.ok(!conv(FIN).reactionData.has("960"), "the data stays in its conversation");
   setInlineReactions(false);
   talk.say(CAROL, "ho", { id: 961, reactions: { "🎉": 1 } });
   await clock.advance(10000);
@@ -218,8 +218,8 @@ test("inline pictures: only image files of the message, a preview for a huge one
   talk.say(NOTE, "{file}", { id: 23, messageParameters: file(9, "image/png", 50 * 1024 * 1024) });
   talk.say(NOTE, "{file}", { id: 24, messageParameters: file(10, "image/svg+xml", 1000) });
   await clock.advance(10000);
-  const media = conv(NOTE)._media;
+  const media = conv(NOTE).media;
   assert.equal(media.get("21")?.[0]?.id, "7");
   assert.deepEqual([...media.keys()].sort(), ["21", "23"], "no PDF and no SVG");
-  assert.ok(!conv(FIN)._media.has("21"));
+  assert.ok(!conv(FIN).media.has("21"));
 });

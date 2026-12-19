@@ -1,6 +1,6 @@
 /*
  * The next meeting of a room: a calendar event in your calendars whose location is the room link (…/call/{token}).
- * Methods of TalkAccount (talkAccount.sys.mjs), mixed in with Object.assign. The card in the participants pane is
+ * EventService: one for each connection of an account (TalkAccount.events). The card in the participants pane is
  * talkUiMeeting.sys.mjs.
  *
  * Nextcloud DAV API (server apps/dav, Nextcloud 30 and later), the same request as Talk's web page:
@@ -10,10 +10,9 @@
  *   location as a part of the text, so the filter here keeps only the events of this room.
  * Summaries and locations are never logged.
  */
-import { TOKEN_RE } from "./talkApi.sys.mjs";
-import { stripBidi } from "./talkFormat.sys.mjs";
+import { TOKEN_RE } from "./talkApi.mjs";
+import { stripBidi } from "../core/talkFormat.mjs";
 
-const UPCOMING = "/ocs/v2.php/apps/dav/api/v1/events/upcoming";
 export const EVENTS_TTL = 5 * 60 * 1000; // ms between two requests for the same room
 
 /** The event of a room in the server's answer, or null. server: the account's server, for the calendar link. */
@@ -52,31 +51,46 @@ function calendarLink(url, origin) {
   }
 }
 
-export const EventMethods = {
+/** The next meeting of each room, loaded at most once in EVENTS_TTL. */
+export class EventService {
+  #client;
+  #signal;
+  #live;
+  #log;
+  #events = new Map(); // token -> {at, busy, event}
+  #unsupported = false;
+
+  /** live(): true while the account is connected. log: the Logger of the account (core/talkLog.mjs). */
+  constructor({ client, signal, live, log }) {
+    this.#client = client;
+    this.#signal = signal;
+    this.#live = live;
+    this.#log = log;
+  }
+
   /** The cached next event of a room: {start, summary, link}, null (none), or undefined (not loaded yet). */
-  _cachedEvent(token) {
-    return this._events?.get(token)?.event;
-  },
+  cached(token) {
+    return this.#events.get(token)?.event;
+  }
 
   /**
    * Load the next event of a room, at most once in EVENTS_TTL. onChange(): called when the answer is there.
    * A server without the endpoint, or that refuses it, gets no more requests.
    */
-  _refreshEvent(token, onChange) {
-    if (this._eventsUnsupported || !this._api || this._stopped || !this.connected || !TOKEN_RE.test(String(token))) {
+  refresh(token, onChange) {
+    if (this.#unsupported || !this.#live() || this.#signal.aborted || !TOKEN_RE.test(String(token))) {
       return;
     }
-    this._events ||= new Map();
-    const known = this._events.get(token);
+    const known = this.#events.get(token);
     if (known?.busy || (known && Date.now() - known.at < EVENTS_TTL)) {
       return;
     }
     const entry = { at: Date.now(), busy: true, event: known?.event };
-    this._events.set(token, entry);
-    this._api
-      .ocs("GET", UPCOMING, { query: { location: `/call/${token}` }, signal: this._abort?.signal, background: true })
-      .then(res => {
-        entry.event = nextEvent(res.data?.events, token, this._server);
+    this.#events.set(token, entry);
+    this.#client
+      .upcomingEvents(token, { signal: this.#signal, background: true })
+      .then(data => {
+        entry.event = nextEvent(data?.events, token, this.#client.server);
         onChange?.();
       })
       .catch(e => {
@@ -85,12 +99,12 @@ export const EventMethods = {
         }
         // No endpoint (Nextcloud before 30, no calendar), or the app password may not read calendars.
         if ([401, 403, 404, 501].includes(e?.status)) {
-          this._eventsUnsupported = true;
+          this.#unsupported = true;
         }
-        this.WARN(`upcoming events ${token}: HTTP ${e?.status || e?.message}`);
+        this.#log.warn(`upcoming events ${token}`, e);
       })
       .finally(() => {
         entry.busy = false;
       });
-  },
-};
+  }
+}

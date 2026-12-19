@@ -22,8 +22,6 @@ export function signalOf(win) {
   return windows.get(win)?.ac?.signal;
 }
 
-const ACTIVE_NOTE_MS = 30 * 1000;
-
 /**
  * Reading counts as use: a conversation stays long-polled (new messages and reactions at once) while you move the
  * mouse, type or scroll in it, also when no new message shows for a long time. target: the view or its messages.
@@ -34,10 +32,8 @@ export function watchActivity(target, view, signal) {
   }
   const note = () => {
     const c = talkConvOf(view._conv);
-    const a = c?._account;
-    if (a && (a._activeConv !== c || Date.now() - (a._activeAt || 0) >= ACTIVE_NOTE_MS)) {
-      a._setActive(c);
-    }
+    const a = c?.talkAccount;
+    a?.noteUse(c);
   };
   for (const type of ["mousemove", "keydown", "wheel", "focusin"]) {
     target.addEventListener(type, note, { signal, passive: true });
@@ -49,9 +45,8 @@ export function talkConvOf(uiConv) {
     if (uiConv?.account?.protocol?.id !== PRPL) {
       return null;
     }
-    const t = uiConv.target;
-    const c = t?.wrappedJSObject || t;
-    return c && c._token ? c : null;
+    const c = uiConv.target; // the TalkConversation itself: Thunderbird gives JS objects unwrapped
+    return c && c.token ? c : null;
   } catch (e) {
     return null;
   }
@@ -133,15 +128,15 @@ function setInitials(el, name) {
   }
 }
 
-export function fillAvatar(el, account, actorType, actorId, name) {
+/** owner: the account or its CallService (both have the ImageService as images). */
+export function fillAvatar(el, owner, actorType, actorId, name) {
   setInitials(el, name);
   const key = `${actorType}/${actorId}`;
   if (el.dataset.who === key) {
     return;
   }
   el.dataset.who = key;
-  account
-    ._userAvatar(actorType, actorId)
+  (owner.images?.userAvatar(actorType, actorId) ?? Promise.reject(new Error("not connected")))
     .then(url => {
       countAvatar(true);
       if (el.dataset.who !== key) {

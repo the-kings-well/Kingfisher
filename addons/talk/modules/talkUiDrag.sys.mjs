@@ -18,6 +18,7 @@ import {
   shownKeys,
   sortKey,
 } from "./talkUiList.sys.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 const MIME = "application/x-nctalk-conv";
 const ITEM_SELECTOR = 'richlistitem[is="chat-imconv-richlistitem"]';
@@ -67,11 +68,11 @@ function clearDropMarks(list) {
 
 /** Add or remove a favourite from a menu. A new favourite in a custom order goes to the top of ★ Favourites. */
 function toggleFavorite(c) {
-  const on = !c._room?.isFavorite;
+  const on = !c.room?.isFavorite;
   if (on) {
     forgetPlace(roomKey(c), 0);
   }
-  c._account._setFavorite(c._token, on).catch(e => console.error("nctalk: favourite", e));
+  c.talkAccount.setFavorite(c.token, on).catch(e => log.error("favourite", e));
 }
 
 /** Drag and drop in the conversation list and the favourite menus. Listeners end with signal (window unload). */
@@ -89,7 +90,7 @@ export function setupArrange(win, st) {
   };
   // No ★ Favourites section yet: during a drag, a drop zone above the list.
   const showZone = () => {
-    const hasFavorites = (st.group.contacts || []).some(e => talkConvOf(e.contact)?._room?.isFavorite);
+    const hasFavorites = (st.group.contacts || []).some(e => talkConvOf(e.contact)?.room?.isFavorite);
     if (hasFavorites || zone() || !list.parentNode) {
       return;
     }
@@ -112,7 +113,7 @@ export function setupArrange(win, st) {
       const { conv, key } = drag;
       endDrag();
       moveConversation(key, 0, null, []);
-      conv._account._setFavorite(conv._token, true).catch(e => console.error("nctalk: favourite", e));
+      conv.talkAccount.setFavorite(conv.token, true).catch(e => log.error("favourite", e));
     });
     list.parentNode.insertBefore(z, list);
   };
@@ -126,7 +127,7 @@ export function setupArrange(win, st) {
         return;
       }
       const c = talkConvOf(event.target?.closest?.(ITEM_SELECTOR)?.conv);
-      if (c && !c._threadId) {
+      if (c && !c.threadId) {
         event.stopPropagation();
       }
     },
@@ -138,7 +139,7 @@ export function setupArrange(win, st) {
     event => {
       const item = event.target?.closest?.(ITEM_SELECTOR);
       const c = talkConvOf(item?.conv);
-      if (!c || c._threadId || headerRankAt(event) !== null) {
+      if (!c || c.threadId || headerRankAt(event) !== null) {
         return;
       }
       const key = roomKey(c);
@@ -146,7 +147,7 @@ export function setupArrange(win, st) {
       event.dataTransfer.effectAllowed = "move";
       drag = { item, conv: c, key, fromRank: sortKey(item.conv, c).rank };
       item.setAttribute("nctalk-dragging", "true");
-      if (c._account.canFavorite?.() && drag.fromRank !== 0) {
+      if (c.talkAccount.canFavorite?.() && drag.fromRank !== 0) {
         showZone();
       }
     },
@@ -162,11 +163,11 @@ export function setupArrange(win, st) {
     }
     const rect = item.getBoundingClientRect();
     const closedHead = item.hasAttribute("nctalk-head-closed"); // a collapsed section: to its top
-    const after = !closedHead && (!!c._threadId || event.clientY > rect.top + rect.height / 2);
+    const after = !closedHead && (!!c.threadId || event.clientY > rect.top + rect.height / 2);
     return { item, conv: c, rank: sortKey(item.conv, c).rank, after };
   };
   const kindOf = place =>
-    drag && place ? dropKind(drag.fromRank, place.rank, drag.conv._room, !!drag.conv._account.canFavorite?.()) : "";
+    drag && place ? dropKind(drag.fromRank, place.rank, drag.conv.room, !!drag.conv.talkAccount.canFavorite?.()) : "";
 
   list.addEventListener(
     "dragover",
@@ -204,7 +205,7 @@ export function setupArrange(win, st) {
       const order = shownKeys(st.group, place.rank);
       moveConversation(key, place.rank, dropBefore(order, roomKey(place.conv), place.after, key), order);
       if (kind !== "move") {
-        conv._account._setFavorite(conv._token, kind === "add").catch(e => console.error("nctalk: favourite", e));
+        conv.talkAccount.setFavorite(conv.token, kind === "add").catch(e => log.error("favourite", e));
       }
     },
     { signal },
@@ -235,10 +236,10 @@ function setupListMenu(win, signal) {
         return;
       }
       const c = talkConvOf(menu.triggerNode?.closest?.(ITEM_SELECTOR)?.conv);
-      target = c && !c._threadId && c._account.canFavorite?.() ? c : null;
+      target = c && !c.threadId && c.talkAccount.canFavorite?.() ? c : null;
       sep.hidden = item.hidden = !target;
       if (target) {
-        item.setAttribute("label", target._room?.isFavorite ? "Remove from favourites" : "Add to favourites");
+        item.setAttribute("label", target.room?.isFavorite ? "Remove from favourites" : "Add to favourites");
       }
     },
     { signal },
@@ -262,11 +263,11 @@ function setupParticipantMenu(win, signal) {
     "command",
     () => {
       const t = target;
-      const room = t?.on && t.account._directRoomOf(t.userId);
+      const room = t?.on && t.account.directRoomOf(t.userId);
       if (room) {
         forgetPlace(roomKeyOf(t.account, room.token), 0); // to the top of a custom order
       }
-      t?.account._favoritePerson(t.userId, t.label, t.on).catch(e => console.error("nctalk: favourite", e));
+      t?.account.favoritePerson(t.userId, t.label, t.on).catch(e => log.error("favourite", e));
     },
     { signal },
   );
@@ -274,18 +275,18 @@ function setupParticipantMenu(win, signal) {
   nicklist.addEventListener(
     "contextmenu",
     event => {
-      const buddy = event.target?.closest?.("richlistitem")?.chatBuddy?.wrappedJSObject;
-      const account = buddy?._account;
+      const buddy = event.target?.closest?.("richlistitem")?.chatBuddy;
+      const account = buddy?.talkAccount;
       if (!account?.canFavorite?.()) {
         return; // Thunderbird's menu
       }
-      const [actorType, actorId] = buddy._name.includes("/") ? buddy._name.split(/\/(.*)/s) : ["users", buddy._name];
-      if (actorType !== "users" || !actorId || String(actorId).toLowerCase() === String(account._myId).toLowerCase()) {
+      const [actorType, actorId] = buddy.name.includes("/") ? buddy.name.split(/\/(.*)/s) : ["users", buddy.name];
+      if (actorType !== "users" || !actorId || String(actorId).toLowerCase() === String(account.myId).toLowerCase()) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      const on = !account._directRoomOf(actorId)?.isFavorite;
+      const on = !account.directRoomOf(actorId)?.isFavorite;
       const label = buddy.alias || actorId;
       target = { account, userId: actorId, label, on };
       // The name in the label: the user sees which person they clicked.

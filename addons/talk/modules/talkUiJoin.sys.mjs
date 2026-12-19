@@ -2,7 +2,8 @@
  * The Join Chat dialog: suggestions while typing. The New Chat Account wizard: a server field, no "Advanced" page.
  * Part of the window integration, see talkUi.sys.mjs.
  */
-import { normalizeServer } from "./talkApi.sys.mjs";
+import { normalizeServer } from "../core/talkApi.mjs";
+import { talkAccountOf } from "./talkAccount.sys.mjs";
 import { PRPL, h } from "./talkUiCommon.sys.mjs";
 
 const SERVER_FIELD = "nctalk-server";
@@ -97,7 +98,7 @@ export function hookJoinDialog(win) {
   const attach = () => {
     const input = doc.getElementById("field-target");
     const acc = win.joinChat?._account;
-    const talk = acc?.protocol?.id === PRPL ? acc.prplAccount?.wrappedJSObject : null;
+    const talk = acc?.protocol?.id === PRPL ? talkAccountOf(acc) : null;
     if (!input || !talk || input._nctalk) {
       return;
     }
@@ -150,7 +151,7 @@ export function hookJoinDialog(win) {
         const my = ++seq;
         let res;
         try {
-          res = await talk._suggest(q);
+          res = await talk.suggest(q);
         } catch (e) {
           res = [];
         }

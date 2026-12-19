@@ -156,13 +156,22 @@ These rules apply to all changes, also to changes made with AI tools. Review gen
 what is not necessary.
 
 - **Names:** Use clear names. The code is the primary documentation.
+- **Core:** `addons/<addon>/core/` is web-standard JavaScript, for Thunderbird's chrome code and for extension
+  pages. ESLint stops chrome globals (`Services`, `ChromeUtils`, …) and Thunderbird modules there. Give a platform
+  function to the core as a parameter.
+- **Requests:** Each request to the Nextcloud server goes through `TalkClient` (`addons/talk/core/talkClient.mjs`).
+- **Services:** A feature of an account is a class with `#private` state (`TalkSync`, `FileService`, …). It gets its
+  dependencies in the constructor. The window code uses only the public members of the account, its services and
+  its conversations.
 - **Module header:** Start each module with a short comment. It tells what the module does and why.
 - **Comments:** Tell why. Do not repeat the code. Do not tell its history or the discussions about it.
 - **Docs:** Write comments and docs in Simplified Technical English (STE). Write only what a reader needs.
 - **Tests:** Add a test for each fix. Make sure that the test checks the intended behaviour.
 - **Commits:** Use [Conventional Commits](https://www.conventionalcommits.org) (`feat(talk): …`, `fix(talk): …`).
   Sign each commit.
-- **Logs:** Never log message text, file names or credentials.
+- **Logs:** Never log message text, file names or credentials. Log through a `Logger` (`core/talkLog.mjs`): the
+  account log (`account.log`) or the log of the window code (`log` in `platformChrome.sys.mjs`). Give an error as
+  the second argument, not in the text: the logger writes only its safe part.
 - **Diagrams:** Use Mermaid blocks in the Markdown files. Do not add image files.
 - **Logo:** The source is `media/logo/kingfisher-logo.svg`. Make the add-on images from it
   (`addons/talk/icons/kingfisher-*.png`, `addons/talk/msgstyle/kingfisher.png`), with a transparent background.

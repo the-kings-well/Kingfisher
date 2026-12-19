@@ -10,7 +10,8 @@
 import { loadEmoji, searchEmoji } from "./talkEmoji.sys.mjs";
 import { CAT_ICONS, HTML, cell, h, recentEmoji } from "./talkUiCommon.sys.mjs";
 import { customCells, customName, setEmojiFace } from "./talkUiCustomEmoji.sys.mjs";
-import { customEmojiOn } from "./talkCustomEmoji.sys.mjs";
+import { CUSTOM_EMOJI_PREF } from "../core/talkCustomEmoji.mjs";
+import { platform, log } from "./platformChrome.sys.mjs";
 
 const RECENT = "recent";
 const CUSTOM = "custom";
@@ -185,14 +186,14 @@ export function emojiList(opts) {
   };
   /** The custom emoji: a hint when the folder is missing, else "Add" (when offered) and the emoji. */
   const customSection = a => {
-    if (a.customEmojiMissing()) {
-      const folder = String(a._setting("emojiFolder") || "");
+    if (a.emoji.missing()) {
+      const folder = String(a.setting("emojiFolder") || "");
       return kit.section(CUSTOM, "Custom emoji", [
         hint(`The folder “${folder}” is not in your Nextcloud files. Ask your admin to share it with you.`),
       ]);
     }
     const add = onAdd ? [cell(doc, "nctalk-emoji nctalk-add", "Add a custom emoji", onAdd, ["＋"])] : [];
-    const items = [...a.customEmojiNow().values()];
+    const items = [...a.emoji.now().values()];
     const none = !items.length && !onAdd ? [hint("No custom emoji yet. Add them in the emoji picker.")] : [];
     const s = kit.section(CUSTOM, "Custom emoji", [
       ...add,
@@ -205,8 +206,8 @@ export function emojiList(opts) {
     return s;
   };
 
-  // Custom emoji are not ready yet (customEmojiOn): the emoji picker of the input card says so.
-  const soon = () => Boolean(onAdd) && !customEmojiOn();
+  // Custom emoji are not ready yet (CUSTOM_EMOJI_PREF): the emoji picker of the input card says so.
+  const soon = () => Boolean(onAdd) && !platform.prefs.bool(CUSTOM_EMOJI_PREF, false);
   const soonSection = () =>
     kit.section(CUSTOM, "Custom emoji", [hint("Coming soon: your own emoji, shared with your team.")]);
 
@@ -219,15 +220,16 @@ export function emojiList(opts) {
     const recent = recentEmoji().map(e => byEmoji.get(e) || { emoji: e, name: e });
     sections = [
       ...(recent.length ? [kit.section(RECENT, "Recently used", cells(recent))] : []),
-      ...(a?.hasCustomEmoji() ? [customSection(a)] : soon() ? [soonSection()] : []),
+      ...(a?.emoji?.available() ? [customSection(a)] : soon() ? [soonSection()] : []),
       ...categories(data),
     ];
     grid.replaceChildren(...sections);
     mark();
     kit.scrollTo(at);
     // Custom emoji not loaded yet (or more than 2 minutes ago): load them, then show them.
-    if (a?.hasCustomEmoji()) {
-      a.customEmoji()
+    if (a?.emoji?.available()) {
+      a.emoji
+        .list()
         .catch(() => null)
         .then(() => {
           const old = sections.find(s => s.dataset.cat === CUSTOM);
@@ -244,7 +246,7 @@ export function emojiList(opts) {
   const found = async q => {
     const a = acc();
     const word = q.toLowerCase().replace(/:/g, "");
-    const custom = [...(a?.customEmojiNow().values() || [])].filter(e => e.name.includes(word));
+    const custom = [...(a?.emoji?.now().values() || [])].filter(e => e.name.includes(word));
     return [...(a ? customCells(doc, a, custom, pick) : []), ...cells(searchEmoji(await loadEmoji(), q))];
   };
   const search = async q => {
@@ -272,13 +274,13 @@ export function emojiList(opts) {
           return;
         }
         clearSearch(); // from search results or the Add form: back to the full list
-        showList(cat).catch(e => console.error("nctalk: emoji list", e));
+        showList(cat).catch(e => log.error("emoji list", e));
       });
       return b;
     };
     tabs.replaceChildren(
       tab("🕘", RECENT, "Recently used"),
-      ...(acc()?.hasCustomEmoji() || soon()
+      ...(acc()?.emoji?.available() || soon()
         ? [tab("★", CUSTOM, soon() ? "Custom emoji: coming soon" : "Custom emoji")]
         : []),
       ...CAT_ICONS.map((icon, i) => tab(icon, i, data.categories[i] || "")),

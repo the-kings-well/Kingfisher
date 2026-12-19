@@ -3,8 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { reactionsLine, reactorNames, renderText, selfTest } from "../modules/talkFormat.sys.mjs";
-import { parseMarkdown } from "../modules/talkRichText.sys.mjs";
+import { reactionsLine, reactorNames, renderText, selfTest } from "../core/talkFormat.mjs";
+import { parseMarkdown } from "../core/talkRichText.mjs";
 import { pillParts } from "../modules/talkUi.sys.mjs";
 import { tagsOf } from "./lib/dom.mjs";
 

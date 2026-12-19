@@ -12,7 +12,8 @@
  * ("forceMute"), the call ended ("ended"). Logs never contain SDP, candidates or session ids.
  */
 import { clearInterval, setInterval, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
-import { stripBidi } from "./talkFormat.sys.mjs";
+import { stripBidi } from "../core/talkFormat.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 export const CALL_FLAGS = Object.freeze({ DISCONNECTED: 0, IN_CALL: 1, WITH_AUDIO: 2, WITH_VIDEO: 4, WITH_PHONE: 8 });
 
@@ -249,7 +250,7 @@ export class CallEngine {
       try {
         fn(...args);
       } catch (e) {
-        console.error("nctalk: call engine handler", e);
+        log.error("call engine handler", e);
       }
     }
   }

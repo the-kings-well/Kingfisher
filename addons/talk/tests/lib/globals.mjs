@@ -40,8 +40,14 @@ class WebSocket {
     this.url = url;
     this.sent = [];
     this.closed = false;
+    this.readyState = 0;
     sockets.push(this);
-    setImmediate(() => !this.closed && this.onopen?.());
+    setImmediate(() => {
+      if (!this.closed) {
+        this.readyState = 1;
+        this.onopen?.();
+      }
+    });
   }
   send(data) {
     this.sent.push(String(data));
@@ -49,6 +55,7 @@ class WebSocket {
   }
   close() {
     this.closed = true;
+    this.readyState = 3;
   }
   receive(data) {
     if (!this.closed) {

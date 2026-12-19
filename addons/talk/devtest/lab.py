@@ -81,8 +81,13 @@ def certificate():
     )
 
 
+WORKTREE = "worktree"  # the name of the working tree (changes that are not committed) where a git ref is asked
+
+
 def commit_of(ref):
-    """The full commit id of a git ref."""
+    """The full commit id of a git ref, or WORKTREE."""
+    if ref == WORKTREE:
+        return WORKTREE
     out = subprocess.run(["git", "-C", REPO, "rev-parse", "--verify", ref + "^{commit}"], capture_output=True)
     if out.returncode:
         raise SystemExit(f"not a git commit: {ref}")
@@ -91,7 +96,9 @@ def commit_of(ref):
 
 def build(out, ref=None, update_url=""):
     """Build the XPI into `out`, with the fake server as the organisation server. ref: build the add-on of this
-    commit, else the working tree. Returns the path of the XPI."""
+    commit, else (also WORKTREE) the working tree. Returns the path of the XPI."""
+    if ref == WORKTREE:
+        ref = None
     src = ADDON
     tmp = None
     if ref:

@@ -9,6 +9,7 @@ import { MEDIA_MAX, mediaURL } from "./talkMedia.sys.mjs";
 import { diag, layoutReport } from "./talkDiag.sys.mjs";
 import { cell, h, signalOf, talkConvOf, watchActivity } from "./talkUiCommon.sys.mjs";
 import { updateCallBar } from "./talkUiCall.sys.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 const ATTACH_MAX = 100 * 1024 * 1024;
 
@@ -116,7 +117,7 @@ function addDomFiles(view, files, list, changed) {
   let n = 0;
   for (const file of list) {
     if (file.size > ATTACH_MAX) {
-      conv?._systemLine(`«${file.name}» is larger than 100 MB and was not attached.`, { error: true });
+      conv?.systemLine(`«${file.name}» is larger than 100 MB and was not attached.`, { error: true });
       continue;
     }
     const generic = !file.name || /^image\.(png|jpe?g|gif|webp)$/i.test(file.name);
@@ -140,7 +141,7 @@ function addDomFiles(view, files, list, changed) {
 }
 
 /**
- * The edit of a message of yours (conv._editing) in the input box of view: showEdit() puts its text into the box,
+ * The edit of a message of yours (conv.editing) in the input box of view: showEdit() puts its text into the box,
  * saveEdit() saves it. The text and the mentions that were in the box come back after the edit.
  */
 function editMode(view) {
@@ -155,18 +156,18 @@ function editMode(view) {
   };
   const showEdit = () => {
     const c = talkConvOf(view._conv);
-    const edit = c?._editing;
+    const edit = c?.editing;
     if (edit && draft?.id !== edit.id) {
       draft = {
         id: edit.id,
         text: draft ? draft.text : input.value,
-        mentions: draft ? draft.mentions : c._mentions || [],
+        mentions: draft ? draft.mentions : c.pickedMentions || [],
       };
-      c._mentions = [...edit.mentions];
+      c.pickedMentions = [...edit.mentions];
       setInput(edit.text);
     } else if (!edit && draft) {
       if (c) {
-        c._mentions = draft.mentions;
+        c.pickedMentions = draft.mentions;
       }
       setInput(draft.text);
       draft = null;
@@ -175,14 +176,14 @@ function editMode(view) {
   };
   const saveEdit = async () => {
     const c = talkConvOf(view._conv);
-    const edit = c?._editing;
+    const edit = c?.editing;
     if (!edit || saving) {
       return;
     }
     saving = true;
     try {
-      if (await c._account._editMessage(c, edit.id, input.value, c._mentions || [])) {
-        c._endEdit();
+      if (await c.talkAccount.editMessage(c, edit.id, input.value, c.pickedMentions || [])) {
+        c.endEdit();
       }
     } finally {
       saving = false;
@@ -291,7 +292,7 @@ function buildCard(view, st) {
           continue;
         }
         if (file.fileSize > ATTACH_MAX) {
-          talkConvOf(view._conv)?._systemLine(`«${file.leafName}» is larger than 100 MB and was not attached.`, {
+          talkConvOf(view._conv)?.systemLine(`«${file.leafName}» is larger than 100 MB and was not attached.`, {
             error: true,
           });
           continue;
@@ -309,7 +310,7 @@ function buildCard(view, st) {
     if (!c || sending) {
       return;
     }
-    if (c._editing) {
+    if (c.editing) {
       await saveEdit();
       return;
     }
@@ -320,7 +321,7 @@ function buildCard(view, st) {
       const text = input.value;
       renderChips();
       view.resetInput();
-      if (!(await c._account._sendFiles(c, list, text)) && !files.length && !input.value) {
+      if (!(await c.talkAccount.sendFiles(c, list, text)) && !files.length && !input.value) {
         files.push(...list);
         input.value = text;
         renderChips();
@@ -329,7 +330,7 @@ function buildCard(view, st) {
       sending = true;
       chips.setAttribute("busy", "true");
       try {
-        if (await c._account._sendFiles(c, files.slice(), input.value)) {
+        if (await c.talkAccount.sendFiles(c, files.slice(), input.value)) {
           files.length = 0;
           renderChips();
           view.resetInput();
@@ -421,7 +422,7 @@ function updateConvView(view, st) {
   try {
     updateCallBar(view);
   } catch (e) {
-    console.error("nctalk: call bar", e);
+    log.error("call bar", e);
   }
   if (c) {
     const win = view.ownerDocument.defaultView;
@@ -443,12 +444,12 @@ function updateReplyBanner(view) {
       "keydown",
       event => {
         const cv = talkConvOf(view._conv);
-        if (event.key === "Escape" && cv?._editing) {
+        if (event.key === "Escape" && cv?.editing) {
           event.preventDefault();
-          cv._endEdit();
-        } else if (event.key === "Escape" && cv?._replyTo && !view.inputBox.value) {
+          cv.endEdit();
+        } else if (event.key === "Escape" && cv?.replyTo && !view.inputBox.value) {
           event.preventDefault();
-          cv._clearReply();
+          cv.clearReply();
         }
       },
       { signal: signalOf(view.ownerDocument.defaultView) },
@@ -463,8 +464,8 @@ function updateReplyBanner(view) {
   }
   // The banner shows the edit of a message, or else the reply.
   const render = () => {
-    const r = c._replyTo;
-    const edit = c._editing;
+    const r = c.replyTo;
+    const edit = c.editing;
     if ((!r && !edit) || talkConvOf(view._conv) !== c) {
       banner.hidden = true;
       banner.replaceChildren();
@@ -472,7 +473,7 @@ function updateReplyBanner(view) {
     }
     const cancel = edit ? "Cancel the edit (Esc)" : "Cancel the reply";
     const close = h(doc, "span", { class: "nctalk-reply-close", title: cancel, role: "button" }, ["✕"]);
-    close.addEventListener("click", () => (edit ? c._endEdit() : c._clearReply()));
+    close.addEventListener("click", () => (edit ? c.endEdit() : c.clearReply()));
     const text = edit
       ? [h(doc, "b", {}, ["Edit message"]), ": Enter saves, Esc cancels"]
       : [h(doc, "b", {}, [`Replying to ${r.name}`]), r.snippet ? `: ${r.snippet}` : ""];
@@ -483,8 +484,8 @@ function updateReplyBanner(view) {
     );
     banner.hidden = false;
   };
-  c._onReplyChange = render;
-  c._onEditChange = () => {
+  c.onReplyChange = render;
+  c.onEditChange = () => {
     view._nctalkCard?.showEdit();
     render();
   };
@@ -506,7 +507,7 @@ export function patchConvViews(win, st) {
         try {
           updateConvView(this, st);
         } catch (e) {
-          console.error("nctalk: emoji button", e);
+          log.error("emoji button", e);
         }
         return r;
       };
@@ -515,7 +516,7 @@ export function patchConvViews(win, st) {
         updateConvView(view, st);
       }
     })
-    .catch(e => console.error("nctalk: conversation view", e));
+    .catch(e => log.error("conversation view", e));
 }
 
 // --- Join Chat dialog: suggestions while typing ---

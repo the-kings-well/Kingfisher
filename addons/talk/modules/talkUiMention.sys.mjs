@@ -3,9 +3,10 @@
  * click, or with Up, Down and Enter or Tab. Escape closes the list. The input box gets a mention "@Name" (one unit);
  * the people you picked go with the next message (talkMentions.mentionText makes Talk mentions of them).
  */
-import { everyoneLast } from "./talkMentions.sys.mjs";
+import { everyoneLast } from "../core/talkMentions.mjs";
 import { insertMention, mentionAtCursor } from "./talkUiRichBox.sys.mjs";
 import { fillAvatar, h, signalOf, talkConvOf } from "./talkUiCommon.sys.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 const WAIT_MS = 120; // ms after the last key before the list asks the server
 
@@ -41,7 +42,7 @@ export function attachMentions(view, input) {
       return;
     }
     const range = at.range;
-    conv._mentions = [...(conv._mentions || []).filter(p => p.label !== item.label), item];
+    conv.pickedMentions = [...(conv.pickedMentions || []).filter(p => p.label !== item.label), item];
     close();
     insertMention(input, range, item.label);
   };
@@ -65,7 +66,7 @@ export function attachMentions(view, input) {
           av.textContent = "@";
           av.classList.add("all");
         } else {
-          fillAvatar(av, conv._account, item.source === "users" ? "users" : item.source, item.id, item.label);
+          fillAvatar(av, conv.talkAccount, item.source === "users" ? "users" : item.source, item.id, item.label);
         }
         const row = h(doc, "div", { class: "nctalk-mention", role: "option" }, [
           av,
@@ -100,10 +101,9 @@ export function attachMentions(view, input) {
       render(everyoneLast(still, query), conv);
     }
     timer = win.setTimeout(() => {
-      conv._account
-        .mentionSuggestions(conv, query)
+      Promise.resolve(conv.talkAccount.mentions?.suggest(conv, query) ?? [])
         .then(found => mine === run && at && render(found, conv))
-        .catch(e => console.error("nctalk: mentions", e));
+        .catch(e => log.error("mentions", e));
     }, WAIT_MS);
   };
 

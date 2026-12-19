@@ -37,6 +37,18 @@ test("a tick asks only for the changed rooms; every open room again after a minu
   assert.deepEqual([...swept].sort(), [...ALL].sort(), "after a minute: every room");
 });
 
+test("with the partners' status, Talk sends every one-to-one room: only a room with news gets a check", async () => {
+  const { talk } = await office();
+  await clock.advance(10000); // the first tick: every room
+  const from = talk.requests.length;
+  await clock.advance(50000); // two room lists with the status (30 s, 60 s), no sweep yet
+  assert.ok(since(talk, from, r => r.path === ROOM_LIST && r.query.includeStatus === "1").length >= 1);
+  assert.deepEqual(since(talk, from, isCatchUp).map(tokenOf), [], "no check of an unchanged room");
+  talk.say(CAROL, "news");
+  await clock.advance(10000);
+  assert.ok(since(talk, from, isCatchUp).map(tokenOf).includes(CAROL), "a new message: a check");
+});
+
 test("the long-polled conversation gets its news from the long poll; the tick catches up the others", async () => {
   const { talk, conv } = await office();
   await clock.advance(10000); // the first tick: every room
@@ -93,6 +105,39 @@ test("start: every conversation is listed before the first history; histories lo
   );
 });
 
+test("a restart: a room with news loads its context and its news in one request; only the news are logged", async () => {
+  const seenAll = { [FIN]: 8, [NOTE]: 20, [FAKE_NOTE]: 30, [CAROL]: 40, [TEAM]: 50 };
+  const feed = { ...officeFeed(), [FIN]: [message(7, "old"), message(8, "older news"), message(10, "while away")] };
+  const { talk, conv } = await office({ feed, state: { lastSeen: seenAll } });
+  const chats = talk.got(`/chat/${FIN}`);
+  assert.deepEqual(
+    chats.map(r => r.query.lookIntoFuture),
+    ["0"],
+    "one history request, no extra request for the news",
+  );
+  const shown = written(conv(FIN))
+    .filter(e => e.props._talkId)
+    .map(e => [e.props._talkId, !!e.props.noLog]);
+  assert.deepEqual(shown, [
+    [7, true],
+    [8, true],
+    [10, false],
+  ]);
+});
+
+test("a restart after many messages: the news that the history answer does not reach come with their own request", async () => {
+  const many = Array.from({ length: 250 }, (_, i) => message(i + 1, `m${i + 1}`));
+  const rooms = officeRooms().map(r => (r.token === FIN ? { ...r, lastMessage: { id: 250 } } : r));
+  const seenAll = { [FIN]: 10, [NOTE]: 20, [FAKE_NOTE]: 30, [CAROL]: 40, [TEAM]: 50 };
+  const { talk, conv } = await office({ rooms, feed: { ...officeFeed(), [FIN]: many }, state: { lastSeen: seenAll } });
+  assert.ok(
+    talk.got(`/chat/${FIN}`).some(r => r.query.lookIntoFuture === "1"),
+    "the news after the history page",
+  );
+  const logged = written(conv(FIN)).filter(e => !e.props.noLog);
+  assert.equal(logged.length, 240, "each new message once");
+});
+
 test("a full room list keeps every room, also with tokens in both cases", async () => {
   const { conv } = await office();
   await clock.advance(5 * 60 * 1000 + 10000);
@@ -114,7 +159,7 @@ test("an old one-to-one chat is listed; its history loads only when you open it"
   assert.equal(chats(), 0, "no history request at start");
   await clock.advance(70000);
   assert.equal(chats(), 0, "the catch-up skips it");
-  talk.acc._onSelected(dm);
+  talk.acc.onSelected(dm);
   await settle();
   assert.equal(chats(), 1);
   assert.ok(
@@ -142,13 +187,13 @@ test("the partners' status comes with the room list at most every 30 s and stays
   }
   const lists = since(talk, from, r => r.path === ROOM_LIST).map(r => r.query.includeStatus === "1");
   assert.deepEqual(lists, [false, false, true]);
-  assert.equal(conv(CAROL)._room.status, "dnd", "an answer without the status keeps it");
-  assert.equal(conv(CAROL)._room.statusMessage, "Focus time");
+  assert.equal(conv(CAROL).room.status, "dnd", "an answer without the status keeps it");
+  assert.equal(conv(CAROL).room.statusMessage, "Focus time");
 });
 
 test("one-to-one partners are contacts only with the option off; conversations never link a contact", async () => {
   const off = await office({ options: { allDirect: false } });
-  const carol = IMServices.contacts.added.find(b => b._account === off.acc && b.userName === "carol");
+  const carol = IMServices.contacts.added.find(b => b.talkAccount === off.acc && b.userName === "carol");
   assert.ok(carol, "option off: the partner is a contact");
   off.acc.imAccount.options.allDirect = true;
   await clock.advance(5 * 60 * 1000 + 10000); // the full room list
@@ -205,7 +250,7 @@ test("a login error disconnects at once; a client error does not", async () => {
 
 test("an unexpected error in a tick disconnects at once", async () => {
   const { acc } = await office();
-  acc._refreshRooms = async () => {
+  acc.sync.refreshRooms = async () => {
     throw new Error("bug");
   };
   await clock.advance(10000);

@@ -1,6 +1,6 @@
 /*
  * Account Settings of a Talk account: options that the build sets for the organisation (talkConfig) show the build
- * value, greyed out. The account uses the build value in any case (TalkAccount._setting): this only shows it.
+ * value, greyed out. The account uses the build value in any case (TalkAccount.setting): this only shows it.
  */
 import { ORG_SETTINGS } from "./talkConfig.sys.mjs";
 import { PRPL } from "./talkUiCommon.sys.mjs";

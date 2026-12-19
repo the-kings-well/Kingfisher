@@ -53,7 +53,7 @@ function setup() {
   $("ring-text").textContent = ring.oneToOne ? "is calling you" : "A call started in this conversation";
   $("ring-busy").hidden = !ring.busy;
   if (ring.actorId) {
-    fillAvatar($("ring-avatar"), ring.account, "users", ring.actorId, ring.title);
+    fillAvatar($("ring-avatar"), ring.calls, "users", ring.actorId, ring.title);
   } else {
     $("ring-avatar").textContent = initials(ring.title);
   }

@@ -15,7 +15,8 @@
  * Message formats: spreed docs/signaling-messages.md. Logs never contain session ids, tickets, SDP or names.
  */
 import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
-import { TalkError } from "./talkApi.sys.mjs";
+import { TalkError } from "../core/talkApi.mjs";
+import { log } from "./platformChrome.sys.mjs";
 
 const SPREED3 = "/ocs/v2.php/apps/spreed/api/v3";
 const SESSION_RE = /^[A-Za-z0-9+/=_#.-]{1,512}$/;
@@ -144,7 +145,7 @@ class SignalingBase {
       try {
         fn(...args);
       } catch (e) {
-        console.error("nctalk: call signaling handler", e);
+        log.error("call signaling handler", e);
       }
     }
   }
@@ -180,12 +181,10 @@ class SignalingBase {
 
 /** Talk's own signaling (no HPB): long poll and POST, with the session cookies of the call. */
 export class InternalSignaling extends SignalingBase {
-  /** api: TalkApi. jar: the CookieJar of the Nextcloud session of the call. */
-  constructor({ api, token, jar, log }) {
+  /** requests: the CallRequests of the call (talkClient), with the Nextcloud session of the call. */
+  constructor({ requests, log }) {
     super({ log });
-    this._api = api;
-    this._token = token;
-    this._jar = jar;
+    this._requests = requests;
     this._queue = [];
     this._sending = false;
     this._fails = 0;
@@ -204,12 +203,9 @@ export class InternalSignaling extends SignalingBase {
   async _poll() {
     while (!this._closed) {
       this._pollAbort = new AbortController();
-      let res;
+      let messages;
       try {
-        res = await this._api.ocs("GET", `${SPREED3}/signaling/${this._token}`, {
-          jar: this._jar,
-          signal: this._pollAbort.signal,
-        });
+        messages = await this._requests.pollSignaling({ signal: this._pollAbort.signal });
       } catch (e) {
         if (this._closed || e?.name === "AbortError") {
           return;
@@ -224,7 +220,7 @@ export class InternalSignaling extends SignalingBase {
         this._fails = 0;
         this._emit("state", "connected");
       }
-      this._receive(Array.isArray(res.data) ? res.data : []);
+      this._receive(messages);
     }
   }
 
@@ -288,10 +284,7 @@ export class InternalSignaling extends SignalingBase {
     this._sending = true;
     const batch = this._queue.splice(0);
     try {
-      await this._api.ocs("POST", `${SPREED3}/signaling/${this._token}`, {
-        jar: this._jar,
-        body: { messages: JSON.stringify(batch) },
-      });
+      await this._requests.sendSignaling(JSON.stringify(batch));
     } catch (e) {
       this._log(`signaling send failed (${e?.status || "network"})`);
     } finally {
@@ -692,14 +685,14 @@ export class ExternalSignaling extends SignalingBase {
   }
 }
 
-/** The transport for the settings. */
-export function signalingFor(settings, { api, token, jar, server, WebSocket, refreshSettings, log }) {
+/** The transport for the settings. requests: the CallRequests of the call (talkClient). */
+export function signalingFor(settings, { requests, server, WebSocket, refreshSettings, log }) {
   const mode = signalingModeOf(settings);
   if (mode === "external") {
-    return new ExternalSignaling({ settings, server, token, WebSocket, refreshSettings, log });
+    return new ExternalSignaling({ settings, server, token: requests?.token, WebSocket, refreshSettings, log });
   }
   if (mode === "internal") {
-    return new InternalSignaling({ api, token, jar, log });
+    return new InternalSignaling({ requests, log });
   }
   throw new TalkError("config", 0, "The signaling server of this Nextcloud is not usable (it must use https).");
 }

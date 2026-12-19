@@ -4,7 +4,7 @@
  * Part of the window integration, see talkUi.sys.mjs.
  */
 import { IMServices } from "resource:///modules/IMServices.sys.mjs";
-import { plainText, stripBidi } from "./talkFormat.sys.mjs";
+import { plainText, stripBidi } from "../core/talkFormat.mjs";
 import { presenceTitle } from "./talkUiList.sys.mjs";
 import { meetingWhen } from "./talkUiMeeting.sys.mjs";
 import { PRPL, signalOf, talkConvOf } from "./talkUiCommon.sys.mjs";
@@ -157,14 +157,14 @@ export function cardFor(room, opts = {}) {
 
 /** The card for one Talk conversation, from the data in memory. No request to the server. */
 function cardOfConv(c) {
-  const acc = c._account;
-  const room = acc._rooms?.get(c._token) || c._room || {};
+  const acc = c.talkAccount;
+  const room = acc.rooms?.get(c.token) || c.room || {};
   const talkAccounts = IMServices.accounts.getAccounts().filter(a => a.protocol?.id === PRPL);
   return cardFor(room, {
-    thread: c._threadId ? c.title || "Thread" : "",
-    partList: acc._partList?.get(c._token) || null,
-    event: acc._cachedEvent?.(c._token) || null,
-    myId: acc._myId,
+    thread: c.threadId ? c.title || "Thread" : "",
+    partList: acc.sync?.participantsOf(c.token) || null,
+    event: acc.events?.cached(c.token) || null,
+    myId: acc.myId,
     account: talkAccounts.length > 1 ? acc.imAccount?.name || "" : "",
   });
 }
@@ -199,8 +199,8 @@ export function setupChatCard(win) {
     tip.hasBestAvatar = false;
     tip.reset();
     tip.setAttribute("displayname", item.conv.title || c.title || "");
-    tip.setProtocolIcon(c._account.imAccount?.protocol || item.conv.account?.protocol);
-    tip.setUserIcon(c.convIconFilename || "", !c._isChat);
+    tip.setProtocolIcon(c.talkAccount.imAccount?.protocol || item.conv.account?.protocol);
+    tip.setUserIcon(c.convIconFilename || "", !c.isChat);
     tip.setStatusIcon(card.status);
     tip.setMessage(card.message);
     for (const [label, value] of card.rows) {

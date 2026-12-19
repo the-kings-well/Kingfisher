@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { office } from "./lib/office.mjs";
 import { fakeTalk } from "./lib/talk.mjs";
 import { googleStickersOn, notoStickerURL, notoStickers } from "../modules/talkStickers.sys.mjs";
-import { giphyGifs, pickGifSource, serverGifs, serverTrending } from "../modules/talkGifs.sys.mjs";
+import { giphyGifs, pickGifSource, serverGifs, serverTrending } from "../core/talkGifs.mjs";
 
 const otherHosts = talk => talk.requests.filter(r => r.host);
 
@@ -96,6 +96,6 @@ test("GIFs of GIPHY: only GIPHY's media hosts", () => {
 
 test("GIPHY: no request before your consent", async () => {
   const { acc, talk } = await office({ options: { giphyKey: "k" } });
-  await assert.rejects(acc.searchGifs("giphy", "cat"), /not enabled/);
+  await assert.rejects(acc.gifs.search("giphy", "cat"), /not enabled/);
   assert.deepEqual(otherHosts(talk), []);
 });

@@ -64,13 +64,14 @@ export function notoStickerURL(cp) {
   return mediaURL(`noto:${cp}`, () => loadSticker(cp));
 }
 
-export const StickerMethods = {
-  /** A Noto sticker for the input card: upload to <attachment folder>/Stickers (the picker's copy when it has one). */
-  _prepareNotoSticker(sticker) {
-    return this._prepareOwnImage({
-      sub: "Stickers",
-      name: `noto-${sticker.cp}.webp`,
-      load: () => mediaBytes(`noto:${sticker.cp}`, () => loadSticker(sticker.cp)),
-    });
-  },
-};
+/**
+ * A Noto sticker for the input card: upload to <attachment folder>/Stickers (the picker's copy when it has one).
+ * files: the FileService of the account.
+ */
+export function prepareNotoSticker(files, sticker) {
+  return files.prepareOwnImage({
+    sub: "Stickers",
+    name: `noto-${sticker.cp}.webp`,
+    load: () => mediaBytes(`noto:${sticker.cp}`, () => loadSticker(sticker.cp)),
+  });
+}

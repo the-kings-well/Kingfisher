@@ -1,4 +1,5 @@
-// Lint rules for all add-ons. Thunderbird chrome code: ES modules (*.sys.mjs) with Mozilla globals.
+// Lint rules for all add-ons. Thunderbird chrome code: ES modules (*.sys.mjs) with Mozilla globals. The core of an
+// add-on (core/*.mjs): web-standard modules.
 import js from "@eslint/js";
 import globals from "globals";
 import nounsanitized from "eslint-plugin-no-unsanitized";
@@ -51,6 +52,35 @@ export default [
   {
     files: ["addons/*/modules/**/*.mjs", "addons/*/call/**/*.mjs", "*.mjs"],
     languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: { ...globals.browser, ...mozilla } },
+  },
+  {
+    // The core (addons/*/core): web-standard JavaScript only, so it runs in Thunderbird's chrome code and in
+    // extension pages. The platform comes in as an object: no chrome globals, no Thunderbird modules.
+    files: ["addons/*/core/**/*.mjs"],
+    plugins: { "no-unsanitized": nounsanitized },
+    languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: globals.browser },
+    rules: {
+      "no-unsanitized/method": "error",
+      "no-unsanitized/property": "error",
+      "no-restricted-globals": [
+        "error",
+        ...[...Object.keys(mozilla), "IMServices"].map(name => ({
+          name,
+          message: "The core is web-standard JavaScript. Give the platform function to the core as a parameter.",
+        })),
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^(resource|chrome|moz-extension):|\\.sys\\.mjs$",
+              message: "The core imports only core modules. Give the platform function to the core as a parameter.",
+            },
+          ],
+        },
+      ],
+    },
   },
   {
     // Experiment API scripts run as classic scripts: the API class is a global "var".
