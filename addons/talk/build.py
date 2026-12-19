@@ -26,99 +26,13 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = "kingfisher-talk"
-FILES = [
-    "api/schema.json",
-    "api/implementation.js",
-    "modules/talkProtocol.sys.mjs",
-    "modules/talkAccount.sys.mjs",
-    "modules/talkFiles.sys.mjs",
-    "modules/talkAvatars.sys.mjs",
-    "modules/talkStatus.sys.mjs",
-    "modules/talkEvents.sys.mjs",
-    "modules/talkConfig.sys.mjs",
-    "modules/talkSettingsUi.sys.mjs",
-    "modules/talkUiPickerMedia.sys.mjs",
-    "modules/talkUiPickerEmoji.sys.mjs",
-    "modules/talkUiEmojiList.sys.mjs",
-    "modules/talkMentions.sys.mjs",
-    "modules/talkUiMention.sys.mjs",
-    "modules/talkUiDrop.sys.mjs",
-    "modules/talkRichText.sys.mjs",
-    "modules/talkUiRichBox.sys.mjs",
-    "modules/talkPush.sys.mjs",
-    "modules/talkUiCustomEmoji.sys.mjs",
-    "modules/talkGifs.sys.mjs",
-    "modules/talkStickers.sys.mjs",
-    "modules/talkCustomEmoji.sys.mjs",
-    "modules/talkApi.sys.mjs",
-    "modules/talkFormat.sys.mjs",
-    "modules/talkUi.sys.mjs",
-    "modules/talkUiCommon.sys.mjs",
-    "modules/talkUiList.sys.mjs",
-    "modules/talkUiDrag.sys.mjs",
-    "modules/talkUiMeeting.sys.mjs",
-    "modules/talkUiTooltip.sys.mjs",
-    "modules/talkUiPicker.sys.mjs",
-    "modules/talkUiMessages.sys.mjs",
-    "modules/talkUiComposer.sys.mjs",
-    "modules/talkUiJoin.sys.mjs",
-    "modules/talkUiStatus.sys.mjs",
-    "modules/talkEmoji.sys.mjs",
-    "modules/talkMedia.sys.mjs",
-    "modules/talkDiag.sys.mjs",
-    "modules/talkCall.sys.mjs",
-    "modules/talkCallSignaling.sys.mjs",
-    "modules/talkCallEngine.sys.mjs",
-    "modules/talkUiCall.sys.mjs",
-    "modules/talkCallLayout.sys.mjs",
-    "modules/talkUiKingfisher.sys.mjs",
-    "call/call.html",
-    "call/call.mjs",
-    "call/call.css",
-    "call/ring.html",
-    "call/ring.mjs",
-    "call/icons/mic.svg",
-    "call/icons/mic-off.svg",
-    "call/icons/camera.svg",
-    "call/icons/camera-off.svg",
-    "call/icons/hangup.svg",
-    "call/icons/phone.svg",
-    "call/icons/settings.svg",
-    "call/icons/muted-small.svg",
-    "msgstyle/main.css",
-    "msgstyle/search.svg",
-    "msgstyle/emoji-font.css",
-    "msgstyle/kingfisher.png",
-    "ui/chatlist.css",
-    "ui/icons/format.svg",
-    "ui/icons/emoji.svg",
-    "ui/icons/gif.svg",
-    "ui/icons/sticker.svg",
-    "ui/icons/attach.svg",
-    "ui/icons/send.svg",
-    "ui/icons/call.svg",
-    "ui/icons/video.svg",
-    "ui/icons/fmt-bold.svg",
-    "ui/icons/fmt-italic.svg",
-    "ui/icons/fmt-strike.svg",
-    "ui/icons/fmt-code.svg",
-    "ui/icons/fmt-codeblock.svg",
-    "ui/icons/fmt-quote.svg",
-    "ui/icons/fmt-ul.svg",
-    "ui/icons/fmt-ol.svg",
-    "ui/icons/fmt-link.svg",
-    "data/emoji.json",
-    "data/noto-stickers.json",
-    "vendor/gemoji/LICENSE",
-    "icons/icon.png",
-    "icons/icon32.png",
-    "icons/icon48.png",
-    "icons/kingfisher-32.png",
-    "icons/kingfisher-48.png",
-    "icons/kingfisher-64.png",
-    "icons/kingfisher-96.png",
-    "icons/kingfisher-128.png",
-]
+# The XPI has every file in FOLDERS and the files in EXTRA, without EXCLUDE and without hidden or backup files.
+FOLDERS = ["api", "call", "data", "icons", "modules", "msgstyle", "ui"]
+EXTRA = ["vendor/gemoji/LICENSE"]
+EXCLUDE = ["msgstyle/fonts/"]  # emoji_fonts() adds the fonts
+# Generated files (not in git): data/emoji.json from build_emoji(), msgstyle/emoji-font.css from
+# tools/fetch_fluent.py.
+GENERATED = ["data/emoji.json", "msgstyle/emoji-font.css"]
 
 CATEGORIES = [
     "Smileys & Emotion",
@@ -170,6 +84,23 @@ def emoji_fonts():
     return fonts_dir, fonts
 
 
+def shipped_files():
+    """The files of the XPI (see FOLDERS), sorted."""
+    files = list(EXTRA)
+    for folder in FOLDERS:
+        for root, dirs, names in os.walk(path(folder)):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
+            for name in names:
+                rel = os.path.relpath(os.path.join(root, name), HERE).replace(os.sep, "/")
+                hidden = name.startswith(".") or name.endswith("~")
+                if not hidden and not any(rel.startswith(e) for e in EXCLUDE):
+                    files.append(rel)
+    missing = [f for f in GENERATED if f not in files]
+    if missing:
+        raise SystemExit(f"Files missing: {', '.join(missing)} (emoji-font.css: run python3 -I tools/fetch_fluent.py)")
+    return sorted(files)
+
+
 def https_url(value, option):
     if value and not value.startswith("https://"):
         raise SystemExit(f"{option} must be an https URL")
@@ -209,7 +140,7 @@ def config_module(default_server, library, emoji):
 
 
 # Reproducible builds: the same source gives the same XPI, byte for byte. Each entry has a fixed time, fixed
-# permissions and a fixed compression level. The order of the entries is the order of FILES and the sorted fonts.
+# permissions and a fixed compression level. The entries are in sorted order, the fonts last.
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 
 
@@ -241,16 +172,17 @@ def main():
     print(f"emoji data: {build_emoji()} entries")
     data = manifest(args.update_url)
     fonts_dir, fonts = emoji_fonts()
+    files = shipped_files()
     os.makedirs(args.out, exist_ok=True)
     xpi = os.path.join(args.out, f"{NAME}-{data['version']}.xpi")
     with zipfile.ZipFile(xpi, "w") as z:
         add(z, "manifest.json", (json.dumps(data, indent=2) + "\n").encode())
         add(z, "LICENSE", read(path("..", "..", "LICENSE")))
-        for f in FILES:
+        for f in files:
             add(z, f, config.encode() if f == "modules/talkConfig.sys.mjs" else read(path(f)))
         for f in fonts:
             add(z, "msgstyle/fonts/" + f, read(os.path.join(fonts_dir, f)), compress=not f.endswith(".woff2"))
-    print(f"{xpi}: version {data['version']}, {len(FILES) + 2} files, {len(fonts)} fonts")
+    print(f"{xpi}: version {data['version']}, {len(files) + 2} files, {len(fonts)} fonts")
     settings = {"server": args.default_server, "library": args.library_folder, "emoji": args.emoji_folder}
     print("  organisation settings: " + ", ".join(f"{k} {v or '-'}" for k, v in settings.items()))
 
