@@ -704,6 +704,17 @@ resolve({ states: [...states], last });""")
     assert "E2E send test" in r["last"], r
 
 
+def test_a_reply_shows_its_quote_with_the_quote_look(tb):
+    first = tb.say("GroupZed05", "dana", "Is the room free on Monday?")["ocs"]["data"]["id"]
+    tb.server("/_test/say", {"token": "GroupZed05", "actor": "eli", "text": "Yes, it is free.", "replyTo": first})
+    r = tb.wait("""
+const d = (await select(acc._convs.get("GroupZed05"))).convBrowser.contentDocument;
+const bubble = [...d.querySelectorAll(".bubble")].find(b => b.textContent.includes("Yes, it is free."));
+const quote = bubble?.querySelector(".nctalk-quote");
+resolve(quote && { text: quote.textContent, border: d.defaultView.getComputedStyle(quote).borderInlineStartStyle });""")
+    assert r == {"text": "↳ Dana Mock: Is the room free on Monday?", "border": "solid"}, r
+
+
 def test_reaction_keeps_the_next_messages(tb):
     tb.js('await select(acc._convs.get("GroupTeam1")); resolve(0);')
     tb.say("GroupTeam1", "bo", "First of two from Bo")

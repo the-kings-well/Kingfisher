@@ -386,10 +386,10 @@ function decorateCustomEmoji({ doc, c, roots }) {
   renderCustomEmoji(doc, roots, c._account);
 }
 
-/** The "↳ Name: snippet" line of a reply gets a quote look. */
+/** The "↳ Name: snippet" line of a reply gets a quote look. Thunderbird puts the text into .ib-msg-txt. */
 function decorateQuote({ roots }) {
   for (const root of roots) {
-    for (const q of root.querySelectorAll(".text > i:first-child, .text > em:first-child")) {
+    for (const q of root.querySelectorAll(":is(.text, .text > .ib-msg-txt) > :is(i, em):first-child")) {
       if (q.textContent.startsWith("↳")) {
         q.classList.add("nctalk-quote");
       }
