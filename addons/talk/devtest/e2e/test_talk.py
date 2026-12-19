@@ -1570,6 +1570,32 @@ resolve(out);"""
     assert seen[2][0]["frame"] == {"appearance": "none", "border": "rgba(0, 0, 0, 0)", "outline": "none"}, seen[2]
 
 
+def test_fast_sends_stay_in_your_block(tb):
+    """The server's copy replaces the local copy of the first message of a block while the next ones still wait."""
+    r = tb.js("""
+const conv = acc._convs.get("NoteSelf01");
+const view = await select(conv);
+const cdoc = view.convBrowser.contentDocument;
+const ref = i => "f".repeat(63) + i;
+conv._systemLine("e2e: fast sends"); // the next message starts a new block (as after a pause)
+for (const i of [1, 2, 3]) conv._showPending(`fast ${i}`, ref(i));
+await sleep(400);
+const followers = cdoc.querySelectorAll(`.msg[data-remote-id="p${ref(1)}"] .bubble.next`).length;
+conv._dropPending(ref(1));
+conv._showPending("fast 4", ref(4));
+await sleep(400);
+const mine = [...cdoc.querySelectorAll("#Chat .bubble")].filter(b => /fast [1-4]/.test(b.textContent));
+const out = {
+  followers,
+  texts: mine.map(b => b.querySelector(".text").textContent.trim()),
+  inBlock: mine.every(b => b.closest(".msg.outgoing")),
+  head: mine[0]?.closest(".msg")?.dataset.remoteId === "p" + ref(2),
+};
+for (const i of [2, 3, 4]) conv._dropPending(ref(i));
+resolve(out);""")
+    assert r == {"followers": 2, "texts": ["fast 2", "fast 3", "fast 4"], "inBlock": True, "head": True}, r
+
+
 def test_auto_update_finds_and_installs_a_newer_version(tb):
     # A copy of the installed build with a higher version, offered by updates.json on the fake server.
     with open(os.path.join(os.path.dirname(RUN), "..", "manifest.json")) as f:

@@ -1016,6 +1016,45 @@ function reattachFollowers(browser, kept) {
   body.append(...kept.nodes);
 }
 
+/**
+ * Thunderbird removes a message with all elements that carry its remote id. For the first message of a block, that
+ * is the whole block: the next messages and the insert point go with it, and Thunderbird then puts the next message
+ * of the same person into the view without a block (on the left, without name). This happens when the server's copy
+ * of a message replaces the local copy (talkAccount._dropPending) while you send fast. Here only the first bubble
+ * goes, and the next message becomes the first message of the block.
+ *
+ * @returns {boolean} true if the message is removed here
+ */
+function removeBlockHead(browser, remoteId) {
+  const doc = browser?.contentDocument;
+  const rid = String(remoteId ?? "");
+  if (!doc || !rid || !browser.browsingContext?.isActive || !talkConvOf(browser._conv)) {
+    return false;
+  }
+  const head = [...doc.querySelectorAll(".msg[data-remote-id]")].find(e => e.dataset.remoteId === rid);
+  const body = head?.querySelector(":scope > .body");
+  const first = body?.querySelector(":scope > .bubble:not(.next)");
+  const next = first && body.querySelector(":scope > .bubble.next[data-remote-id]");
+  if (!next) {
+    return false;
+  }
+  while (first.nextElementSibling !== next) {
+    first.nextElementSibling.remove(); // the parts of the removed message (media, reactions)
+  }
+  first.remove();
+  next.classList.remove("next");
+  head.dataset.remoteId = next.dataset.remoteId;
+  head._originalMsg = next._originalMsg;
+  delete next.dataset.remoteId;
+  delete next.dataset.isNext;
+  const time = head.querySelector(":scope > .body > .head > .time");
+  const when = new Date((next._originalMsg?.time || 0) * 1000);
+  if (time && next._originalMsg?.time) {
+    time.textContent = `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`;
+  }
+  return true;
+}
+
 // --- showing a view's waiting messages ---
 
 const FILL_CHUNK_MS = 40; // ms per step when a view shows waiting messages (below 50 ms: no long task)
@@ -1080,6 +1119,7 @@ export function patchConvBrowser(win, st) {
         init: proto.init,
         displayMessage: proto.displayMessage,
         replaceMessage: proto.replaceMessage,
+        removeMessage: proto.removeMessage,
         displayPendingMessages: proto.displayPendingMessages,
         startDisplayingPendingMessages: proto.startDisplayingPendingMessages,
       };
@@ -1176,6 +1216,19 @@ export function patchConvBrowser(win, st) {
         }
         decorate(this, msg?.remoteId);
         return r;
+      };
+      proto.removeMessage = function (remoteId, ...rest) {
+        try {
+          if (removeBlockHead(this, remoteId)) {
+            if (this._lastMessage?.remoteId === remoteId) {
+              this._lastMessage = null; // as Thunderbird does
+            }
+            return undefined;
+          }
+        } catch (e) {
+          console.error("nctalk: remove message", e);
+        }
+        return orig.removeMessage.call(this, remoteId, ...rest);
       };
       st.browserProto = proto;
     })
