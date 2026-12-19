@@ -1,5 +1,5 @@
-# Kingfisher development and CI image: Thunderbird (headless e2e tests), gjs (unit tests), Node (lint),
-# Python (build, fake server, e2e), gitleaks, Trivy and zizmor (security checks).
+# Kingfisher development and CI image: Thunderbird (headless e2e tests), Node (unit tests, lint), Python (build,
+# fake server, e2e), gitleaks, Trivy and zizmor (security checks).
 # Targets: "ci" for CI and releases. "dev" adds the Claude CLI for local work (tools/dev.sh image).
 # Pins: the base image by digest, downloads by SHA-256, Python packages by hash (requirements.txt).
 FROM docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS ci
@@ -14,7 +14,7 @@ ARG TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a
 # upgrade installs the security fixes that are newer than the base image. Trivy blocks known, fixed CVEs.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
       ca-certificates curl git gnupg make openssl xz-utils procps \
-      gjs python3 python3-venv shellcheck \
+      python3 python3-venv shellcheck \
       libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libx11-xcb1 libxtst6 libpci3 \
       fonts-noto-core fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*

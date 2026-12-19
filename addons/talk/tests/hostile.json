@@ -1,5 +1,5 @@
 {
-  "comment": "Hostile chat content: the unit tests (features-test.js) and the e2e test (test_talk.py) send each one. A payload that runs sets nctalkPwned on its window. repeat/times: a long text.",
+  "comment": "Hostile chat content: the unit tests (format.test.mjs) and the e2e test (test_talk.py) send each one. A payload that runs sets nctalkPwned on its window. repeat/times: a long text.",
   "messages": [
     { "name": "img onerror", "text": "<img src=x onerror=\"window.nctalkPwned=1\"> hi" },
     { "name": "script", "text": "<script>window.nctalkPwned=1</script> hi" },

@@ -2,8 +2,8 @@
 
 ## Development environment
 
-All tools run in a Podman container (`tools/dev.sh`): Thunderbird, Node, gjs, Python, make and the Claude CLI. Run
-the commands in the root of the repository.
+All tools run in a Podman container (`tools/dev.sh`): Thunderbird, Node, Python, make and the Claude CLI. Run the
+commands in the root of the repository.
 
 | Command       | Function                                              |
 | ------------- | ----------------------------------------------------- |
@@ -24,12 +24,28 @@ flowchart TD
   security --> tools["Tool tests: pytest"]
   tools --> unit
   subgraph addon["Each add-on"]
-    unit["Unit tests: gjs"] --> build["Build the XPI"]
+    unit["Unit tests: node --test"] --> build["Build the XPI"]
     build --> e2e["E2E tests: headless Thunderbird and the fake Nextcloud server,<br>hostile content, only the server contacted"]
   end
 ```
 
 The tests use only the fake Nextcloud server. Never test with a real account.
+
+### Unit tests
+
+`addons/talk/tests/*.test.mjs` has one file for each module or service. Run them with
+`sh addons/talk/tests/run.sh [files]` in the container. The tests import the modules directly. `tests/lib/` has the
+fakes:
+
+| File         | Function                                                                                               |
+| ------------ | ------------------------------------------------------------------------------------------------------ |
+| `talk.mjs`   | A fake Talk server behind `fetch()`, with new state for each test and a request log (`talk.requests`). |
+| `clock.mjs`  | A fake clock: timers run only at `clock.advance(ms)`. `settle()` lets the open promises finish.        |
+| `office.mjs` | Sample rooms and messages, and an account that is connected to the fake server.                        |
+| `chrome.mjs` | Fakes for the Thunderbird modules (`resource:` imports) and the chat core.                             |
+
+A new module needs no entry in a list: `build.py` adds every file of its folders to the XPI, and `modules.test.mjs`
+loads every module.
 
 ## Security
 

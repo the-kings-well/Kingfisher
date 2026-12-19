@@ -72,12 +72,8 @@ export default [
     languageOptions: { sourceType: "script", globals: { user_pref: "readonly" } },
   },
   {
-    // Unit tests run in gjs (tests/run.sh).
-    files: ["addons/*/tests/**/*.js"],
-    languageOptions: {
-      ecmaVersion: "latest",
-      sourceType: "module",
-      globals: { ...globals.browser, ...mozilla, print: "readonly", imports: "readonly" },
-    },
+    // Unit tests run in Node (node --test, tests/run.sh).
+    files: ["addons/*/tests/**/*.mjs"],
+    languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: { ...globals.node, ...mozilla } },
   },
 ];
