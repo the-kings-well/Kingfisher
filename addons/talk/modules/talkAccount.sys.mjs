@@ -480,6 +480,17 @@ TalkConversation.prototype = {
     }
   },
 
+  /**
+   * The first line of a history that goes back to the first message. msgstyle/main.css shows the Kingfisher on it.
+   * Not in a thread: its first message is the thread start.
+   */
+  _startMark() {
+    if (this._threadId) {
+      return;
+    }
+    this._systemLine("Start of the conversation.", { remoteId: "nctalk-start" });
+  },
+
   _systemLine(text, props = {}) {
     this.writeMessage(SYSTEM_WHO, fmt.escapeHTML(text), { system: true, noLog: true, ...props });
   },
@@ -1624,9 +1635,12 @@ TalkAccount.prototype = {
    */
   async _loadHistory(room, conv, count, firstTime) {
     // One request: the newest 200 messages (fast at start, with many rooms). "Load older messages" goes further back.
-    const { all, isVisible } = await this._fetchHistory(conv, count, 1);
+    const { all, isVisible, complete } = await this._fetchHistory(conv, count, 1);
     const seen = this._state.lastSeen[conv._key] ?? 0;
     const pool = firstTime ? all : all.filter(m => m.id <= seen);
+    if (complete && pool.filter(isVisible).length <= count) {
+      conv._startMark();
+    }
     const show = new Set(
       pool
         .filter(isVisible)
@@ -1667,7 +1681,7 @@ TalkAccount.prototype = {
     const visible = all.filter(isVisible);
     conv._clearDisplay();
     if (complete && visible.length <= count) {
-      conv._systemLine("Start of the conversation.");
+      conv._startMark();
     }
     const show = new Set(visible.slice(-count).map(m => m.id));
     for (const m of all) {

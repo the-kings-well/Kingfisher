@@ -323,6 +323,22 @@ img.nctalk-media {
 .status.error {
   color: var(--error);
 }
+/* The start of a conversation (talkAccount._startMark): the Kingfisher sits above the line. */
+.status[data-remote-id="nctalk-start"] {
+  margin-top: 16px;
+  margin-bottom: 8px;
+}
+.status[data-remote-id="nctalk-start"]::before {
+  content: "";
+  display: block;
+  width: 96px;
+  height: 96px;
+  margin: 0 auto 6px;
+  background: url("kingfisher.png") center / contain no-repeat;
+}
+.status[data-remote-id="nctalk-start"] > .time {
+  display: none;
+}
 
 #unread-ruler {
   border: none;

@@ -148,3 +148,5 @@ what is not necessary.
   Sign each commit.
 - **Logs:** Never log message text, file names or credentials.
 - **Diagrams:** Use Mermaid blocks in the Markdown files. Do not add image files.
+- **Logo:** The source is `media/logo/kingfisher-logo.svg`. Make the add-on images from it
+  (`addons/talk/icons/kingfisher-*.png`, `addons/talk/msgstyle/kingfisher.png`), with a transparent background.

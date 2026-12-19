@@ -1596,6 +1596,77 @@ resolve(out);""")
     assert r == {"followers": 2, "texts": ["fast 2", "fast 3", "fast 4"], "inBlock": True, "head": True}, r
 
 
+def press(tb, key):
+    """A key press in the main window (WebDriver key value, for example "\\ue00c" for Escape)."""
+    keys = {"type": "key", "id": "kb", "actions": [{"type": "keyDown", "value": key}, {"type": "keyUp", "value": key}]}
+    tb.m.cmd("WebDriver:PerformActions", {"actions": [keys]})
+    tb.m.cmd("WebDriver:ReleaseActions")
+
+
+def test_escape_closes_a_talk_chat_and_the_kingfisher_perches(tb):
+    """A click on a chat puts the focus into its input box. Escape there closes the chat, each time."""
+    where = tb.js("""
+await select(acc._convs.get("GroupTeam1"));
+const item = doc.getElementById("conversationsGroup").contactsById[ui(acc._convs.get("GroupFin02")).id];
+item.scrollIntoView({ block: "center" });
+await sleep(100);
+const r = item.getBoundingClientRect();
+resolve([r.left + r.width / 2, r.top + r.height / 2]);""")
+    state = """
+const list = doc.getElementById("contactlistbox");
+resolve({ open: list.selectedItem?.conv?.target?.wrappedJSObject?._token || "", focus: doc.activeElement?.localName,
+  screen: !doc.getElementById("noConvScreen").hidden });"""
+    rounds = []
+    for _ in range(3):
+        click(tb, *where)
+        in_chat = "if (!list.selectedItem || doc.activeElement === list) return resolve(null); resolve({"
+        opened = tb.wait(state.replace("resolve({", in_chat), seconds=5)
+        press(tb, "\ue00c")
+        rounds.append((opened, tb.js(state)))
+    for opened, closed in rounds:
+        assert opened and opened["open"] == "GroupFin02" and not opened["screen"], rounds
+        assert closed == {"open": "", "focus": "richlistbox", "screen": True}, rounds
+    r = tb.js("""
+const perch = doc.getElementById("nctalk-perch");
+const bird = perch?.querySelector(".nctalk-perch-bird");
+for (let i = 0; i < 50 && bird && !bird.complete; i++) await sleep(100);
+resolve({
+  selected: !!doc.getElementById("contactlistbox").selectedItem,
+  screen: !doc.getElementById("noConvScreen").hidden,
+  parent: perch?.parentNode?.id,
+  next: perch?.nextElementSibling?.id,
+  height: Math.round(perch?.getBoundingClientRect().height || 0),
+  loaded: bird?.naturalWidth || 0,
+  icon: win.getComputedStyle(doc.getElementById("noConvBox")).backgroundImage,
+});""")
+    expected = {"selected": False, "screen": True, "parent": "noConvScreen", "next": "noConvBox", "height": 200}
+    assert r == {**expected, "loaded": 320, "icon": "none"}, r
+
+
+def test_kingfisher_marks_the_start_of_a_conversation(tb):
+    """A history that goes back to the first message starts with the mark. A longer history has no mark."""
+    r = tb.js("""
+async function markOf(token) {
+  const view = await select(acc._convs.get(token));
+  const cdoc = view.convBrowser.contentDocument;
+  const styled = () => [...cdoc.styleSheets].some(st => st.href === "chrome://nctalkstyle/content/main.css");
+  for (let i = 0; i < 50 && !(styled() && cdoc.querySelector("#Chat .msg")); i++) await sleep(100);
+  const marks = cdoc.querySelectorAll('.status[data-remote-id="nctalk-start"]');
+  return {
+    marks: marks.length,
+    first: !!marks[0] && cdoc.querySelector("#Chat .status, #Chat .msg") === marks[0],
+    text: marks[0]?.innerText.trim() || "", // the time is hidden
+    bird: marks[0] ? cdoc.defaultView.getComputedStyle(marks[0], "::before").backgroundImage : "",
+  };
+}
+const bo = [...acc._rooms.values()].find(r => r.type === 1 && r.name === "bo").token;
+resolve({ short: await markOf(bo), long: await markOf("GroupFin02") });""")
+    short = r["short"]
+    assert short["marks"] == 1 and short["first"] and short["text"] == "Start of the conversation.", r
+    assert short["bird"] == 'url("chrome://nctalkstyle/content/kingfisher.png")', r
+    assert r["long"]["marks"] == 0, r
+
+
 def test_auto_update_finds_and_installs_a_newer_version(tb):
     # A copy of the installed build with a higher version, offered by updates.json on the fake server.
     with open(os.path.join(os.path.dirname(RUN), "..", "manifest.json")) as f:

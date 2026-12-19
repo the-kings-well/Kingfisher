@@ -1523,3 +1523,117 @@ richlistitem[nctalk-thread] .nctalk-avatar[data-kind="thread"] {
 richlistitem[is="chat-imconv-richlistitem"][nctalk-call] .convDisplayName::after {
   content: " 📞";
 }
+
+/* Kingfisher perch on the empty chat screen (modules/talkUiKingfisher.sys.mjs). The scene is 240x200 px: the bird
+   stands with its feet on the branch, and looks at the water below its beak. */
+#nctalk-perch {
+  --nctalk-wood: #7a5233;
+  --nctalk-leaf: #5d8a3a;
+  --nctalk-water: rgba(47, 111, 214, 0.45);
+  position: relative;
+  flex: none;
+  width: 240px;
+  height: 200px;
+  margin-block-end: 24px;
+  pointer-events: none;
+}
+@media (prefers-color-scheme: dark) {
+  #nctalk-perch {
+    --nctalk-wood: #a5805c;
+    --nctalk-leaf: #7fae5a;
+    --nctalk-water: rgba(130, 175, 245, 0.45);
+  }
+}
+#nctalk-perch > .nctalk-perch-branch {
+  position: absolute;
+  inset: 0;
+  width: 240px;
+  height: 200px;
+  overflow: visible;
+}
+#nctalk-perch .nctalk-perch-wood {
+  fill: none;
+  stroke: var(--nctalk-wood);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+#nctalk-perch .nctalk-perch-twig {
+  stroke-width: 3;
+}
+#nctalk-perch .nctalk-perch-leaf {
+  fill: var(--nctalk-leaf);
+}
+/* A kingfisher bobs its head now and then while it watches the water: a short double nod around its feet. */
+#nctalk-perch > .nctalk-perch-bird {
+  position: absolute;
+  left: 30px;
+  top: 4px;
+  width: 160px;
+  height: 160px;
+  transform-origin: 42% 78%;
+  animation: nctalk-perch-bob 7s ease-in-out infinite;
+}
+@keyframes nctalk-perch-bob {
+  0%,
+  38%,
+  58%,
+  100% {
+    transform: rotate(0deg);
+  }
+  42% {
+    transform: rotate(3deg);
+  }
+  46% {
+    transform: rotate(-0.5deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+/* The water: a line that fades out at both ends, and a ripple below the beak every few seconds. */
+#nctalk-perch > .nctalk-perch-water {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 182px;
+  height: 2px;
+  background: linear-gradient(to right, transparent, var(--nctalk-water) 20%, var(--nctalk-water) 80%, transparent);
+}
+#nctalk-perch > .nctalk-perch-water::after {
+  content: "";
+  position: absolute;
+  left: 150px;
+  top: -5px;
+  width: 50px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--nctalk-water);
+  border-radius: 50%;
+  opacity: 0;
+  animation: nctalk-perch-ripple 8s ease-out infinite 2s;
+}
+@keyframes nctalk-perch-ripple {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  30%,
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #nctalk-perch > .nctalk-perch-bird,
+  #nctalk-perch > .nctalk-perch-water::after {
+    animation: none;
+  }
+}
+/* The bird replaces Thunderbird's info icon of the screen. */
+#noConvScreen:has(#nctalk-perch) > #noConvBox {
+  background-image: none;
+  padding-inline: 0;
+}

@@ -20,6 +20,8 @@
  *   A click on a sticker sends it at once to the conversation named above the grid (all send checks apply).
  * - The Join Chat dialog suggests rooms and people while you type (Talk accounts only).
  * - Talk conversations use the add-on's message style ("Talk", msgstyle/) and show images inline.
+ * - The Kingfisher bird sits on the empty chat screen (Escape closes a Talk chat) and marks the start of a
+ *   conversation (talkUiKingfisher).
  * Nothing here reads message text. The only send action is a click on a sticker or GIF in the picker.
  */
 import { setInlineReactions } from "./talkAccount.sys.mjs";
@@ -57,6 +59,7 @@ import { buildPanel } from "./talkUiPicker.sys.mjs";
 import { setupArrange } from "./talkUiDrag.sys.mjs";
 import { setupMeeting } from "./talkUiMeeting.sys.mjs";
 import { removeCalls, setupCalls, updateListMarkers } from "./talkUiCall.sys.mjs";
+import { setupPerch } from "./talkUiKingfisher.sys.mjs";
 import { installDndFilter, removeDndFilter, removeStatusBar, setupStatusBar } from "./talkUiStatus.sys.mjs";
 export { sortKey, compareKeys, SECTIONS } from "./talkUiList.sys.mjs";
 export { pillParts } from "./talkUiMessages.sys.mjs";
@@ -223,6 +226,7 @@ function onLoadWindow(win) {
     ["calls", () => setupCalls(win)],
     ["arrange", () => setupArrange(win, st)],
     ["meeting", () => setupMeeting(win, st)],
+    ["perch", () => setupPerch(win, st)],
   ]) {
     try {
       fn();
@@ -315,6 +319,7 @@ const ADDED_NODES = [
   "#nctalk-participant-menu",
   "#nctalk-meeting",
   "#nctalk-meeting-menu",
+  "#nctalk-perch",
 ].join(", ");
 
 /** The list, the participants and the panes without the add-on's attributes and elements. */

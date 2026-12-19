@@ -7,7 +7,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 cp "$HERE/tests/stubs.js" "$HERE/tests/routing-test.js" "$HERE/tests/features-test.js" "$HERE/tests/call-test.js" "$W/"
 cp "$HERE/modules/talkFormat.sys.mjs" "$W/talkFormat.js"
-for f in talkApi talkAccount talkEvents talkUiDrag talkUiMeeting talkRichText talkUiRichBox talkFiles talkAvatars talkStatus talkProtocol talkUi talkUiCommon talkUiList talkUiPicker talkUiMessages talkUiComposer talkUiJoin talkUiStatus talkConfig talkSettingsUi talkCustomEmoji talkStickers talkGifs talkUiCustomEmoji talkUiPickerEmoji talkUiEmojiList talkMentions talkUiMention talkUiDrop talkPush talkUiPickerMedia talkEmoji talkMedia talkDiag talkCall talkCallSignaling talkCallEngine talkUiCall talkCallLayout; do
+for f in talkApi talkAccount talkEvents talkUiDrag talkUiMeeting talkRichText talkUiRichBox talkFiles talkAvatars talkStatus talkProtocol talkUi talkUiCommon talkUiList talkUiPicker talkUiMessages talkUiComposer talkUiJoin talkUiStatus talkConfig talkSettingsUi talkCustomEmoji talkStickers talkGifs talkUiCustomEmoji talkUiPickerEmoji talkUiEmojiList talkMentions talkUiMention talkUiDrop talkPush talkUiPickerMedia talkEmoji talkMedia talkDiag talkCall talkCallSignaling talkCallEngine talkUiCall talkCallLayout talkUiKingfisher; do
   sed -E 's#from "resource:[^"]*"#from "./stubs.js"#; s#from "\./(talk[A-Za-z]+)\.sys\.mjs"#from "./\1.js"#' \
     "$HERE/modules/$f.sys.mjs" > "$W/$f.js"
 done
