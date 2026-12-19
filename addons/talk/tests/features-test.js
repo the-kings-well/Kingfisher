@@ -1378,6 +1378,39 @@ ok("no POST body contains Finance text", !posts.some(p => JSON.stringify(p.body 
   acc._api.ocs = saved;
 }
 
+// 32b. the partners' status in the room list: at most every 30 s; an answer without it keeps the last status
+{
+  const withStatus = [];
+  const saved = acc._api.ocs;
+  const dm = { ...Object.values(ROOMS).find(r => r.type === 1) };
+  ["status", "statusIcon", "statusMessage", "statusClearAt"].forEach(f => delete dm[f]); // as without includeStatus
+  acc._api.ocs = async (m, p, o = {}) => {
+    if (p.endsWith("/room")) {
+      withStatus.push(!!o.query?.includeStatus);
+      const room = o.query?.includeStatus ? { ...dm, status: "dnd", statusMessage: "Focus time" } : { ...dm };
+      return { status: 200, data: [room], headers: new Map([["X-Nextcloud-Talk-Modified-Before", "1"]]) };
+    }
+    return saved.call(acc._api, m, p, o);
+  };
+  acc._modifiedSince = "1";
+  acc._lastFull = Date.now();
+  acc._lastSweep = Date.now();
+  acc._lastStatus = 0;
+  acc._scheduleTick = () => {};
+  await acc._tick();
+  await acc._tick();
+  const kept = acc._rooms.get(dm.token);
+  acc._lastStatus = Date.now() - 31000;
+  await acc._tick();
+  ok("room list: the status at most every 30 s", withStatus.join() === "true,false,true", withStatus.join());
+  ok(
+    "room list without status: the partner keeps the status",
+    kept.status === "dnd" && kept.statusMessage === "Focus time",
+    JSON.stringify([kept.status, kept.statusMessage]),
+  );
+  acc._api.ocs = saved;
+}
+
 // A small DOM for the input box tests: text nodes and elements, as markdownOf reads them.
 const T = text => ({ nodeType: 3, nodeValue: text });
 const E = (tag, attrs = {}, ...kids) => ({

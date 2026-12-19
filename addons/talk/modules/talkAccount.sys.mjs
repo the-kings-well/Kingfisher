@@ -1,7 +1,8 @@
 /*
  * Nextcloud Talk account, conversation and message for Thunderbird's chat core.
  *
- * Sync: the room list is polled every pollSeconds (modifiedSince, full refresh every 5 min).
+ * Sync: the room list is polled every pollSeconds (modifiedSince, full refresh every 5 min, the partners' status
+ * every 30 s).
  * Every open room is also checked with a zero-wait request (edits, deletes and reactions do not change
  * the room list). The conversation in use gets a long poll. All messages of a room arrive in one feed:
  * _route() sends thread replies to a thread conversation ("Room › 🧵 Title") and the rest to the room. No room session is joined, so phone
@@ -50,6 +51,10 @@ const SPREED1 = "/ocs/v2.php/apps/spreed/api/v1";
 const SPREED4 = "/ocs/v2.php/apps/spreed/api/v4";
 const T = ROOM_TYPE;
 const FULL_REFRESH_MS = 5 * 60 * 1000;
+// The partners' status in the room list (includeStatus) at most this often, as the Talk web client. With it, Talk
+// returns every one-to-one room, also the unchanged ones.
+const STATUS_REFRESH_MS = 30 * 1000;
+const STATUS_FIELDS = ["status", "statusIcon", "statusMessage", "statusClearAt"];
 const STATE_PREF = "nctalkState";
 const CACHE_MAX = 500;
 // true while the add-on's message style shows reactions as pills on the bubble (talkUi). Then the message text
@@ -935,6 +940,7 @@ TalkAccount.prototype = {
     }
     this._modifiedSince = null;
     this._lastFull = 0;
+    this._lastStatus = 0;
     this._failingSince = 0;
     this._failures = 0;
     this.LOG(`connected, talk features: ${this._features.size}`);
@@ -1169,7 +1175,11 @@ TalkAccount.prototype = {
   async _refreshRooms(initial) {
     const now = Date.now();
     const full = initial || !this._modifiedSince || now - this._lastFull > FULL_REFRESH_MS;
-    const query = { noStatusUpdate: 1, includeStatus: 1 };
+    const withStatus = full || !(now - this._lastStatus < STATUS_REFRESH_MS);
+    const query = { noStatusUpdate: 1 };
+    if (withStatus) {
+      query.includeStatus = 1;
+    }
     if (!full) {
       query.modifiedSince = this._modifiedSince;
     }
@@ -1181,8 +1191,20 @@ TalkAccount.prototype = {
     if (full) {
       this._lastFull = now;
     }
+    if (withStatus) {
+      this._lastStatus = now;
+    }
     const all = Array.isArray(res.data) ? res.data : [];
     const rooms = all.filter(r => TOKEN_RE.test(String(r?.token)));
+    if (!withStatus) {
+      // An answer without status: the partner keeps the last known status.
+      for (const room of rooms) {
+        const known = this._rooms.get(room.token);
+        if (room.type === T.ONE_TO_ONE && known && !("status" in room)) {
+          STATUS_FIELDS.forEach(f => f in known && (room[f] = known[f]));
+        }
+      }
+    }
     if (rooms.length < all.length) {
       // Visible in the Error Console (not only in the account log). Count only, no room data.
       console.error(`nctalk: ${all.length - rooms.length} of ${all.length} rooms ignored: unexpected token format`);
