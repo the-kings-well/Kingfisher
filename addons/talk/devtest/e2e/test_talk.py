@@ -711,8 +711,10 @@ def test_a_reply_shows_its_quote_with_the_quote_look(tb):
 const d = (await select(acc._convs.get("GroupZed05"))).convBrowser.contentDocument;
 const bubble = [...d.querySelectorAll(".bubble")].find(b => b.textContent.includes("Yes, it is free."));
 const quote = bubble?.querySelector(".nctalk-quote");
-resolve(quote && { text: quote.textContent, border: d.defaultView.getComputedStyle(quote).borderInlineStartStyle });""")
-    assert r == {"text": "↳ Dana Mock: Is the room free on Monday?", "border": "solid"}, r
+const style = el => el && d.defaultView.getComputedStyle(el);
+resolve(quote && { text: quote.textContent, border: style(quote).borderInlineStartStyle,
+  breakHidden: style(quote.nextElementSibling)?.display === "none" });""")
+    assert r == {"text": "↳ Dana Mock: Is the room free on Monday?", "border": "solid", "breakHidden": True}, r
 
 
 def test_reaction_keeps_the_next_messages(tb):

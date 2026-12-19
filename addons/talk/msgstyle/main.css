@@ -386,6 +386,11 @@ img.nctalk-media {
   font-size: 12.5px;
 }
 
+/* The quote is a block: the line break after it would add an empty line */
+.nctalk-quote + br {
+  display: none;
+}
+
 /* Hover bar (Teams style) above the hovered message */
 #nctalk-hoverbar {
   position: fixed;
