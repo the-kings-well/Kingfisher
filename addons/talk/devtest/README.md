@@ -12,6 +12,9 @@ profile or a real Nextcloud account.
 | `stop.sh`       | Stops the test Thunderbird.                                                                                          |
 | `setup.py`      | Trusts the test certificate, makes the test account and opens the Chat tab.                                          |
 | `measure.py`    | Probes that print times and counts: `picker`, `thread`, `load`, `start`, `open TOKEN`, `shot NAME`.                  |
+| `lab.py`        | The test lab of the e2e tests, `bench.py` and `parity.py`: build (also of a git ref), profile, server, Thunderbird.  |
+| `bench.py`      | The benchmark: start, open, send, receive, idle cost, load, memory and draw time. See below.                         |
+| `parity.py`     | The UI parity check: pictures and a layout record of fixed UI states, and the comparison of two records.             |
 
 ## Run the e2e tests
 
@@ -38,6 +41,36 @@ The fake server has these controls for calls:
 | `POST /_test/displayname {"uid", "name"}` | Another display name (hostile names).                                           |
 
 The fake media server works for two people only.
+
+## Benchmark and parity check
+
+Both scripts build the add-on of a git ref and measure it with the lab of the working tree, so two refs are measured
+in the same way. The fake server runs with `--bench`: fixed message times and "Bench Room" (200 messages with a quote,
+code, reactions and a thread). Run them in the dev container, with no other lab running.
+
+```sh
+python3 -I addons/talk/devtest/bench.py --ref 9256572
+python3 -I addons/talk/devtest/parity.py record --ref 9256572
+python3 -I addons/talk/devtest/parity.py record --ref HEAD
+python3 -I addons/talk/devtest/parity.py compare 9256572 HEAD
+```
+
+`bench.py` makes 3 runs (`--runs`), each with a new profile and server, and writes the medians to `run/bench/`. One run
+takes about 8 minutes: 5 minutes idle (`--idle`) and 1 minute of scripted load (`--load`).
+
+| Value           | Measurement                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------- |
+| `start`         | After a restart: from `connect()` to connected, to all list items, and to the end of the start.     |
+| `open`          | From the click to the last message drawn: Bench Room (history loaded) and an old chat (not loaded). |
+| `sendMs`        | From Enter in the composer to the bubble.                                                           |
+| `receiveOpenMs` | From a message on the server to the bubble in the open chat.                                        |
+| `receivePushMs` | From a direct message and its push to the unread count in the list.                                 |
+| `draw500`       | 500 messages of "Big Room" into the open view: fetch, draw and the longest frame.                   |
+| `idle`, `load`  | Requests, kB in and out, and the CPU time of the Thunderbird processes, with a breakdown.           |
+| `memoryMB`      | After the load and a garbage collection: RSS of the main process, PSS of all processes.             |
+
+`parity.py record` writes `run/parity/<commit>/`. `compare` writes a difference picture of each state and
+`report.json`. Record both refs on the same day.
 
 ## Run Thunderbird manually
 

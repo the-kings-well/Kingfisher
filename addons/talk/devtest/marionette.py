@@ -21,6 +21,7 @@ class Marionette:
         self.id = 0
         self._read()  # hello
         self.cmd("WebDriver:NewSession", {"capabilities": {}})
+        self.script_timeout = 30000  # the WebDriver default
         self.cmd("Marionette:SetContext", {"value": "chrome"})
 
     def _read(self):
@@ -54,10 +55,10 @@ class Marionette:
             + script
             + "\n})().catch(e => resolve({__error: String(e) + '\\n' + (e && e.stack || '')}));"
         )
-        r = self.cmd(
-            "WebDriver:ExecuteAsyncScript",
-            {"script": wrapped, "args": list(args), "scriptTimeout": timeout, "sandbox": "system"},
-        )
+        if timeout != self.script_timeout:
+            self.cmd("WebDriver:SetTimeouts", {"script": timeout})
+            self.script_timeout = timeout
+        r = self.cmd("WebDriver:ExecuteAsyncScript", {"script": wrapped, "args": list(args), "sandbox": "system"})
         v = r.get("value") if isinstance(r, dict) else r
         if isinstance(v, dict) and "__error" in v:
             raise RuntimeError(v["__error"])

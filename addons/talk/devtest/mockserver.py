@@ -4,9 +4,12 @@ HTTPS on 127.0.0.1:8443 (devtest/run/cert.pem). Accepts any login. Implements th
 with the answer formats of Talk 22+ (spreed lib/Chat/... Message::toArray): rooms, chat (history, long poll,
 threads, replies), read marker, reactions, participants, avatars (PNG), autocomplete.
 
-Control (for tests): POST /_test/say {"token", "text", "actor", "threadId"} writes a message as another person.
-GET /_test/log returns the request log (method, path, ms).
-Run: python3 -I devtest/mockserver.py [--delay-ms 120]
+Control (for tests): POST /_test/say {"token", "text", "actor", "threadId", "replyTo"} writes a message as another
+person.
+GET /_test/log returns the request log (method, path, query, ms, request and answer bytes).
+--bench: the fixed data of the benchmark and the parity check (bench.py, parity.py): the history has fixed times
+(before midnight of today, UTC), and "Bench Room" has 200 messages with quotes, code, reactions and a thread.
+Run: python3 -I devtest/mockserver.py [--delay-ms 120] [--bench]
 """
 
 import argparse
@@ -33,8 +36,11 @@ RUN = os.path.join(HERE, "run")
 LOCK = threading.Condition()
 
 
+FROZEN_NOW = None  # --bench: the time of the start data (fixed message times in screenshots)
+
+
 def NOW():
-    return int(time.time())
+    return FROZEN_NOW or int(time.time())
 
 
 DELAY = 0.0
@@ -47,6 +53,7 @@ MENTIONS_SENT = []  # messages with mentions that the add-on sent (e2e: /_test/m
 EDITS = []  # edits that the add-on saved (e2e: /_test/edits)
 EVENTS = []  # calendar events of "me", as the DAV app lists them (e2e: /_test/events)
 BIG_ROOM = 1200  # messages in "Big Room"
+BENCH_ROOM = 200  # messages in "Bench Room" (--bench)
 # Talk's hidden system messages (as talkFormat.HIDDEN_SYSTEM): never the last message of a room.
 HIDDEN = {
     "message_edited",
@@ -230,6 +237,33 @@ class State:
 
     def dm(self, uid):
         return next(t for t, r in self.rooms.items() if r["type"] == 1 and r["name"] == uid)
+
+    def add_bench_room(self):
+        """Bench Room: 200 messages, and at the end the content of the parity screenshots: a thread, a code block,
+        a quote and reactions."""
+        tok = "GroupBench08"
+        self.add_room(tok, 2, "bench room", "Bench Room", members=["alex", "bo", "chris", "dana"])
+        people = ["alex", "bo", "me", "chris", "dana"]
+        start = NOW() - BENCH_ROOM * 600
+        for i in range(BENCH_ROOM - 8):
+            text = f"Bench message {i}. " + "A longer line of text that fills the bubble. " * (i % 3)
+            m = self.post(tok, people[i % 5], text, ts=start + i * 600)
+            if i % 25 == 3:
+                self.reactions[(tok, m["id"])] = {"👍": ["alex", "bo"], "🎉": ["me"]}
+            if i % 20 == 11:
+                self.post(tok, people[(i + 1) % 5], f"Answer to message {i}", reply_to=m["id"], ts=start + i * 600 + 60)
+        ts = NOW() - 3000
+        root = self.post(tok, "alex", "Release plan for the next version", thread_title="Release", ts=ts)
+        for i in range(3):
+            self.post(tok, ["bo", "chris", "me"][i], f"Release thread reply {i}", thread_id=root["id"], ts=ts + 60 * i)
+        self.post(
+            tok, "bo", "The build script:\n```\npython3 -I build.py --out dist\nsha256sum dist/*.xpi\n```", ts=ts + 600
+        )
+        q = self.post(tok, "chris", "Can we ship on Friday?", ts=ts + 900)
+        self.post(tok, "me", "Yes, if the checks pass.", reply_to=q["id"], ts=ts + 1200)
+        r = self.post(tok, "dana", "Great work, everyone!", ts=ts + 1500)
+        self.reactions[(tok, r["id"])] = {"👍": ["alex", "bo", "me"], "❤️": ["chris"]}
+        self.post(tok, "alex", "See you tomorrow.", ts=ts + 1800)
 
     def add_room(self, token, type_, name, display, members=(), fav=False, status="online"):
         self.rooms[token] = {
@@ -425,6 +459,7 @@ class H(BaseHTTPRequestHandler):
             raw = json.dumps(
                 {"ocs": {"meta": {"status": "ok", "statuscode": status, "message": "OK"}, "data": data}}
             ).encode()
+        self._sent = len(raw)
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(raw)))
@@ -440,6 +475,7 @@ class H(BaseHTTPRequestHandler):
 
     def handle_one(self):
         self.__dict__.pop("_call_body", None)  # mockcall.body(): one body for each request of the connection
+        self._sent = 0
         t0 = time.time()
         u = urlparse(self.path)
         q = {k: v[-1] for k, v in parse_qs(u.query).items()}
@@ -449,7 +485,17 @@ class H(BaseHTTPRequestHandler):
                 time.sleep(DELAY)
             self.route(p, q)
         finally:
-            REQLOG.append({"m": self.command, "p": p, "q": q, "ms": int((time.time() - t0) * 1000), "at": t0})
+            REQLOG.append(
+                {
+                    "m": self.command,
+                    "p": p,
+                    "q": q,
+                    "ms": int((time.time() - t0) * 1000),
+                    "at": t0,
+                    "in": len(self.path) + int(self.headers.get("Content-Length") or 0),
+                    "out": self._sent,
+                }
+            )
 
     do_GET = do_POST = do_DELETE = do_PUT = do_PROPFIND = do_MKCOL = handle_one
 
@@ -698,6 +744,16 @@ class H(BaseHTTPRequestHandler):
             room["lastActivity"], room["lastMessage"] = keep
             self.notify(tok, "reaction")
             return self.send(201, {"ok": True})
+        if p == "/_test/edit" and m == "POST":
+            # {token, id, text}: the author of the message edits it, as Talk does (a "message_edited" system message)
+            b = self.body()
+            tok = b["token"]
+            msg = next((x for x in S.msgs.get(tok, []) if x["id"] == int(b["id"])), None)
+            if msg is None:
+                return self.send(404, None)
+            msg.update(message=b["text"], lastEditTimestamp=NOW(), lastEditActorId=msg["actorId"])
+            S.post(tok, msg["actorId"], "{actor} edited a message", reply_to=msg["id"], system="message_edited")
+            return self.send(200, {"id": msg["id"]})
         if p == "/_test/say_raw" and m == "POST":
             # Hostile content tests: {token, actor, displayName, message, messageParameters} as they come.
             b = self.body()
@@ -741,9 +797,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, raw=json.dumps(REQLOG[-int(q.get("n", 500)) :]).encode())
         if p == "/_test/say" and m == "POST":
             b = self.body()
-            return self.send(
-                201, S.post(b["token"], b.get("actor", "alex"), b["text"], thread_id=int(b.get("threadId", 0)))
-            )
+            reply = {"thread_id": int(b.get("threadId", 0)), "reply_to": int(b.get("replyTo", 0))}
+            return self.send(201, S.post(b["token"], b.get("actor", "alex"), b["text"], **reply))
         if p == "/_test/status" and m == "POST":
             # {uid, status, icon, message} sets a status. {"uid": "me", "auto": "meeting"}: the calendar sets yours
             # (busy, "In a meeting") and keeps the old one as a backup.
@@ -817,7 +872,8 @@ class H(BaseHTTPRequestHandler):
             )
         if p.startswith("/index.php/avatar/"):
             uid = p.split("/")[3]
-            return self.send(200, raw=png([(hash(uid) >> s) & 255 for s in (0, 8, 16)]), ctype="image/png")
+            crc = zlib.crc32(uid.encode())  # the same colour in each run (screenshots)
+            return self.send(200, raw=png([(crc >> s) & 255 for s in (0, 8, 16)]), ctype="image/png")
         if p == SP4 + "/room/note-to-self":
             return self.send(200, S.room_out(S.rooms["NoteSelf01"]))
         if p == SP4 + "/room" and m == "GET":
@@ -1092,12 +1148,18 @@ def push_all(text):
 
 
 def main():
-    global DELAY
+    global DELAY, FROZEN_NOW, S
     ap = argparse.ArgumentParser()
     ap.add_argument("--delay-ms", type=int, default=80, help="added to every answer, like a real server")
     ap.add_argument("--port", type=int, default=8443)
+    ap.add_argument("--bench", action="store_true", help="the fixed data of bench.py and parity.py")
     a = ap.parse_args()
     DELAY = a.delay_ms / 1000
+    if a.bench:
+        FROZEN_NOW = int(time.time()) // 86400 * 86400 - 60
+        S = State()
+        S.add_bench_room()
+        FROZEN_NOW = None
     mockcall.setup(S, NOTIFS, notify_call, ws_send, PEOPLE)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
