@@ -108,6 +108,11 @@ FILES = [
     "icons/icon.png",
     "icons/icon32.png",
     "icons/icon48.png",
+    "icons/kingfisher-32.png",
+    "icons/kingfisher-48.png",
+    "icons/kingfisher-64.png",
+    "icons/kingfisher-96.png",
+    "icons/kingfisher-128.png",
 ]
 
 CATEGORIES = [

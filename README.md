@@ -1,3 +1,4 @@
+<p align="center"><img src="media/logo/kingfisher-logo.svg" width="200" alt="Kingfisher logo"></p>
 <h1 align="center">KingsWell Kingfisher</h1>
 <p align="center">Thunderbird add-ons that make Thunderbird feel native to Nextcloud.</p>
 

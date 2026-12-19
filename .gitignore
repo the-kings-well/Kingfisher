@@ -5,3 +5,6 @@ node_modules/
 config.mk
 .cache/
 .claude/settings.local.json
+.directory
+media/*
+!media/logo/

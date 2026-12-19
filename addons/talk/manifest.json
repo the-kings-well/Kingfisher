@@ -4,6 +4,13 @@
   "author": "KingsWell",
   "description": "Nextcloud Talk as a chat protocol in the Thunderbird Chat tab.",
   "version": "1.0.1",
+  "icons": {
+    "32": "icons/kingfisher-32.png",
+    "48": "icons/kingfisher-48.png",
+    "64": "icons/kingfisher-64.png",
+    "96": "icons/kingfisher-96.png",
+    "128": "icons/kingfisher-128.png"
+  },
   "browser_specific_settings": {
     "gecko": { "id": "talk@kingfisher", "strict_min_version": "162.0" }
   },
