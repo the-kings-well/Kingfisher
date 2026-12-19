@@ -183,7 +183,7 @@ def test_camera_off_then_hang_up_leaves_the_call(tb, no_calls):
 BAR = """
 const view = await select(acc._convs.get(dm));
 const bar = view.querySelector(".nctalk-call-bar");
-const shown = bar && !bar.hidden ? [...bar.querySelectorAll(".nctalk-call-btn")].filter(b => !b.hidden).map(b => b.textContent) : [];
+const shown = bar && !bar.hidden ? [...bar.querySelectorAll(".nctalk-call-btn")].filter(b => !b.hidden).map(b => b.getAttribute("aria-label") || b.textContent) : [];
 const item = doc.getElementById("conversationsGroup").contactsById[ui(acc._convs.get(dm)).id];
 resolve({ status: bar?.querySelector(".nctalk-call-status")?.textContent, shown, marker: item?.hasAttribute("nctalk-call") });
 """

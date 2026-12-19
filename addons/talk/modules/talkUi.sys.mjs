@@ -59,6 +59,7 @@ import {
 import { buildPanel } from "./talkUiPicker.sys.mjs";
 import { setupArrange } from "./talkUiDrag.sys.mjs";
 import { setupMeeting } from "./talkUiMeeting.sys.mjs";
+import { setupChatCard } from "./talkUiTooltip.sys.mjs";
 import { removeCalls, setupCalls, updateListMarkers } from "./talkUiCall.sys.mjs";
 import { setupPerch } from "./talkUiKingfisher.sys.mjs";
 import { installDndFilter, removeDndFilter, removeStatusBar, setupStatusBar } from "./talkUiStatus.sys.mjs";
@@ -219,6 +220,7 @@ function onLoadWindow(win) {
     ["unread bubble", () => patchListItems(win, st)],
     ["message tooltip", () => muteTimeTooltip(win)],
     ["control tooltips", () => showControlTitles(win)],
+    ["chat card", () => setupChatCard(win)],
     ["status", () => setupStatusBar(win, st)],
     ["list width", () => widenList(win)],
     ["list order", () => resort(group)],

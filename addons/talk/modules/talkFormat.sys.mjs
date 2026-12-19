@@ -184,6 +184,28 @@ export function reactionsLine(reactions, self) {
   return parts.join(" · ");
 }
 
+/**
+ * The people who reacted with one emoji, for the card on a reaction pill: you first ("You"), then the others in
+ * the order of the server. At most max people; more: the number of the others. Plain text, not HTML.
+ */
+export function reactorNames(actors, myId, max = 12) {
+  const me = String(myId || "").toLowerCase();
+  const people = (Array.isArray(actors) ? actors : []).filter(a => a && a.actorId);
+  const isMe = a => a.actorType === "users" && !!me && String(a.actorId).toLowerCase() === me;
+  const list = [
+    ...people.filter(isMe).map(a => ({ me: true, name: "You", actorType: a.actorType, actorId: String(a.actorId) })),
+    ...people
+      .filter(a => !isMe(a))
+      .map(a => ({
+        me: false,
+        name: stripBidi(a.actorDisplayName || a.actorId).trim() || String(a.actorId),
+        actorType: String(a.actorType || ""),
+        actorId: String(a.actorId),
+      })),
+  ];
+  return { people: list.slice(0, max), more: Math.max(0, list.length - max) };
+}
+
 /** Short one-line preview of a parent message for replies. */
 export function replySnippet(parent, max = 60) {
   const plain = String(parent?.message ?? "").replace(/\{([a-zA-Z0-9_-]+)\}/g, (m, key) => {

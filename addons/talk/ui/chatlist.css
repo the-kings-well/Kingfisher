@@ -1138,6 +1138,12 @@ chat-conversation[nctalk-view] > .conv-bottom > .conv-counter {
 .nctalk-icon.i-send {
   mask-image: url("icons/send.svg");
 }
+.nctalk-icon.i-call {
+  mask-image: url("icons/call.svg");
+}
+.nctalk-icon.i-video {
+  mask-image: url("icons/video.svg");
+}
 .nctalk-fmt > .nctalk-icon {
   width: 18px;
   height: 18px;
@@ -1532,6 +1538,18 @@ richlistitem[nctalk-thread] .nctalk-avatar[data-kind="thread"] {
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+/* Audio call and Video call: an icon only, with no frame (as the tools of the input card) */
+.nctalk-call-btn.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 30px;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border-color: transparent;
 }
 .nctalk-call-btn:hover:not(:disabled) {
   background: color-mix(in srgb, currentColor 10%, transparent);

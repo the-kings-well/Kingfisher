@@ -12,11 +12,12 @@ import { editDraft, everyoneLast, mentionAt, mentionItem, mentionText } from "./
 import { pastedName, shortcutOf } from "./talkUiComposer.js";
 import { onlyPathsOf, pasteFiles } from "./talkUiDrop.js";
 import { newTalkTokens, pushEndpoint } from "./talkPush.js";
-import { reactionsLine, renderText } from "./talkFormat.js";
+import { reactionsLine, reactorNames, renderText } from "./talkFormat.js";
 import { moveConversation, roomKey, setSortMode, sortModeOf } from "./talkUiList.js";
 import { dropBefore, dropKind } from "./talkUiDrag.js";
 import { nextEvent } from "./talkEvents.js";
 import { meetingWhen } from "./talkUiMeeting.js";
+import { cardFor, whenLabel } from "./talkUiTooltip.js";
 import GLib from "gi://GLib";
 // The add-on reads resource://nctalk/data/emoji.json. Here: the built file next to this test.
 const emojiFile = GLib.build_filenamev([
@@ -2888,6 +2889,95 @@ const tagsOf = (trees, out = []) => {
   ok("edit refusal: not your message", /only your own/.test(editRefusal({ status: 403 })));
   ok("edit refusal: other reasons", editRefusal({ status: 400, message: "HTTP 400 x" }) === "HTTP 400 x");
   acc._features = features;
+}
+
+// 30. hover bar aim, who reacted, the chat card (talkUiMessages, talkFormat, talkUiTooltip)
+{
+  const { headsFor } = await import("./talkUiMessages.js");
+  const bar = { left: 100, right: 200, top: 0, bottom: 30 };
+  ok("aim: up and right, toward the bar", headsFor({ x: 60, y: 90 }, { x: 70, y: 80 }, bar));
+  ok("aim: straight down, away from the bar", !headsFor({ x: 150, y: 60 }, { x: 150, y: 70 }, bar));
+  ok("aim: to the left, past the bar", !headsFor({ x: 90, y: 60 }, { x: 80, y: 60 }, bar));
+  ok("aim: no movement", !headsFor({ x: 150, y: 60 }, { x: 150, y: 60 }, bar));
+  ok("aim: on the bar", headsFor({ x: 140, y: 20 }, { x: 150, y: 20 }, bar));
+
+  const actors = [
+    { actorType: "users", actorId: "alex", actorDisplayName: "Alex Example" },
+    { actorType: "users", actorId: "Me", actorDisplayName: "Test User" },
+    { actorType: "guests", actorId: "g1", actorDisplayName: "" },
+    { actorType: "users", actorId: "bo", actorDisplayName: "Bo\u202eSample" },
+  ];
+  const r = reactorNames(actors, "me");
+  ok(
+    "reactors: you first, then the others",
+    r.people.map(p => p.name).join("|") === "You|Alex Example|g1|BoSample" && r.more === 0,
+    JSON.stringify(r),
+  );
+  const many = Array.from({ length: 15 }, (_, i) => ({
+    actorType: "users",
+    actorId: `u${i}`,
+    actorDisplayName: `P${i}`,
+  }));
+  const m = reactorNames(many, "me", 12);
+  ok("reactors: at most 12 and the rest as a number", m.people.length === 12 && m.more === 3);
+  ok("reactors: no list", reactorNames(null, "me").people.length === 0);
+
+  const now = new Date(2026, 11, 18, 13, 35).getTime();
+  const at = (d, h, mi) => new Date(2026, 11, d, h, mi).getTime() / 1000;
+  ok("when: today is the time only", !/[A-Za-z]{3}/.test(whenLabel(at(18, 9, 5), now).replace(/AM|PM/i, "")));
+  ok("when: yesterday", whenLabel(at(17, 9, 5), now).startsWith("Yesterday "));
+  const direct = cardFor(
+    {
+      type: 1,
+      status: "away",
+      statusIcon: "🌴",
+      statusMessage: "On vacation",
+      statusClearAt: at(20, 0, 0),
+      lastMessage: {
+        actorType: "users",
+        actorId: "me",
+        message: "see you {mention-user1}",
+        messageParameters: { "mention-user1": { name: "Bo" } },
+        timestamp: at(18, 13, 2),
+      },
+      unreadMessages: 2,
+      unreadMention: true,
+    },
+    { myId: "me", now },
+  );
+  ok(
+    "card: direct chat status with its end",
+    direct.status === "away" && direct.message.startsWith("Away · 🌴 On vacation · until "),
+    direct.message,
+  );
+  const rows = Object.fromEntries(direct.rows);
+  ok("card: your last message", /^You: see you Bo · /.test(rows["Last message"] || ""), rows["Last message"]);
+  ok("card: unread with a mention", rows.Unread === "2 · mentioned", rows.Unread);
+  ok("card: no account row with one account", !("Account" in rows));
+  ok("card: offline without status", cardFor({ type: 1 }, { now }).status === "offline");
+  const group = cardFor(
+    { type: 2, description: "", hasCall: true, displayName: "Team" },
+    {
+      myId: "me",
+      now,
+      account: "work",
+      event: { start: at(18, 14, 0), summary: "Weekly" },
+      partList: [
+        { actorType: "users", actorId: "me", displayName: "Test User", status: "online", inCall: 7 },
+        { actorType: "users", actorId: "alex", displayName: "Alex", status: "online", inCall: 3 },
+        { actorType: "users", actorId: "bo", displayName: "Bo", status: "away", inCall: 1 },
+        { actorType: "users", actorId: "chris", displayName: "Chris", status: "offline", inCall: 0 },
+      ],
+    },
+  );
+  const g = Object.fromEntries(group.rows);
+  ok("card: group without a description", group.status === "chat" && group.message === "Group chat", group.message);
+  ok("card: members and online", g.Members === "4 · 2 online", g.Members);
+  ok("card: running call with names", g.Call === "Running · You, Alex and 1 more", g.Call);
+  ok("card: next meeting", /^Weekly · Today · .* in 25 min$/.test(g["Next meeting"] || ""), g["Next meeting"]);
+  ok("card: account row with two accounts", g.Account === "work");
+  const thread = cardFor({ type: 2, displayName: "Team", unreadMessages: 4 }, { thread: "Topic", now });
+  ok("card: thread", thread.message === "Thread in Team" && thread.rows.length === 0, JSON.stringify(thread));
 }
 
 print(fails ? `${fails} FAILED` : "all passed");

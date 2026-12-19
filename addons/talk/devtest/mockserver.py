@@ -877,9 +877,14 @@ class H(BaseHTTPRequestHandler):
                     r[e].append("me")
             elif m == "DELETE" and e in r and "me" in r[e]:
                 r[e].remove("me")
+            # GET with a reaction: only the people of this emoji. As in Talk, with their display names.
             return self.send(
                 201 if m == "POST" else 200,
-                {k: [{"actorType": "users", "actorId": a} for a in v] for k, v in r.items() if v},
+                {
+                    k: [{"actorType": "users", "actorId": a, "actorDisplayName": PEOPLE.get(a, a)} for a in v]
+                    for k, v in r.items()
+                    if v and (m != "GET" or not e or k == e)
+                },
             )
         if p.startswith(SP1 + "/chat/") and p.endswith("/read"):
             r = S.rooms.get(parts[-2])

@@ -7,6 +7,7 @@ import { emojiList, preloadEmojiFont } from "./talkUiEmojiList.sys.mjs";
 import { acceptDropsInMessages } from "./talkUiDrop.sys.mjs";
 import { renderCustomEmoji, setEmojiFace } from "./talkUiCustomEmoji.sys.mjs";
 import { diag, noteFill } from "./talkDiag.sys.mjs";
+import { reactorNames } from "./talkFormat.sys.mjs";
 
 const THEME_NAME = "nctalkstyle"; // CSS at chrome://nctalkstyle/content/ (registered in api/implementation.js)
 
@@ -247,7 +248,9 @@ function decorateReactions({ doc, c, id, roots }) {
       const pill = doc.createElement("span");
       pill.className = "nctalk-pill";
       pill.toggleAttribute("mine", mine);
-      pill.title = `${n} ${n === 1 ? "reaction" : "reactions"} · ${mine ? "click to remove yours" : "click to react with " + emoji}`;
+      // The card of the people who reacted shows on hover (watchReactors). No title: it would show a second tooltip.
+      pill.setAttribute("aria-label", `${countLabel(n)} ${emoji}. ${hintOf(mine, emoji)}.`);
+      pill._nctalkPill = { id: Number(id), emoji, n, mine };
       const e = doc.createElement("span");
       e.className = "e";
       setEmojiFace(e, c._account, emoji);
@@ -268,6 +271,114 @@ function decorateReactions({ doc, c, id, roots }) {
     }
     b.append(box);
   }
+}
+
+const countLabel = n => `${n} ${n === 1 ? "reaction" : "reactions"}`;
+const hintOf = (mine, emoji) => (mine ? "Click to remove yours" : `Click to react with ${emoji}`);
+
+// --- card of the people who reacted, above a reaction pill ---
+
+// The card shows when the mouse stays this long on a pill.
+const REACTORS_MS = 250;
+
+/** One card for each message view. It follows the mouse over the pills; the names load at the first hover. */
+function watchReactors(doc, browser, signal) {
+  const cwin = doc.defaultView;
+  let card = null;
+  let pill = null;
+  let timer = null;
+  let ask = 0; // only the answer for the newest hover shows
+  const hide = () => {
+    cwin.clearTimeout(timer);
+    timer = null;
+    pill = null;
+    ask++;
+    if (card) {
+      card.hidden = true;
+    }
+  };
+  const place = p => {
+    const r = p.getBoundingClientRect();
+    const w = card.offsetWidth;
+    const hgt = card.offsetHeight;
+    const above = r.top - hgt - 6;
+    card.style.top = `${Math.round(above >= 4 ? above : r.bottom + 6)}px`;
+    card.style.left = `${Math.round(Math.max(4, Math.min(r.left + r.width / 2 - w / 2, cwin.innerWidth - w - 4)))}px`;
+  };
+  const fill = (info, conv, actors) => {
+    const face = h(doc, "div", { class: "nctalk-reactors-emoji" });
+    setEmojiFace(face, conv._account, info.emoji);
+    const parts = [face];
+    const { people, more } = reactorNames(actors, conv._account._myId);
+    if (!people.length) {
+      parts.push(h(doc, "div", { class: "nctalk-reactors-note" }, [countLabel(info.n)]));
+    }
+    for (const p of people) {
+      const av = h(doc, "span", { class: "av" });
+      fillAvatar(av, conv._account, p.actorType, p.actorId, p.name);
+      parts.push(h(doc, "div", { class: "nctalk-reactor", dir: "auto" }, [av, h(doc, "span", {}, [p.name])]));
+    }
+    if (more) {
+      parts.push(h(doc, "div", { class: "nctalk-reactors-note" }, [`+ ${more} more`]));
+    }
+    parts.push(h(doc, "div", { class: "nctalk-reactors-hint" }, [hintOf(info.mine, info.emoji)]));
+    card.replaceChildren(...parts);
+  };
+  // A message update makes its pills again: the new pill of the same message and emoji.
+  const current = p => {
+    if (p.isConnected) {
+      return p;
+    }
+    const { id, emoji } = p._nctalkPill || {};
+    return [...doc.querySelectorAll(".nctalk-pill")].find(
+      x => x._nctalkPill?.id === id && x._nctalkPill.emoji === emoji,
+    );
+  };
+  const showFor = async old => {
+    const p = current(old);
+    const info = p?._nctalkPill;
+    const conv = talkConvOf(browser._conv);
+    if (!info || !conv) {
+      return;
+    }
+    pill = p;
+    if (!card?.isConnected) {
+      card = h(doc, "div", { id: "nctalk-reactors", role: "tooltip" });
+      doc.body.append(card);
+    }
+    const n = ++ask;
+    fill(info, conv, null); // the count, until the names are there
+    card.hidden = false;
+    place(p);
+    const actors = await conv._account.reactorsOf(conv, info.id, info.emoji, info.n);
+    const now = current(p);
+    if (n === ask && now && actors.length) {
+      fill(info, conv, actors);
+      place(now);
+    }
+  };
+  doc.addEventListener(
+    "mouseover",
+    event => {
+      const p = event.target?.closest?.(".nctalk-pill") || null;
+      const a = p?._nctalkPill;
+      const b = pill?._nctalkPill;
+      if (p === pill || (a && b && a.id === b.id && a.emoji === b.emoji)) {
+        pill = p; // the same pill, made again by a message update: the card stays
+        return;
+      }
+      hide();
+      if (p) {
+        pill = p;
+        timer = cwin.setTimeout(() => showFor(p), REACTORS_MS);
+      }
+    },
+    { signal },
+  );
+  doc.addEventListener("mousedown", hide, { capture: true, signal });
+  doc.addEventListener("keydown", event => event.key === "Escape" && hide(), { signal });
+  doc.documentElement.addEventListener("mouseleave", hide, { signal });
+  cwin.addEventListener("scroll", hide, { passive: true, signal });
 }
 
 /** Custom emoji (":name:") in the message text show as images. */
@@ -292,11 +403,51 @@ export const bars = new WeakMap(); // content document -> hover bar state
 // The bar overlaps the top edge of its message by this much: the mouse goes from the message straight onto the bar
 // and never crosses the message above (bubbles in a group are only 3 px apart).
 const BAR_OVERLAP = 6;
-// A move onto another message waits this long: on the way to the bar the mouse can touch a neighbour.
+// A move onto another message while the mouse goes toward the bar waits this long: on the way to the bar the mouse
+// can touch a neighbour. Other moves switch at once.
 const SWITCH_MS = 150;
 // The bar hides this long after the mouse leaves its message. The time starts when the mouse leaves: more movement
 // does not make it longer.
 const HIDE_MS = 200;
+// The bar fades in only after it was hidden for this long. A fast mouse gets the bar at once.
+const REST_MS = 400;
+// The direction of the mouse comes from a point at least this far back (px): single events move by 1 or 2 px.
+const TRAIL_PX = 12;
+// The aim check grows the bar by this much (px) on each side.
+const AIM_PAD = 8;
+
+/**
+ * True when a mouse that moves from prev to cur goes toward the rectangle: the ray from cur in the direction of the
+ * movement meets it (grown by pad). A mouse that does not move goes nowhere.
+ */
+export function headsFor(prev, cur, rect, pad = AIM_PAD) {
+  const dx = cur.x - prev.x;
+  const dy = cur.y - prev.y;
+  if (!dx && !dy) {
+    return false;
+  }
+  let near = 0;
+  let far = Infinity;
+  for (const [d, p, lo, hi] of [
+    [dx, cur.x, rect.left - pad, rect.right + pad],
+    [dy, cur.y, rect.top - pad, rect.bottom + pad],
+  ]) {
+    if (!d) {
+      if (p < lo || p > hi) {
+        return false;
+      }
+      continue;
+    }
+    const a = (lo - p) / d;
+    const b = (hi - p) / d;
+    near = Math.max(near, Math.min(a, b));
+    far = Math.min(far, Math.max(a, b));
+    if (near > far) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function bubbleId(b) {
   const id = b.dataset.remoteId || b.closest(".msg")?.dataset.remoteId || "";
@@ -317,7 +468,22 @@ function ensureHoverBar({ browser, doc }) {
   acceptDropsInMessages(doc, browser); // files dropped on the messages go into the input card
   watchActivity(doc, browser.closest?.("chat-conversation"), signalOf(win)); // reading keeps the long poll
   // muteId: a message you just reacted to. The bar stays hidden there until the mouse leaves that message.
-  const state = { bar, bubble: null, id: 0, timer: null, switchTimer: null, muteId: 0 };
+  // ref, last: two points of the mouse path (see TRAIL_PX). hiddenAt: when the bar hid (see REST_MS).
+  // set, setKey: the buttons, made again only when the conversation, the quick reactions or the thread button change.
+  const state = {
+    bar,
+    bubble: null,
+    id: 0,
+    timer: null,
+    switchTimer: null,
+    muteId: 0,
+    ref: null,
+    last: null,
+    hiddenAt: 0,
+    set: null,
+    setKey: "",
+    mine: new Set(),
+  };
   bars.set(doc, state);
 
   const stay = () => {
@@ -327,6 +493,9 @@ function ensureHoverBar({ browser, doc }) {
   };
   const hide = () => {
     stay();
+    if (!bar.hidden) {
+      state.hiddenAt = Date.now();
+    }
     bar.hidden = true;
     state.bubble = null;
     state.id = 0;
@@ -366,73 +535,23 @@ function ensureHoverBar({ browser, doc }) {
     stay();
     state.bubble = bubble;
     state.id = id;
-    const mine = new Set(conv._reactionData?.get(String(id))?.self || []);
-    const items = conv._account
-      ._quickReactions()
-      .slice(0, 4)
-      .map(emoji => {
-        const b = button(
-          emoji,
-          mine.has(emoji) ? `Remove your ${emoji}` : `React ${emoji}`,
-          (cv, mid) => {
-            muteBar(state, mid);
-            cv._account._react(cv, mid, emoji, mine.has(emoji));
-          },
-          "emoji",
-        );
-        b.toggleAttribute("mine", mine.has(emoji));
-        setEmojiFace(b, conv._account, emoji);
-        return b;
-      });
-    items.push(
-      button(
-        smileyPlus(doc),
-        "More reactions",
-        (cv, mid, event) => {
-          if (state.popover?.pop.className === "react") {
-            closePopover(state); // a second click closes it
-            return;
-          }
-          // The hover bar stays: only a chosen emoji closes it.
-          openReactPopover(state, doc, cv, mid, event.currentTarget.getBoundingClientRect());
-          diag("more-reactions", { open: !!state.popover?.pop.isConnected, w: state.popover?.pop.offsetWidth || 0 });
-        },
-        "more-reactions",
-      ),
-      button("↩", "Reply", (cv, mid) => {
-        hide();
-        if (cv._setReply(mid)) {
-          browser.closest("chat-conversation")?.inputBox?.focus();
-        }
-      }),
-    );
-    if (entry.threadTitle && !conv._threadId) {
-      items.push(
-        button("🧵", "Open thread", (cv, mid) => {
-          hide();
-          cv._account._openThread(cv, mid, entry.threadTitle);
-        }),
-      );
+    state.mine = new Set(conv._reactionData?.get(String(id))?.self || []);
+    const quick = conv._account._quickReactions().slice(0, 4);
+    const thread = !!entry.threadTitle && !conv._threadId;
+    const key = [quick.join(" "), thread, conv._account.customEmojiNow?.().size || 0].join("|");
+    if (state.setConv !== conv || state.setKey !== key) {
+      state.setConv = conv;
+      state.setKey = key;
+      state.set = barButtons({ doc, browser, state, button, hide }, quick, thread);
+      bar.replaceChildren(...state.set.all);
     }
-    items.push(
-      button(
-        "⋯",
-        "More options",
-        (cv, mid, event) => {
-          if (state.popover?.pop.className === "menu") {
-            closePopover(state);
-            return;
-          }
-          openMenuPopover(state, doc, cv, mid, event.currentTarget.getBoundingClientRect());
-          diag("more-options", {
-            open: !!state.popover?.pop.isConnected,
-            items: state.popover?.pop.childElementCount || 0,
-          });
-        },
-        "more",
-      ),
-    );
-    bar.replaceChildren(...items);
+    for (const [emoji, b] of state.set.emoji) {
+      const mine = state.mine.has(emoji);
+      b.toggleAttribute("mine", mine);
+      b.title = mine ? `Remove your ${emoji}` : `React ${emoji}`;
+    }
+    // From rest the bar fades in. A move to another message, or a show soon after a hide, does not animate.
+    bar.toggleAttribute("instant", !bar.hidden || Date.now() - state.hiddenAt < REST_MS);
     bar.hidden = false;
     const r = bubble.getBoundingClientRect();
     const w = bar.offsetWidth;
@@ -443,12 +562,27 @@ function ensureHoverBar({ browser, doc }) {
     bar.style.left = `${Math.round(Math.max(4, Math.min(r.right - w, cwin.innerWidth - w - 4)))}px`;
   };
   const signal = signalOf(win);
+  watchReactors(doc, browser, signal);
   // After a popover closes without a chosen emoji: the bar stays while the mouse is on it or on the message.
   state.onPopoverClosed = () => {
     if (!bar.hidden && !bar.matches(":hover") && !state.bubble?.matches(":hover")) {
       hideSoon();
     }
   };
+  doc.addEventListener(
+    "mousemove",
+    event => {
+      const p = { x: event.clientX, y: event.clientY };
+      if (!state.ref || Math.abs(p.x - state.ref.x) + Math.abs(p.y - state.ref.y) > TRAIL_PX) {
+        state.ref = state.last || p;
+      }
+      state.last = p;
+    },
+    { passive: true, signal },
+  );
+  // True when the mouse at the point of this event goes toward the bar.
+  const aimsAtBar = event =>
+    !!state.ref && headsFor(state.ref, { x: event.clientX, y: event.clientY }, bar.getBoundingClientRect());
   doc.addEventListener(
     "mouseover",
     event => {
@@ -471,8 +605,8 @@ function ensureHoverBar({ browser, doc }) {
       }
       if (b && b === state.bubble) {
         stay();
-      } else if (b && state.bubble && !bar.hidden) {
-        // Another message while the bar is open: move only when the mouse stays there. When the mouse moves on,
+      } else if (b && state.bubble && !bar.hidden && aimsAtBar(event)) {
+        // Another message on the way to the bar: move only when the mouse stays there. When the mouse moves on,
         // the bar hides.
         cwin.clearTimeout(state.switchTimer);
         hideSoon();
@@ -511,6 +645,92 @@ function ensureHoverBar({ browser, doc }) {
   );
 }
 
+/**
+ * The buttons of the hover bar: quick reactions, More reactions, Reply, Open thread (thread: yes or no), More
+ * options. button(): the button maker of the bar. The message and its thread title are read at the click.
+ */
+function barButtons({ doc, browser, state, button, hide }, quick, thread) {
+  const conv = talkConvOf(browser._conv);
+  const emoji = new Map();
+  const all = quick.map(e => {
+    const b = button(
+      e,
+      `React ${e}`,
+      (cv, mid) => {
+        const mine = state.mine.has(e);
+        muteBar(state, mid);
+        cv._account._react(cv, mid, e, mine);
+      },
+      "emoji",
+    );
+    setEmojiFace(b, conv?._account, e);
+    emoji.set(e, b);
+    return b;
+  });
+  all.push(
+    button(
+      outlineIcon(doc, "react"),
+      "More reactions",
+      (cv, mid, event) => {
+        if (state.popover?.pop.className === "react") {
+          closePopover(state); // a second click closes it
+          return;
+        }
+        // The hover bar stays: only a chosen emoji closes it.
+        openReactPopover(state, doc, cv, mid, event.currentTarget.getBoundingClientRect());
+        diag("more-reactions", { open: !!state.popover?.pop.isConnected, w: state.popover?.pop.offsetWidth || 0 });
+      },
+      "more-reactions",
+    ),
+    button(
+      outlineIcon(doc, "reply"),
+      "Reply",
+      (cv, mid) => {
+        hide();
+        if (cv._setReply(mid)) {
+          browser.closest("chat-conversation")?.inputBox?.focus();
+        }
+      },
+      "reply",
+    ),
+  );
+  if (thread) {
+    all.push(
+      button(
+        outlineIcon(doc, "thread"),
+        "Open thread",
+        (cv, mid) => {
+          hide();
+          const title = cv._cache.get(mid)?.threadTitle;
+          if (title) {
+            cv._account._openThread(cv, mid, title);
+          }
+        },
+        "thread",
+      ),
+    );
+  }
+  all.push(
+    button(
+      outlineIcon(doc, "more"),
+      "More options",
+      (cv, mid, event) => {
+        if (state.popover?.pop.className === "menu") {
+          closePopover(state);
+          return;
+        }
+        openMenuPopover(state, doc, cv, mid, event.currentTarget.getBoundingClientRect());
+        diag("more-options", {
+          open: !!state.popover?.pop.isConnected,
+          items: state.popover?.pop.childElementCount || 0,
+        });
+      },
+      "more",
+    ),
+  );
+  return { all, emoji };
+}
+
 /** After a reaction: hide the hover bar until the mouse leaves the message (or the view). */
 function muteBar(state, id) {
   if (!state) {
@@ -520,6 +740,9 @@ function muteBar(state, id) {
   state.bar.ownerDocument.defaultView?.clearTimeout(state.switchTimer);
   state.timer = null;
   state.muteId = id;
+  if (!state.bar.hidden) {
+    state.hiddenAt = Date.now();
+  }
   state.bar.hidden = true;
   state.bubble = null;
   state.id = 0;
@@ -527,26 +750,57 @@ function muteBar(state, id) {
 
 const SVG = "http://www.w3.org/2000/svg";
 
-/** Outline smiley with a small plus (Teams' "More reactions"). Built with DOM calls: the CSP allows no inline markup. */
-function smileyPlus(doc) {
+// Outline icons of the hover bar, in the style of ui/icons/*.svg (20 x 20, line 1.4, round ends). Paths with fill
+// are dots. The CSP of the message view allows no inline markup and no data URLs: the SVG is made with DOM calls.
+const ICONS = {
+  // Smiley with a small plus (Teams' "More reactions")
+  react: [
+    "M15.6 9.2A7 7 0 1 1 10.8 4.1",
+    ["c", 6.6, 9, 1],
+    ["c", 11.4, 9, 1],
+    "M5.8 12.6Q9 15.6 12.2 12.6",
+    "M15.5 1.8v5M13 4.3h5",
+  ],
+  // Arrow that turns back to the left
+  reply: ["M7.5 5.5 3.5 9.5l4 4", "M3.8 9.5h7.7a5 5 0 0 1 5 5v1"],
+  // Two speech bubbles
+  thread: [
+    "M4.8 3h6.4A1.8 1.8 0 0 1 13 4.8v3.9a1.8 1.8 0 0 1-1.8 1.8H7l-3 2.5v-2.5A1.8 1.8 0 0 1 3 8.7V4.8A1.8 1.8 0 0 1 4.8 3z",
+    "M13 7.6h2.4a1.6 1.6 0 0 1 1.6 1.6v3.5a1.6 1.6 0 0 1-1.6 1.6H15v2.2l-2.6-2.2H9.6A1.6 1.6 0 0 1 8 12.7v-2.2",
+  ],
+  // Three dots
+  more: [
+    ["c", 4.5, 10, 1.2],
+    ["c", 10, 10, 1.2],
+    ["c", 15.5, 10, 1.2],
+  ],
+};
+
+/** An outline icon of ICONS, 18 px, in the text colour. */
+function outlineIcon(doc, name) {
   const svg = doc.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "0 0 20 20");
   svg.setAttribute("width", "18");
   svg.setAttribute("height", "18");
   svg.setAttribute("aria-hidden", "true");
-  const add = (tag, attrs) => {
-    const el = doc.createElementNS(SVG, tag);
+  for (const part of ICONS[name]) {
+    const el = doc.createElementNS(SVG, typeof part === "string" ? "path" : "circle");
+    const attrs =
+      typeof part === "string"
+        ? {
+            d: part,
+            fill: "none",
+            stroke: "currentColor",
+            "stroke-width": "1.4",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+          }
+        : { cx: part[1], cy: part[2], r: part[3], fill: "currentColor" };
     for (const [k, v] of Object.entries(attrs)) {
-      el.setAttribute(k, v);
+      el.setAttribute(k, String(v));
     }
     svg.append(el);
-  };
-  const line = { fill: "none", stroke: "currentColor", "stroke-width": "1.4", "stroke-linecap": "round" };
-  add("path", { ...line, d: "M15.6 9.2A7 7 0 1 1 10.8 4.1" });
-  add("circle", { cx: "6.6", cy: "9", r: "1", fill: "currentColor" });
-  add("circle", { cx: "11.4", cy: "9", r: "1", fill: "currentColor" });
-  add("path", { ...line, d: "M5.8 12.6Q9 15.6 12.2 12.6" });
-  add("path", { ...line, d: "M15.5 1.8v5M13 4.3h5" });
+  }
   return svg;
 }
 

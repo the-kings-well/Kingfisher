@@ -10,8 +10,13 @@ import { h, setAttr, talkConvOf, windows } from "./talkUiCommon.sys.mjs";
 
 const ONE_TO_ONE = 1;
 
-function button(doc, cls, text, title, onClick) {
-  const b = h(doc, "button", { class: `nctalk-call-btn ${cls}`, type: "button", title }, [text]);
+/** A button of the call bar. icon: an outline icon of ui/icons (chatlist.css) in place of the text. */
+function button(doc, cls, text, title, onClick, icon = "") {
+  const b = icon
+    ? h(doc, "button", { class: `nctalk-call-btn icon ${cls}`, type: "button", title, "aria-label": text }, [
+        h(doc, "span", { class: `nctalk-icon i-${icon}` }),
+      ])
+    : h(doc, "button", { class: `nctalk-call-btn ${cls}`, type: "button", title }, [text]);
   b.addEventListener("click", onClick);
   return b;
 }
@@ -32,8 +37,8 @@ function barOf(view) {
   const status = h(doc, "span", { class: "nctalk-call-status", role: "status" });
   const parts = {
     status,
-    audio: button(doc, "audio", "Audio call", "Start an audio call", () => start(false)),
-    video: button(doc, "video", "Video call", "Start a video call", () => start(true)),
+    audio: button(doc, "audio", "Audio call", "Start an audio call", () => start(false), "call"),
+    video: button(doc, "video", "Video call", "Start a video call", () => start(true), "video"),
     join: button(doc, "join", "Join call", "Join the call", () => start(false)),
     joinVideo: button(doc, "join-video", "Join with video", "Join the call with the camera on", () => start(true)),
     mute: button(doc, "mute", "Mute", "Microphone on or off", () => activeCall()?.controls?.toggleMic()),

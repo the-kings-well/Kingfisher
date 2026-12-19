@@ -59,6 +59,7 @@ export function setInlineReactions(on) {
   inlineReactions = !!on;
 }
 const SEEN_MAX = 3000;
+const REACTORS_MAX = 300; // cached lists of the people who reacted (one for each message and emoji)
 const PAGE = 100;
 const HISTORY_PAGE = 200; // Talk maximum per request
 const HISTORY_STEP = 100;
@@ -2097,6 +2098,7 @@ TalkAccount.prototype = {
         if (Array.isArray(actors) && actors.some(a => a.actorType === "users" && sameId(a.actorId, this._myId))) {
           self.push(e);
         }
+        this._keepReactors(conv._token, id, e, actors);
       }
       for (const c of this._convsOf(conv._token)) {
         c._setReactions(id, counts, self);
@@ -2104,6 +2106,53 @@ TalkAccount.prototype = {
     } catch (e) {
       this.WARN(`reaction ${conv._token}/${id}: ${e.status || e.message}`);
       conv._systemLine(`Reaction failed (${e.message}).`, { error: true });
+    }
+  },
+
+  /** Keep the people who reacted with one emoji: the cache entry is valid while their count stays the same. */
+  _keepReactors(token, id, emoji, actors) {
+    if (!Array.isArray(actors)) {
+      return;
+    }
+    this._reactors ||= new Map();
+    const key = `${token}/${id}/${emoji}`;
+    this._reactors.delete(key);
+    this._reactors.set(
+      key,
+      actors.filter(a => a && typeof a === "object"),
+    );
+    if (this._reactors.size > REACTORS_MAX) {
+      this._reactors.delete(this._reactors.keys().next().value);
+    }
+  },
+
+  /**
+   * The people who reacted to message id with emoji: [{actorType, actorId, actorDisplayName}]. n: the count that the
+   * pill shows. A cached list with this count is used; else the server is asked.
+   */
+  async reactorsOf(conv, id, emoji, n) {
+    const key = `${conv._token}/${id}/${emoji}`;
+    const known = this._reactors?.get(key);
+    if (known && known.length === n) {
+      return known;
+    }
+    if (this._guard(conv) || !(Number.isSafeInteger(id) && id > 0)) {
+      return [];
+    }
+    try {
+      const res = await this._api.ocs("GET", `${SPREED1}/reaction/${conv._token}/${id}`, {
+        query: { reaction: emoji },
+        signal: this._abort?.signal,
+        background: true,
+      });
+      const actors = res.data?.[emoji];
+      this._keepReactors(conv._token, id, emoji, actors);
+      return this._reactors?.get(key) || [];
+    } catch (e) {
+      if (e?.name !== "AbortError") {
+        this.WARN(`reactors ${conv._token}/${id}: ${e.status || e.message}`);
+      }
+      return [];
     }
   },
 

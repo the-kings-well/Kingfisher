@@ -737,36 +737,146 @@ const d = (await select(c)).convBrowser.contentDocument;
 const dwin = d.defaultView;
 const bubbles = [...d.querySelectorAll(".bubble")];
 const i = bubbles.findIndex(b => b.querySelector(".text")?.textContent.trim() === "ok");
-const [upper, small] = [bubbles[i - 1], bubbles[i]];
-const over = el => el.dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
+const [upper, small, lower] = [bubbles[i - 1], bubbles[i], bubbles[i + 1]];
+// Synthetic mouse events with a position: the bar reads the direction of the mouse from them.
+const at = (el, type, x, y) => el.dispatchEvent(new dwin.MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+const path = (el, from, to, steps) => {
+  for (let k = 0; k <= steps; k++) {
+    const x = from.x + ((to.x - from.x) * k) / steps;
+    const y = from.y + ((to.y - from.y) * k) / steps;
+    at(el, "mousemove", x, y);
+  }
+};
+const mid = el => { const r = el.getBoundingClientRect(); return { x: r.left + 10, y: r.top + r.height / 2 }; };
 const bar = d.getElementById("nctalk-hoverbar");
 const idOf = b => b.dataset.remoteId || b.closest(".msg")?.dataset.remoteId;
-over(small.querySelector(".text"));
+const p0 = mid(small);
+at(small.querySelector(".text"), "mouseover", p0.x, p0.y);
 await sleep(50);
 const shownFor = bar.hidden ? "" : idOf(small);
 const overlap = bar.getBoundingClientRect().bottom - small.getBoundingClientRect().top;
 const top0 = bar.style.top;
 // On the way up to the bar the mouse touches the message above, then reaches the bar.
-over(upper.querySelector(".text"));
+const br = bar.getBoundingClientRect();
+const goal = { x: br.left + br.width / 2, y: br.top + br.height / 2 };
+const half = { x: (p0.x + goal.x) / 2, y: (p0.y + goal.y) / 2 };
+path(small, p0, half, 10);
+at(upper.querySelector(".text"), "mouseover", half.x, half.y);
 await sleep(40);
-over(bar.querySelector(".nctalk-hb"));
+at(bar.querySelector(".nctalk-hb"), "mouseover", goal.x, goal.y);
 await sleep(300);
 const top1 = bar.style.top;
 const stayed = !bar.hidden && top1 === top0;
 // Resting on the message above moves the bar there.
-over(upper.querySelector(".text"));
+at(upper.querySelector(".text"), "mouseover", half.x, half.y);
 await sleep(300);
 const moved = bar.style.top !== top1;
+// A fast move down, away from the bar: the bar is on the lower message at once, with no fade.
+const u = mid(upper);
+const l = mid(lower);
+path(upper, u, l, 10);
+at(lower.querySelector(".text"), "mouseover", l.x, l.y);
+const atOnce = !bar.hidden && bar.style.top !== top1 && bar.hasAttribute("instant");
+const opacity = Number(dwin.getComputedStyle(bar).opacity);
 bar.hidden = true;
-resolve({ shownFor: !!shownFor, overlap, stayed, moved, top0, top1 });""")
+resolve({ shownFor: !!shownFor, overlap, stayed, moved, atOnce, opacity, top0, top1 });""")
     assert r["shownFor"], r
     assert r["overlap"] > 0, "the bar overlaps the top of its message: no gap to cross"
     assert r["stayed"], "the bar stays when the mouse crosses the message above on its way"
     assert r["moved"], "the bar moves when the mouse rests on another message"
+    assert r["atOnce"], "a move away from the bar switches the bar at once"
+    assert r["opacity"] == 1, "a switch to another message does not fade in again"
+
+
+def test_hover_bar_icons_are_outline_icons(tb):
+    r = tb.js("""
+const c = acc._convs.get("GroupTeam1");
+const d = (await select(c)).convBrowser.contentDocument;
+const dwin = d.defaultView;
+const b = [...d.querySelectorAll(".bubble")].find(x => x.querySelector(".text")?.textContent.trim() === "ok");
+b.querySelector(".text").dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
+await sleep(50);
+const bar = d.getElementById("nctalk-hoverbar");
+const icons = [...bar.querySelectorAll(".nctalk-hb:not(.emoji)")].map(x => ({
+  title: x.title,
+  svg: !!x.querySelector(":scope > svg"),
+  text: x.textContent.trim(),
+}));
+d.documentElement.dispatchEvent(new dwin.MouseEvent("mouseleave")); // the mouse leaves the view: the bar hides
+await sleep(300);
+resolve(icons);""")
+    titles = {x["title"] for x in r}
+    assert {"More reactions", "Reply", "More options"} <= titles, r
+    assert all(x["svg"] and not x["text"] for x in r), r
+
+
+def test_reaction_pill_shows_who_reacted(tb):
+    msg = tb.server(
+        "/_test/say_raw", {"token": "GroupBet04", "actor": "bo", "message": "Slow and steady", "reactions": ["🐢"]}
+    )
+    r = tb.js(
+        """
+const id = args[0];
+const c = acc._convs.get("GroupBet04");
+const v = await select(c);
+const d = v.convBrowser.contentDocument;
+const dwin = d.defaultView;
+const pillOf = () => [...d.querySelectorAll(`[data-remote-id="${id}"] .nctalk-pill`)].find(p => p.textContent.includes("🐢"));
+for (let i = 0; i < 400 && !pillOf(); i++) await sleep(50);
+await sleep(300); // the message view settles
+const card = () => d.getElementById("nctalk-reactors");
+const names = () => [...(card()?.querySelectorAll(".nctalk-reactor > span:last-child") || [])].map(x => x.textContent);
+// The card shows after a short time; the names come from the server or from the cache.
+const hover = async n => {
+  pillOf().dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
+  for (let i = 0; i < 60 && (card()?.hidden !== false || names().length !== n); i++) await sleep(50);
+  const out = { hidden: card()?.hidden, names: names() };
+  d.body.dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
+  return out;
+};
+const first = await hover(1);
+await acc._react(c, id, "🐢", false);
+for (let i = 0; i < 400 && !pillOf()?.hasAttribute("mine"); i++) await sleep(50);
+const second = await hover(2);
+resolve({ first, second, title: pillOf()?.getAttribute("title"), label: pillOf()?.getAttribute("aria-label") });""",
+        msg["ocs"]["data"]["id"],
+    )
+    assert r["first"]["hidden"] is False and r["first"]["names"] == ["Alex Example"], r
+    assert r["second"]["names"][:1] == ["You"] and "Alex Example" in r["second"]["names"], r
+    assert r["title"] is None and "Click to remove yours" in (r["label"] or ""), r
+    gets = [x for x in tb.requests() if x["m"] == "GET" and "/reaction/" in x["p"]]
+    assert len(gets) == 1, "the second card uses the names from the answer to your reaction"
+
+
+def test_chat_card_in_the_list_shows_talk_details(tb):
+    r = tb.js("""
+const c = acc._convs.get("GroupTeam1");
+await select(c);
+const tip = doc.getElementById("imTooltip");
+const item = doc.getElementById("conversationsGroup").contactsById[ui(c).id];
+const shown = new Promise(res => tip.addEventListener("popupshown", res, { once: true }));
+const ev = new win.MouseEvent("mousemove", { bubbles: true });
+item.dispatchEvent(ev);
+tip.openPopup(item, "after_start", 0, 0, false, false, ev);
+await Promise.race([shown, sleep(3000)]);
+const out = {
+  state: tip.state,
+  name: tip.getAttribute("displayname"),
+  message: tip.querySelector(".statusMessage")?.value,
+  rows: [...tip.querySelectorAll(".tooltipTable tr")].map(tr => [tr.querySelector("th").textContent, tr.querySelector("td").textContent]),
+};
+tip.hidePopup();
+resolve(out);""")
+    assert r["state"] == "open", r
+    rows = dict(r["rows"])
+    assert r["message"] and r["message"] != "Unknown", r
+    assert "Last message" in rows, r
+    assert "Account" not in rows, r
 
 
 def test_hover_bar_hides_while_the_mouse_moves_away_and_fades_in(tb):
     r = tb.js("""
+await sleep(500); // the bar fades in only from rest
 const c = acc._convs.get("GroupTeam1");
 const d = (await select(c)).convBrowser.contentDocument;
 const dwin = d.defaultView;
