@@ -308,11 +308,10 @@ TalkConversation.prototype = {
    */
   get title() {
     const r = this._room || {};
-    const name = fmt.cleanRoomName(r.displayName || r.name || this._token);
+    let t = this.shortTitle;
     if (r.type === T.NOTE_TO_SELF) {
-      return this._threadId ? `${name} › 🧵 ${this._threadTitle}` : name;
+      return t;
     }
-    let t = this._threadId ? `${name} › 🧵 ${this._threadTitle}` : name;
     if (this._isChat) {
       if (this._audience) {
         t += ` · ${this._audience.count} ${this._audience.count === 1 ? "person" : "people"}`;
@@ -328,6 +327,13 @@ TalkConversation.prototype = {
       }
     }
     return t;
+  },
+
+  /** The title without who reads along: "Team", or "Team › 🧵 Thread" (the participants pane, talkUiList). */
+  get shortTitle() {
+    const r = this._room || {};
+    const name = fmt.cleanRoomName(r.displayName || r.name || this._token);
+    return this._threadId ? `${name} › 🧵 ${this._threadTitle}` : name;
   },
 
   _titleChanged(oldTitle) {

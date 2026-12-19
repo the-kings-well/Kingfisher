@@ -666,7 +666,7 @@ richlistitem[is="chat-imconv-richlistitem"] .nctalk-status-line[hidden] {
 #nicklist richlistitem[nctalk-nick] > .nctalk-nick-dot {
   right: auto;
   bottom: 1px;
-  left: 24px;
+  left: 16px;
   width: 7px;
   height: 7px;
   border-color: var(--sidebar-background-color, Field);
@@ -677,12 +677,13 @@ richlistitem[is="chat-imconv-richlistitem"] .nctalk-status-line[hidden] {
 #nicklist richlistitem[nctalk-nick] {
   padding-block: 2px;
 }
-/* The participants pane has no frame. The native list frame of some desktop themes (KDE Breeze) turns blue on hover
-   and on focus. */
+/* The participants pane has no frame and no own background. The native list frame of some desktop themes (KDE
+   Breeze) turns blue on hover and on focus. */
 #contextPane[nctalk] #nicklist {
   appearance: none;
   border-color: transparent;
   outline: none;
+  background: transparent;
 }
 /* A click on a participant does nothing, so a row never shows a highlight. Thunderbird's list still selects rows: on
    mousedown, and the first row when the list gets the focus. */
@@ -696,7 +697,7 @@ richlistitem[is="chat-imconv-richlistitem"] .nctalk-status-line[hidden] {
   width: 24px;
   height: 24px;
   min-width: 24px;
-  margin-inline: 8px 8px;
+  margin-inline: 0 10px;
   font-size: 10px;
 }
 /* No role icons (Thunderbird's star for moderators): it is not clear what they mean. */
@@ -810,12 +811,41 @@ richlistitem[is="chat-imconv-richlistitem"][nctalk-drop="after"] {
 #nctalk-meeting[nctalk-now] .nctalk-meeting-when::before {
   content: "● ";
 }
-/* Right pane of a Talk conversation: only the participants. No header (name and description) and no Previous
-   Conversations. A one-to-one chat has no participants list, so its pane is not shown at all. */
+/* Right pane of a Talk conversation: the group name at the top, then the participants. No header (picture, name with
+   the people count, description) and no Previous Conversations. A one-to-one chat has no participants list, so its
+   pane is not shown at all. */
 #contextPane[nctalk] > #conv-top-info,
 #contextPane[nctalk] #logsSplitter,
-#contextPane[nctalk] #previousConversations {
+#contextPane[nctalk] #previousConversations,
+#contextPane:not([nctalk]) > #nctalk-pane-title,
+#nctalk-pane-title[hidden] {
   display: none !important;
+}
+#contextPane[nctalk] {
+  --nctalk-pane-inset: 14px;
+}
+/* The group name (talkUiList.setupPaneTitle): two lines at most. */
+#nctalk-pane-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  padding: 14px var(--nctalk-pane-inset) 6px;
+  font-family: var(--nctalk-font);
+  font-size: 17px;
+  font-weight: 600;
+}
+/* Space between the pane edges and the participants. */
+#contextPane[nctalk] .conv-chat {
+  padding-inline: var(--nctalk-pane-inset);
+}
+#contextPane[nctalk] .conv-nicklist-header {
+  column-gap: 4px;
+  padding-inline-start: 0;
+  padding-block: 4px;
+  background: transparent;
 }
 #chatPanel:has(> #contextPane[nctalk] > #contextPaneFlexibleBox > .conv-chat[hidden])
   > :is(#contextPane, #contextSplitter),

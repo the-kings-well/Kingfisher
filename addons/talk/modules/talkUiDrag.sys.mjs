@@ -1,6 +1,7 @@
 /*
  * Arrange the conversation list: drag a Talk chat to a new place, into ★ Favourites or out of it, and the
- * "Add to favourites" / "Remove from favourites" items in the menus of the list and of the participants pane.
+ * "Add to favourites" / "Remove from favourites" items in the menus of the list and of the participants pane ("Add Alex
+ * to favourites": the name of the person).
  * A drag puts the section into the custom order (talkUiList). Part of the window integration, see talkUi.sys.mjs.
  *
  * Allowed drops: a new place in the same section; into ★ Favourites (adds the favourite); out of ★ Favourites into
@@ -285,8 +286,10 @@ function setupParticipantMenu(win, signal) {
       event.preventDefault();
       event.stopPropagation();
       const on = !account._directRoomOf(actorId)?.isFavorite;
-      target = { account, userId: actorId, label: buddy.alias || actorId, on };
-      item.setAttribute("label", on ? "Add to favourites" : "Remove from favourites");
+      const label = buddy.alias || actorId;
+      target = { account, userId: actorId, label, on };
+      // The name in the label: the user sees which person they clicked.
+      item.setAttribute("label", on ? `Add ${label} to favourites` : `Remove ${label} from favourites`);
       menu.openPopupAtScreen(event.screenX, event.screenY, true, event);
     },
     { capture: true, signal },

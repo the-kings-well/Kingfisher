@@ -1419,11 +1419,28 @@ resolve({ label, hidden, listFav, plabel, personFav });"""
     )
     assert r["label"] == "Add to favourites" and not r["hidden"], r
     assert r["listFav"], r
-    assert r["plabel"] == "Add to favourites", r
+    assert r["plabel"] == "Add Dana Mock to favourites", r
     assert r["personFav"], r
     assert favorite_requests(tb, "GroupBet04")[-2:] == ["POST", "DELETE"]
     assert favorite_requests(tb, "DmDanax")[-2:] == ["POST", "DELETE"]
     tb.js(LIST + 'L.setSortMode(2, "recent"); L.setSortMode(0, "name"); resolve(0);')
+
+
+def test_participants_pane_shows_only_the_group_name(tb):
+    r = tb.js("""
+const c = acc._convs.get("GroupFin02");
+await select(c);
+const el = doc.getElementById("nctalk-pane-title");
+const first = el.textContent, visible = !el.hidden && el.getBoundingClientRect().height > 0;
+const room = c._room;
+c._applyRoom({ ...room, displayName: "Finance Team" });
+for (let i = 0; i < 20 && el.textContent !== "Finance Team"; i++) await sleep(50);
+const renamed = el.textContent;
+c._applyRoom(room);
+resolve({ first, visible, renamed, title: c.title });""")
+    assert r["first"] == "Finance" and r["visible"], r
+    assert r["renamed"] == "Finance Team", r
+    assert "people" in r["title"], r
 
 
 MEETING = """

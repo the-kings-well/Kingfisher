@@ -39,6 +39,7 @@ import {
   patchListItems,
   resort,
   setSortMode,
+  setupPaneTitle,
   sortKey,
   sortModeOf,
   toggleSection,
@@ -225,6 +226,7 @@ function onLoadWindow(win) {
     ["contacts", () => updateContacts(list)],
     ["calls", () => setupCalls(win)],
     ["arrange", () => setupArrange(win, st)],
+    ["pane title", () => setupPaneTitle(win, st)],
     ["meeting", () => setupMeeting(win, st)],
     ["perch", () => setupPerch(win, st)],
   ]) {
@@ -317,6 +319,7 @@ const ADDED_NODES = [
   "#nctalk-fav-sep",
   "#nctalk-fav-item",
   "#nctalk-participant-menu",
+  "#nctalk-pane-title",
   "#nctalk-meeting",
   "#nctalk-meeting-menu",
   "#nctalk-perch",

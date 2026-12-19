@@ -1,5 +1,6 @@
 /*
- * The conversation list: Talk sections, sort order (also a custom order), collapse, avatars of rooms and contacts, participants pane.
+ * The conversation list: Talk sections, sort order (also a custom order), collapse, avatars of rooms and contacts. The
+ * participants pane: group name and participants.
  * Part of the window integration, see talkUi.sys.mjs.
  */
 import { countAvatar } from "./talkDiag.sys.mjs";
@@ -459,6 +460,45 @@ export function updateNicklist(win) {
       dot.title = presence ? presenceTitle(presence, buddy._statusIcon, buddy._statusMessage) : "";
     }
   }
+}
+
+/**
+ * The group name at the top of the participants pane (#contextPane): the conversation title without who reads along
+ * ("Team", not "Team · 5 people"). Ends with the window's signal.
+ */
+export function setupPaneTitle(win, st) {
+  const doc = win.document;
+  const pane = doc.getElementById("contextPane");
+  if (!pane) {
+    return;
+  }
+  const el = doc.createElementNS(HTML, "div");
+  el.id = "nctalk-pane-title";
+  el.setAttribute("dir", "auto");
+  pane.prepend(el);
+  let watched = null; // the selected conversation
+  const update = () => {
+    const text = talkConvOf(watched)?.shortTitle || "";
+    el.hidden = !text;
+    if (el.textContent !== text) {
+      el.textContent = text;
+      el.title = text;
+    }
+  };
+  // A new group name: the selected conversation sends "update-conv-title".
+  const observer = { observe: (_subject, topic) => topic === "update-conv-title" && update() };
+  const watch = () => {
+    const conv = st.list.selectedItem?.conv || null;
+    if (conv !== watched) {
+      watched?.removeObserver?.(observer);
+      watched = conv;
+      watched?.addObserver?.(observer);
+    }
+    update();
+  };
+  st.list.addEventListener("select", watch, { signal: st.ac.signal });
+  st.ac.signal.addEventListener("abort", () => watched?.removeObserver?.(observer));
+  watch();
 }
 
 /**
