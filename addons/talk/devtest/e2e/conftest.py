@@ -64,6 +64,13 @@ def tb():
         server.stop()
 
 
+@pytest.fixture(autouse=True)
+def fresh_log(request):
+    """Each test starts with an empty request log on the fake server (tb.all_requests() has the whole session)."""
+    if "tb" in request.fixturenames:
+        request.getfixturevalue("tb").reset()
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     """A screenshot of each failed test, in devtest/run/e2e/ (CI keeps the folder)."""

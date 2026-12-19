@@ -16,18 +16,58 @@ PRE = """
 const win = Services.wm.getMostRecentWindow("mail:3pane");
 const doc = win.document;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const frames = () => new Promise(r => win.requestAnimationFrame(() => win.requestAnimationFrame(r)));
+const framesOf = w => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+const frames = () => framesOf(win);
 const acc = IMServices.accounts.getAccounts().find(a => a.protocol.id === "prpl-nctalk").prplAccount.wrappedJSObject;
 const ui = c => IMServices.conversations.getUIConversation(c);
-async function select(conv) {
-  doc.getElementById("tabmail").openTab("chat", { convType: "focus", conv: ui(conv) });
-  for (let i = 0; i < 50; i++) {
-    const item = doc.getElementById("conversationsGroup").contactsById[ui(conv).id];
-    if (item?.convView?.loaded) return item.convView;
-    await sleep(100);
+/** Runs fn until it gives a truthy value, for at most ms. Returns the value, or the last value at the timeout. */
+async function poll(fn, ms = 5000, step = 20) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await fn();
+    if (value || Date.now() >= end) return value;
+    await sleep(step);
   }
-  throw new Error("view not loaded");
 }
+/** As poll, but a timeout is an error. */
+async function until(fn, ms = 5000, what = "") {
+  const value = await poll(fn, ms);
+  if (!value) throw new Error(`until: no result after ${ms} ms ${what}`);
+  return value;
+}
+/** The Talk conversations of the test account, from the chat core. key: the token, or token/thread id. */
+const convs = () =>
+  IMServices.conversations.getConversations().map(c => c.wrappedJSObject ?? c).filter(c => c.account?.id === acc.imAccount.id);
+const conv = key => convs().find(c => c.name === key);
+async function select(c) {
+  if (typeof c === "string") c = conv(c);
+  doc.getElementById("tabmail").openTab("chat", { convType: "focus", conv: ui(c) });
+  return until(() => doc.getElementById("conversationsGroup").contactsById[ui(c).id]?.convView?.loaded &&
+    doc.getElementById("conversationsGroup").contactsById[ui(c).id].convView, 5000, "view not loaded");
+}
+/** The message view shows all messages that it has, and it does not scroll (a scroll hides the hover bar). */
+async function settled(view) {
+  const b = view.convBrowser;
+  await until(() => !b._messageDisplayPending && !b.getPendingMessagesCount(), 10000, "messages not shown");
+  const w = b.contentWindow;
+  let y = -1;
+  let still = 0;
+  await poll(async () => {
+    await framesOf(w);
+    still = w.scrollY === y ? still + 1 : 0;
+    y = w.scrollY;
+    return still >= 3;
+  }, 3000);
+}
+/** Selects the conversation and waits until its messages show. Returns the view. */
+async function openChat(key) {
+  const view = await select(key);
+  await settled(view);
+  await poll(() => view._nctalkCard, 2000); // the input card of a Talk conversation
+  return view;
+}
+/** The texts of the message bubbles of a view. */
+const bubbleTexts = view => [...view.convBrowser.contentDocument.querySelectorAll(".bubble .text")].map(t => t.textContent);
 """
 
 
@@ -40,7 +80,7 @@ const [font] = args;
 let st = doc.getElementById("nctalk-test-font");
 if (!st) { st = doc.createElementNS("http://www.w3.org/1999/xhtml", "style"); st.id = "nctalk-test-font"; doc.documentElement.append(st); }
 st.textContent = font ? `#nctalk-emoji-panel .nctalk-emoji { font-family: ${font} !important; }` : "";
-const view = await select(acc._convs.get("GroupTeam1"));
+const view = await select(conv("GroupTeam1"));
 await sleep(500);
 const btn = view.querySelector('.nctalk-tool[data-kind="emoji"], .nctalk-card-tools button[title="Emoji"], [title="Emoji"]');
 if (!btn) return resolve({error: "no emoji button", html: view.querySelector(".nctalk-card-tools")?.outerHTML?.slice(0, 500)});
@@ -79,11 +119,11 @@ def thread(m):
         m.js(
             PRE
             + """
-const main = acc._convs.get("GroupTeam1");
+const main = conv("GroupTeam1");
 const start = [...main._cache.entries()].find(([id, e]) => e.threadTitle)?.[0];
 if (!start) return resolve({error: "no thread start in cache"});
 await acc._openThread(main, start, "Budget");
-const tc = acc._convs.get("GroupTeam1/" + start);
+const tc = conv("GroupTeam1/" + start);
 const view = await select(tc);
 await sleep(800);
 const b = view.convBrowser;
@@ -107,7 +147,7 @@ def pickshot(m, cat="1"):
     m.js(
         PRE
         + """
-const view = await select(acc._convs.get("GroupTeam1"));
+const view = await select(conv("GroupTeam1"));
 await sleep(300);
 view.querySelector('[title="Emoji"]').click();
 const panel = doc.getElementById("nctalk-emoji-panel");
@@ -129,7 +169,7 @@ def days(m):
         m.js(
             PRE
             + """
-const view = await select(acc._convs.get("GroupTeam1"));
+const view = await select(conv("GroupTeam1"));
 await sleep(800);
 const b = view.convBrowser, cdoc = b.contentDocument, cwin = cdoc.defaultView;
 const seps = [...cdoc.querySelectorAll(".nctalk-day")].map(s => s.textContent);
@@ -213,19 +253,19 @@ menu.querySelector('[nctalk-type="dnd"]').doCommand(); menu.hidePopup(); await s
 r.dnd = [dot(), label()];
 // Do not disturb: Thunderbird's chat notification is not shown for Talk
 const { Notifications } = ChromeUtils.importESModule("resource:///modules/chatNotifications.sys.mjs");
-const conv = acc._convs.get([...acc._convs.keys()].find(k => k.startsWith("DmAlex")));
+const chat = convs().find(c => c.name.startsWith("DmAlex"));
 let shown = 0; const realShow = Notifications._showMessageNotification;
 const origFn = realShow; // our wrapper
 Notifications._showMessageNotification = function (...a) { return origFn.apply(this, a); };
 const restoreAlert = win.AlertsService;
 // count calls that reach Thunderbird's own function: wrap the stored original via a fake message path
-r.dndMuted = (() => { try { return Notifications._showMessageNotification({ conversation: conv }) === undefined && acc._muted(); } catch (e) { return String(e); } })();
+r.dndMuted = (() => { try { return Notifications._showMessageNotification({ conversation: chat }) === undefined && acc._muted(); } catch (e) { return String(e); } })();
 Notifications._showMessageNotification = realShow;
 btn.click(); await sleep(150);
 menu.querySelector('[nctalk-type="online"]').doCommand(); menu.hidePopup(); await sleep(400);
 r.back = [dot(), label(), acc._muted()];
 // participants of the team room: dots from includeStatus
-const view = await select(acc._convs.get("GroupTeam1")); await sleep(600);
+const view = await select(conv("GroupTeam1")); await sleep(600);
 r.nickDots = [...doc.querySelectorAll("#nicklist .nctalk-nick-dot")].map(d => d.dataset.status + (d.title ? ":" + d.title : ""));
 resolve(r);
 """
@@ -271,8 +311,8 @@ LOAD = (
     + """
 const [key, count, mode] = args;
 const tabmail = doc.getElementById("tabmail");
-const conv = acc._convs.get(key);
-if (!conv) return resolve({ error: "no conversation " + key });
+const chat = conv(key);
+if (!chat) return resolve({ error: "no conversation " + key });
 // Time in displayMessage: all (with the add-on's decoration) and Thunderbird's own part.
 const proto = win.customElements.get("conversation-browser").prototype;
 const T = { all: 0, tb: 0, n: 0 };
@@ -288,26 +328,26 @@ try {
   const t0 = performance.now();
   if (mode === "open") {
     win.requestAnimationFrame(tick);
-    const view = await select(conv);
+    const view = await select(chat);
     await done(view.convBrowser);
     out.fillMs = Math.round(performance.now() - t0);
     out.bubbles = view.convBrowser.contentDocument.querySelectorAll("[data-remote-id]").length;
   } else {
-    const view = await select(conv);
+    const view = await select(chat);
     await done(view.convBrowser);
     if (mode === "hidden") tabmail.switchToTab(0); // the mail tab: the chat view is not on screen
     await frames();
     const t1 = performance.now();
     win.requestAnimationFrame(tick);
-    await acc._showHistory(conv, count);
+    await acc._showHistory(chat, count);
     out.fetchMs = Math.round(performance.now() - t1);
-    if (mode === "hidden") { await sleep(3000); await select(conv); }
+    if (mode === "hidden") { await sleep(3000); await select(chat); }
     const t2 = performance.now();
     await done(view.convBrowser);
     out.showMs = Math.round(performance.now() - t2);
     out.totalMs = Math.round(performance.now() - t1) - (mode === "hidden" ? 3000 : 0);
     out.bubbles = view.convBrowser.contentDocument.querySelectorAll(".bubble[data-remote-id]").length;
-    out.written = conv._written.length;
+    out.written = chat._written.length;
   }
 } finally {
   frameStop = true;
@@ -360,13 +400,13 @@ OPEN = (
     PRE
     + """
 const [key] = args;
-const conv = acc._convs.get(key);
-if (!conv) return resolve({ error: "no conversation " + key });
+const chat = conv(key);
+if (!chat) return resolve({ error: "no conversation " + key });
 const t0 = Date.now();
-doc.getElementById("tabmail").openTab("chat", { convType: "focus", conv: ui(conv) });
+doc.getElementById("tabmail").openTab("chat", { convType: "focus", conv: ui(chat) });
 let view = null, shownAt = 0, cardGoneAt = 0;
 for (let i = 0; i < 400; i++) {
-  view = doc.getElementById("conversationsGroup").contactsById[ui(conv).id]?.convView;
+  view = doc.getElementById("conversationsGroup").contactsById[ui(chat).id]?.convView;
   const b = view?.convBrowser;
   if (!shownAt && view?.loaded && b?.contentDocument?.querySelector("[data-remote-id]")) shownAt = Date.now();
   if (view?._nctalkOpenSeen && !view._nctalkOpening && !cardGoneAt) cardGoneAt = Date.now();
@@ -374,7 +414,7 @@ for (let i = 0; i < 400; i++) {
   await sleep(25);
 }
 resolve({ key, t0, messagesShownMs: shownAt ? shownAt - t0 : -1, cardGoneMs: cardGoneAt ? cardGoneAt - t0 : -1,
-  lazy: !!conv._lazy, loadingHistory: !!conv._loadingHistory, viewLoaded: !!view?.loaded });
+  lazy: !!chat._lazy, loadingHistory: !!chat._loadingHistory, viewLoaded: !!view?.loaded });
 """
 )
 

@@ -6,7 +6,8 @@ threads, replies), read marker, reactions, participants, avatars (PNG), autocomp
 
 Control (for tests): POST /_test/say {"token", "text", "actor", "threadId", "replyTo"} writes a message as another
 person.
-GET /_test/log returns the request log (method, path, query, ms, request and answer bytes).
+GET /_test/log returns the request log (method, path, query, ms, request and answer bytes). POST /_test/reset clears
+the request log and the recorded mentions and edits (the e2e tests do it before each test).
 --bench: the fixed data of the benchmark and the parity check (bench.py, parity.py): the history has fixed times
 (before midnight of today, UTC), and "Bench Room" has 200 messages with quotes, code, reactions and a thread.
 Run: python3 -I devtest/mockserver.py [--delay-ms 120] [--bench]
@@ -485,17 +486,22 @@ class H(BaseHTTPRequestHandler):
                 time.sleep(DELAY)
             self.route(p, q)
         finally:
-            REQLOG.append(
-                {
-                    "m": self.command,
-                    "p": p,
-                    "q": q,
-                    "ms": int((time.time() - t0) * 1000),
-                    "at": t0,
-                    "in": len(self.path) + int(self.headers.get("Content-Length") or 0),
-                    "out": self._sent,
-                }
-            )
+            if p != "/_test/reset":
+                self.record(p, q, t0)
+
+    def record(self, p, q, t0):
+        """One entry of the request log (GET /_test/log)."""
+        REQLOG.append(
+            {
+                "m": self.command,
+                "p": p,
+                "q": q,
+                "ms": int((time.time() - t0) * 1000),
+                "at": t0,
+                "in": len(self.path) + int(self.headers.get("Content-Length") or 0),
+                "out": self._sent,
+            }
+        )
 
     do_GET = do_POST = do_DELETE = do_PUT = do_PROPFIND = do_MKCOL = handle_one
 
@@ -793,6 +799,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, raw=json.dumps(MENTIONS_SENT[-20:]).encode())
         if p == "/_test/edits":
             return self.send(200, raw=json.dumps(EDITS[-20:]).encode())
+        if p == "/_test/reset" and m == "POST":
+            REQLOG.clear()
+            MENTIONS_SENT.clear()
+            EDITS.clear()
+            return self.send(200, {"ok": True})
         if p == "/_test/log":
             return self.send(200, raw=json.dumps(REQLOG[-int(q.get("n", 500)) :]).encode())
         if p == "/_test/say" and m == "POST":

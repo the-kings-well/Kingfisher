@@ -12,6 +12,7 @@ import time
 
 import pytest
 from conftest import ADDON, E2E
+from lab import poll
 
 HOSTILE = os.path.join(ADDON, "tests")
 
@@ -52,26 +53,24 @@ resolve(callWindows().map(w => ({ alex: w.name.startsWith("alex-"), ...stateOf(w
 
 CLOSE_ALL = """
 for (const w of [...callWindows(), ...ringWindows()]) w.close();
-await sleep(500);
+await poll(() => !callWindows().length && !ringWindows().length);
 resolve(callWindows().length + ringWindows().length);
+"""
+
+
+CONNECTED = """
+const states = callWindows().map(w => ({ alex: w.name.startsWith("alex-"), ...stateOf(w) }));
+const up = s => s.joined && s.remoteVideo >= 1 && s.peers.some(p => p.state === "connected" || p.state === "completed");
+resolve(states.length === 2 && states.every(up) ? states : null);
 """
 
 
 def wait_connected(tb, seconds=40):
     """Both call windows in the call, with a connected peer and a remote video track."""
-    end = time.time() + seconds
-    states = []
-    while time.time() < end:
-        states = tb.js(CALL + STATES)
-        if len(states) == 2 and all(
-            s.get("joined")
-            and s.get("remoteVideo") >= 1
-            and any(p["state"] in ("connected", "completed") for p in s["peers"])
-            for s in states
-        ):
-            return states
-        time.sleep(1)
-    raise AssertionError(f"not connected: {states}")
+    states = tb.wait(CALL + CONNECTED, seconds=seconds)
+    if not states:
+        raise AssertionError(f"not connected: {tb.js(CALL + STATES)}")
+    return states
 
 
 @pytest.fixture
@@ -124,8 +123,11 @@ def test_incoming_call_rings_and_decline_closes_the_ring_window(tb, no_calls):
     tb.js(CALL + 'ringWindows()[0].document.getElementById("decline").click(); resolve(true);')
     assert wait_for(tb, "resolve(!ringWindows().length && !acc.isRinging(dm));")
     # Declined: the same call does not ring again (also after the next room list).
+    tb.reset()
     tb.server("/_test/push", {"raw": "notify_notification"})
-    time.sleep(2)
+    assert tb.wait_request(lambda x: x["p"].endswith("/notifications/api/v2/notifications"))
+    assert tb.wait_request(lambda x: x["p"] == "/ocs/v2.php/apps/spreed/api/v4/room")
+    time.sleep(0.5)  # the add-on reads the answers: a ring would start now
     assert tb.js(CALL + "resolve(ringWindows().length);") == 0
 
 
@@ -159,9 +161,7 @@ def test_camera_off_then_hang_up_leaves_the_call(tb, no_calls):
     tb.js(CALL + f'{mine}.document.getElementById("cam").click(); resolve(true);')
     assert wait_for(tb, f"resolve({mine}.nctalkCallState().videoOn === false);")
     flags = lambda: {c["user"]: c["inCall"] for c in tb.server(f"/_test/call?token={dm}")}  # noqa: E731
-    end = time.time() + 10
-    while flags().get("me") != 3 and time.time() < end:
-        time.sleep(0.3)
+    assert poll(lambda: flags().get("me") == 3), flags()
     assert flags() == {"me": 3, "alex": 7}, flags()
     # alex sees the camera of "me" off (a "mute" message for video)
     alex = 'callWindows().find(w => w.name.startsWith("alex-"))'
@@ -174,17 +174,15 @@ def test_camera_off_then_hang_up_leaves_the_call(tb, no_calls):
     assert wait_for(
         tb, 'resolve(!callWindows().some(w => !w.name.startsWith("alex-")) && C.activeCall()?.account !== acc);'
     )
-    end = time.time() + 10
-    while "me" in flags() and time.time() < end:
-        time.sleep(0.3)
+    assert poll(lambda: "me" not in flags()), flags()
     assert flags() == {"alex": 7}, flags()  # DELETE call and DELETE participants/active
 
 
 BAR = """
-const view = await select(acc._convs.get(dm));
+const view = await select(conv(dm));
 const bar = view.querySelector(".nctalk-call-bar");
 const shown = bar && !bar.hidden ? [...bar.querySelectorAll(".nctalk-call-btn")].filter(b => !b.hidden).map(b => b.getAttribute("aria-label") || b.textContent) : [];
-const item = doc.getElementById("conversationsGroup").contactsById[ui(acc._convs.get(dm)).id];
+const item = doc.getElementById("conversationsGroup").contactsById[ui(conv(dm)).id];
 resolve({ status: bar?.querySelector(".nctalk-call-status")?.textContent, shown, marker: item?.hasAttribute("nctalk-call") });
 """
 
@@ -202,9 +200,9 @@ def test_call_bar_in_the_conversation(tb, no_calls):
         tb, BAR.replace("resolve({", "const r = {").replace("});\n", "}; resolve(r.status === 'In call' ? r : null);\n")
     )
     assert bar["shown"] == ["Mute", "Show call", "Leave"], bar
-    tb.js(CALL + '(await select(acc._convs.get(dm))).querySelector(".nctalk-call-btn.mute").click(); resolve(true);')
+    tb.js(CALL + '(await select(conv(dm))).querySelector(".nctalk-call-btn.mute").click(); resolve(true);')
     assert wait_for(tb, "resolve(C.activeCall()?.controls.audioOn() === false);")
-    tb.js(CALL + '(await select(acc._convs.get(dm))).querySelector(".nctalk-call-btn.leave").click(); resolve(true);')
+    tb.js(CALL + '(await select(conv(dm))).querySelector(".nctalk-call-btn.leave").click(); resolve(true);')
     assert wait_for(tb, "resolve(!C.activeCall() && !callWindows().length);")
 
 
@@ -217,15 +215,17 @@ def test_device_panel_selects_a_device(tb, no_calls):
 const w = callWindows()[0];
 const d = w.document;
 d.getElementById("devices").click();
-await sleep(300);
 const radios = id => [...d.querySelectorAll(`#${id} input[type=radio]`)];
+await until(() => radios("video-input").length && radios("audio-input").length);
 const cam = radios("video-input")[0];
 // a <select> list does not open in this window (CSP): the panel must have none
 const out = { selects: d.querySelectorAll("select").length, mics: radios("audio-input").length, cams: radios("video-input").length,
   checked: radios("video-input").filter(x => x.checked).length };
 for (const x of radios("video-input")) x.checked = false;
 cam.click();
-await sleep(1500);
+// the new camera track replaces the old one in the call
+const track = () => d.querySelector(".tile.local video")?.srcObject?.getVideoTracks()[0];
+await poll(() => track()?.getSettings().deviceId === cam.value && w.nctalkCallState().videoOn);
 out.pref = Services.prefs.getStringPref("extensions.nctalk.call.videoInput", "") === cam.value;
 out.videoOn = w.nctalkCallState().videoOn;
 resolve(out);
@@ -247,7 +247,8 @@ const w = callWindows().find(x => !x.name.startsWith("alex-"));
 const out = [];
 for (const [width, height] of [[900, 600], [700, 260], [320, 500]]) {
   w.resizeTo(width, height);
-  await sleep(600);
+  await poll(() => w.outerWidth === width && w.outerHeight === height, 2000);
+  await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
   const grid = w.document.getElementById("grid").getBoundingClientRect();
   const tiles = [...w.document.querySelectorAll(".tile")].map(t => t.getBoundingClientRect());
   out.push({
@@ -285,8 +286,7 @@ def test_hostile_names_show_as_text_in_the_call(tb, no_calls):
                 CALL
                 + """
 const w = callWindows().find(w => !w.name.startsWith("alex-"));
-await sleep(500);
-const label = [...w.document.querySelectorAll(".tile:not(.local) .label")][0];
+const label = await until(() => [...w.document.querySelectorAll(".tile:not(.local) .label")].find(l => l.querySelector(".name")?.textContent));
 resolve({ text: label.querySelector(".name").textContent, elements: label.querySelectorAll("*").length,
   pwned: !!(w.nctalkPwned || win.nctalkPwned) });
 """
@@ -347,8 +347,10 @@ PRESENTING = """
 const [width, height] = args;
 const w = callWindows().find(x => !x.name.startsWith("alex-"));
 w.resizeTo(width, height);
-await sleep(800);
 const d = w.document;
+await poll(() => w.outerWidth === width && w.outerHeight === height, 2000);
+await poll(() => [...d.querySelectorAll(".tile video")].every(v => !v.paused), 3000); // the moved tiles play again
+await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
 const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
 const grid = box(d.getElementById("grid"));
 const stage = d.querySelector("#grid > .tile.on-stage");

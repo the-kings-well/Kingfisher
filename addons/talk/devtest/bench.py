@@ -72,12 +72,12 @@ PROBE_OPEN = (
     HAS_TEXT
     + """
 const [token, text] = args;
-const conv = acc._convs.get(token);
+const chat = conv(token);
 const t0 = performance.now();
-doc.getElementById("tabmail").openTab("chat", { convType: "focus", conv: ui(conv) });
+doc.getElementById("tabmail").openTab("chat", { convType: "focus", conv: ui(chat) });
 let view = null;
 for (let i = 0; i < 6000; i++) {
-  view = doc.getElementById("conversationsGroup").contactsById[ui(conv).id]?.convView;
+  view = doc.getElementById("conversationsGroup").contactsById[ui(chat).id]?.convView;
   const d = view?.convBrowser?.contentDocument;
   if (view?.loaded && d && hasText(d, text)) break;
   await new Promise(r => win.requestAnimationFrame(r));
@@ -92,7 +92,7 @@ PROBE_SEND = (
     HAS_TEXT
     + """
 const [token, text] = args;
-const view = await select(acc._convs.get(token));
+const view = await select(conv(token));
 const d = view.convBrowser.contentDocument;
 const input = view.inputBox;
 input.focus();
@@ -114,14 +114,14 @@ PROBE_WATCH = (
     HAS_TEXT
     + """
 const [token, text, where] = args;
-const conv = acc._convs.get(token);
-const item = () => doc.getElementById("conversationsGroup").contactsById[ui(conv).id];
+const chat = conv(token);
+const item = () => doc.getElementById("conversationsGroup").contactsById[ui(chat).id];
 const unread = () => Number(item()?.getAttribute("unreadTargetedCount")) || 0;
 const before = unread();
 const watch = { seen: 0 };
 win.nctalkBench = watch;
 (async () => {
-  const d = where === "active" ? (await select(conv)).convBrowser.contentDocument : null;
+  const d = where === "active" ? (await select(chat)).convBrowser.contentDocument : null;
   for (let i = 0; i < 20000 && !watch.seen; i++) {
     if (where === "active" ? hasText(d, text) : unread() > before) {
       await frames();
@@ -136,7 +136,7 @@ resolve(true);
 PROBE_SEEN = "resolve(win.nctalkBench?.seen || 0);"
 
 # Open conversations: the ones that get catch-up requests (not the listed chats without history).
-PROBE_OPEN_CONVS = "resolve([...acc._convs.values()].filter(c => !c._lazy && !c._gone).length);"
+PROBE_OPEN_CONVS = "resolve(convs().filter(c => !c._lazy && !c._gone).length);"
 
 # Garbage collection, then the conversation shows all messages of the load.
 PROBE_GC = """

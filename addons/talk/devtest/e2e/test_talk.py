@@ -29,11 +29,11 @@ resolve({ connected: acc.connected, heads });""")
 
 def test_first_open_shows_history_in_talk_style_at_the_bottom(tb):
     r = tb.js("""
-const v = await select(acc._convs.get("GroupFin02"));
+const v = await openChat("GroupFin02");
 const b = v.convBrowser;
-for (let i = 0; i < 100 && (b._messageDisplayPending || b.getPendingMessagesCount()); i++) await sleep(100);
-await sleep(1500); // pictures load and must not move the view
 const d = b.contentDocument, s = d.scrollingElement;
+await poll(() => [...d.images].every(i => i.complete)); // pictures load and must not move the view
+await framesOf(d.defaultView);
 resolve({ bubbles: d.querySelectorAll(".bubble").length, theme: b._theme?.name,
   atBottom: s.scrollTop + s.clientHeight >= s.scrollHeight - 8 });""")
     assert r["bubbles"] >= 50, r
@@ -43,27 +43,25 @@ resolve({ bubbles: d.querySelectorAll(".bubble").length, theme: b._theme?.name,
 
 def test_picture_opens_in_the_chat_window(tb):
     r = tb.js("""
-const v = await select(acc._convs.get("GroupFin02"));
+const v = await select(conv("GroupFin02"));
 const d = v.convBrowser.contentDocument, w = v.convBrowser.contentWindow;
 const img = [...d.querySelectorAll("img.nctalk-media")].pop();
 img.click();
-await sleep(1000);
-const box = d.getElementById("nctalk-viewer");
+const box = await poll(() => d.getElementById("nctalk-viewer"), 3000);
 const buttons = box ? [...box.querySelectorAll("button")].map(b => b.textContent) : [];
 w.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-await sleep(200);
+await poll(() => !d.getElementById("nctalk-viewer"), 2000);
 resolve({ opened: !!box, buttons, closed: !d.getElementById("nctalk-viewer") });""")
     assert r["opened"] and "Open in Nextcloud" in r["buttons"], r
     assert r["closed"], r
-    big = [x for x in tb.requests() if x["p"] == "/index.php/core/preview" and x["q"].get("x") == "2048"]
+    big = tb.wait_request(lambda x: x["p"] == "/index.php/core/preview" and x["q"].get("x") == "2048")
     assert big, "the viewer asks for the large preview"
 
 
 def test_mention_a_person_with_the_at_list(tb):
     r = tb.js("""
-const c = acc._convs.get("GroupTeam1");
-const v = await select(c);
-await sleep(300);
+const c = conv("GroupTeam1");
+const v = await openChat(c);
 const input = v.inputBox;
 const box = v._nctalkCard.box;
 const list = v.querySelector(".nctalk-mention-list");
@@ -119,9 +117,8 @@ def test_paste_a_picture_and_drop_a_file_into_the_card(tb):
     """A pasted picture and a dropped file become chips; Send uploads and shares them."""
     start = len(tb.requests())
     r = tb.js(f"""
-const c = acc._convs.get("GroupBet04");
-const v = await select(c);
-await sleep(300);
+const c = conv("GroupBet04");
+const v = await openChat(c);
 const input = v.inputBox;
 const card = v._nctalkCard;
 const bytes = Uint8Array.from(atob("{GIF_B64}"), ch => ch.charCodeAt(0));
@@ -137,7 +134,7 @@ let dt = new win.DataTransfer();
 dt.items.add(new win.File([bytes], "image.gif", {{ type: "image/gif" }}));
 input.focus();
 const pasteTaken = paste(dt);
-for (let i = 0; i < 30 && !chips().some(x => x.startsWith("img:")); i++) await sleep(100);
+await poll(() => chips().some(x => x.startsWith("img:")), 3000);
 const pasted = chips();
 // Text in the clipboard: a normal paste of the text
 dt = new win.DataTransfer();
@@ -155,7 +152,7 @@ d.body.dispatchEvent(new win.DragEvent("drop", {{ dataTransfer: dt, bubbles: tru
 const dropped = chips();
 input.value = "see these";
 [...v.querySelectorAll(".nctalk-tool.send")].find(b => b.checkVisibility()).click();
-for (let i = 0; i < 60 && chips().length; i++) await sleep(100); // files: the card keeps them until they are sent
+await poll(() => !chips().length, 6000); // files: the card keeps them until they are sent
 let img = null;
 for (let i = 0; i < 60 && !img; i++) {{
   await sleep(200);
@@ -189,10 +186,10 @@ def test_a_received_pdf_shows_alone_and_with_a_caption(tb):
             "/_test/say_raw", {"token": "GroupZed05", "actor": "alex", "message": text, "messageParameters": params}
         )
     r = tb.js("""
-const v = await select(acc._convs.get("GroupZed05"));
+const v = await select(conv("GroupZed05"));
 const d = v.convBrowser.contentDocument;
 const link = fid => d.querySelector(`a[href$="/index.php/f/${fid}"]`);
-for (let i = 0; i < 100 && !(link("41001") && link("41002")); i++) await sleep(100);
+await poll(() => link("41001") && link("41002"), 10000);
 const shown = fid => ({ name: link(fid)?.textContent, message: link(fid)?.closest("[data-remote-id]")?.textContent || "" });
 resolve({ alone: shown("41001"), caption: shown("41002") });""")
     assert r["alone"]["name"] == "Report alone.pdf", r
@@ -201,9 +198,8 @@ resolve({ alone: shown("41001"), caption: shown("41002") });""")
 
 EDIT = """
 let [token, text, change] = args;
-const c = token === "DM" ? [...acc._convs.values()].find(x => x._room?.type === 1 && x._room?.name === "alex") : acc._convs.get(token);
-const v = await select(c);
-await sleep(300);
+const c = token === "DM" ? convs().find(x => x._room?.type === 1 && x._room?.name === "alex") : conv(token);
+const v = await openChat(c);
 const input = v.inputBox;
 const banner = () => v.querySelector(".nctalk-reply-banner:not([hidden])")?.textContent || "";
 const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
@@ -224,19 +220,19 @@ input.focus();
 input.value = "half-typed draft";
 // Escape cancels: the draft comes back
 edit().run();
-await sleep(200);
+await poll(() => banner());
 const shown = { value: input.value, banner: banner() };
 key("Escape");
-await sleep(200);
+await poll(() => !banner());
 const cancelled = { value: input.value, banner: banner() };
 // Enter saves
 edit().run();
-await sleep(200);
+await poll(() => banner());
 input.value = input.value + change;
 key("Enter");
 const d = v.convBrowser.contentDocument;
 const bubble = () => d.querySelector(`[data-remote-id="${id}"]`)?.textContent || "";
-for (let i = 0; i < 60 && !bubble().includes("(edited)"); i++) await sleep(100);
+await poll(() => bubble().includes("(edited)"), 6000);
 resolve({ id, shown, cancelled, saved: { value: input.value, banner: banner(), bubble: bubble() } });"""
 
 
@@ -275,21 +271,21 @@ resolve(tip ? tip.querySelector(".htmlTooltip")?.textContent || tip.label : "");
     card = tb.js(
         centre
         + """
-const v = await select(acc._convs.get("GroupTeam1"));
-await sleep(300);
+const v = await openChat("GroupTeam1");
 if (v._nctalkCard.format.hidden) v.querySelector(".nctalk-tool.format").click();
-await sleep(200);
+await poll(() => !v._nctalkCard.format.hidden);
 resolve([c(v._nctalkCard.format.children[0]), c(v.querySelector(".nctalk-tool.send")), c(doc.querySelector(".nctalk-status-btn"))]);"""
     )
     picker = tb.js(
         centre
         + """
-const v = await select(acc._convs.get("GroupTeam1"));
+const v = await select(conv("GroupTeam1"));
 v.querySelector(".nctalk-tool.emoji").click();
 const panel = doc.getElementById("nctalk-emoji-panel");
-for (let i = 0; i < 50 && panel.state !== "open"; i++) await sleep(50);
+await poll(() => panel.state === "open", 2500);
 panel.querySelector('.nctalk-mode[data-mode="emoji"]').click();
-await sleep(500);
+await poll(() => panel.querySelectorAll(".nctalk-emoji[title]").length >= 1000); // the full list: no more layout moves
+await frames();
 resolve([c(panel.querySelector(".nctalk-emoji[title]"))]);"""
     )
     shown = []
@@ -305,8 +301,7 @@ resolve([c(panel.querySelector(".nctalk-emoji[title]"))]);"""
 def test_format_shortcuts(tb):
     """Ctrl+B and Ctrl+Shift+X in the input box format the selection; the text for Talk has the Markdown signs."""
     r = tb.js("""
-const v = await select(acc._convs.get("GroupTeam1"));
-await sleep(300);
+const v = await openChat("GroupTeam1");
 const input = v.inputBox;
 const box = v._nctalkCard.box;
 const pick = (from, to) => {
@@ -337,9 +332,8 @@ resolve({ bold, strike });""")
 
 
 COMPOSE = """
-const c = acc._convs.get("GroupTeam1");
-const v = await select(c);
-await sleep(300);
+const c = conv("GroupTeam1");
+const v = await openChat(c);
 const input = v.inputBox;
 const box = v._nctalkCard.box;
 const button = cls => v._nctalkCard.format.querySelector(".nctalk-fmt." + cls);
@@ -388,12 +382,13 @@ for (let i = 0; i < 50 && !sent; i++) {
 const afterSend = { value: input.value, empty: box.hasAttribute("empty") };
 // Edit: the box shows the formatting again
 c._actionsFor({ _talkId: sent[0] }).find(a => a.kind === "edit").run();
-await sleep(200);
+await poll(() => box.querySelector("b"));
 const edit = { bold: box.querySelector("b")?.textContent, items: box.querySelectorAll("li").length,
   code: box.querySelector("code")?.textContent, text: box.textContent };
 type(" now");
 press([], "Enter"); // saves
-await sleep(500);
+const saved = () => v.convBrowser.contentDocument.querySelector(`[data-remote-id="${sent[0]}"]`)?.textContent || "";
+await poll(() => saved().includes("(edited)"));
 resolve({ shown, raw: sent[1].raw, afterSend, edit });"""
     )
     assert r["shown"]["value"] == "Agenda **today**\n- first\n- second\ncall `run()`", r
@@ -421,7 +416,7 @@ dt.setData("text/html", '<p>A <b>bold</b> word <img src="https://evil.example/x.
   + '<ul><li>one</li><li>two</li></ul><script>window.nctalkPwned = 1</script>');
 dt.setData("text/plain", "A bold word one two");
 insertPasted(box, v, dt);
-await sleep(200);
+await poll(() => input.value);
 const out = { value: input.value, img: !!box.querySelector("img"), script: !!box.querySelector("script"),
   pwned: !!win.nctalkPwned };
 input.value = "";
@@ -499,11 +494,11 @@ press(["Control"], "b", "KeyB");
 keys(" after");
 const after = on();
 win.getSelection().collapse(box.querySelector("b").firstChild, 2);
-await sleep(50);
+await poll(() => on().length, 1000);
 const back = on();
 input.value = "- item `x`";
 win.getSelection().collapse(box.querySelector("code").firstChild, 1);
-await sleep(50);
+await poll(() => on().length > 1, 1000);
 const inCode = on();
 const pressed = button("code").getAttribute("aria-pressed");
 input.value = "";
@@ -554,14 +549,12 @@ resolve(out);"""
 def test_push_brings_a_reaction_in_another_chat_at_once(tb):
     """notify_push: a reaction in a chat that is not long-polled shows at once, without a poll tick."""
     r = tb.js("""
-const c = acc._convs.get("GroupBet04");
-const v = await select(c);
-await sleep(800);
+const c = conv("GroupBet04");
+const v = await openChat(c);
 const d = v.convBrowser.contentDocument;
 const id = Number([...d.querySelectorAll("[data-remote-id]")].map(b => b.dataset.remoteId).filter(x => /^\\d+$/.test(x)).pop());
-await select(acc._convs.get("GroupTeam1"));
-await sleep(500);
-for (let i = 0; i < 100 && acc._ticking; i++) await sleep(50);
+await openChat("GroupTeam1");
+await poll(() => !acc._ticking);
 clearTimeout(acc._tickTimer); // no poll tick: only the push can bring it
 const has = () => [...d.querySelectorAll(`[data-remote-id="${id}"] .nctalk-pill`)].some(p => p.textContent.includes("🦉"));
 const t0 = Date.now();
@@ -606,11 +599,12 @@ def test_hostile_chat_content_shows_as_text_and_runs_nothing(tb):
         )
     tb.server("/_test/say_raw", {"token": "GroupCal07", "actor": "alex", "message": "END-OF-HOSTILE"})
     r = tb.js("""
-const c = acc._convs.get("GroupCal07");
+const c = conv("GroupCal07");
 const v = await select(c);
 const d = v.convBrowser.contentDocument;
-for (let i = 0; i < 100 && !d.body.textContent.includes("END-OF-HOSTILE"); i++) await sleep(100);
-await sleep(500);
+await poll(() => d.body.textContent.includes("END-OF-HOSTILE"), 10000);
+await settled(v);
+await framesOf(d.defaultView);
 const page = d.defaultView.wrappedJSObject || d.defaultView;
 const msgs = [...d.querySelectorAll("[data-remote-id]")];
 const handlers = [];
@@ -643,7 +637,7 @@ resolve({
 def test_new_message_shows_while_the_window_is_busy(tb):
     """Thunderbird shows messages only in idle time. A busy window (mail sync, indexing) must not hold them back:
     before the fix they waited until the window was idle again (or you left the chat and came back)."""
-    tb.js('await select(acc._convs.get("GroupBet04")); await sleep(500); resolve(0);')
+    tb.open_chat("GroupBet04")
     # The main thread busy 45 of every 50 ms, for 8 s at most (it stops itself).
     tb.js("""
 const stopAt = Date.now() + 8000;
@@ -657,12 +651,7 @@ resolve(0);""")
     try:
         t0 = time.time()
         tb.say("GroupBet04", "dana", "Shown while the window is busy")
-        shown = tb.wait(
-            """
-const d = (await select(acc._convs.get("GroupBet04"))).convBrowser.contentDocument;
-resolve([...d.querySelectorAll(".bubble .text")].some(t => t.textContent.includes("while the window is busy")));""",
-            seconds=12,
-        )
+        shown = tb.wait_bubble("GroupBet04", "while the window is busy", seconds=12)
         elapsed = time.time() - t0
     finally:
         tb.js("win.clearInterval(win._e2eBusy); resolve(0);")
@@ -670,24 +659,26 @@ resolve([...d.querySelectorAll(".bubble .text")].some(t => t.textContent.include
 
 
 def test_recent_sort_moves_a_group_with_a_new_message_to_the_top(tb):
-    groups = tb.js(LIST + """L.setSortMode(2, "recent"); await sleep(300); resolve(tokensOf(2));""")
+    groups = tb.js(LIST + """L.setSortMode(2, "recent"); await frames(); resolve(tokensOf(2));""")
     assert len(groups) >= 3, groups
     bottom = groups[-1]
     tb.say(bottom, "dana", "A new message for the sort test")
+    tb.server("/_test/push", {"token": bottom})  # the room list now, not at the next tick
     assert tb.wait(LIST + "resolve(tokensOf(2)[0] === args[0]);", bottom), tb.js(LIST + "resolve(tokensOf(2));")
 
 
 def test_recent_sort_moves_a_direct_message_to_the_top(tb):
     dms = tb.js(LIST + "resolve(tokensOf(1));")
     bottom = dms[-1]
-    partner = tb.js("resolve(acc._convs.get(args[0])._room.name);", bottom)
+    partner = tb.js("resolve(conv(args[0])._room.name);", bottom)
     tb.say(bottom, partner, "A new direct message for the sort test")
+    tb.server("/_test/push", {"token": bottom})  # the room list now, not at the next tick
     assert tb.wait(LIST + "resolve(tokensOf(1)[0] === args[0]);", bottom)
 
 
 def test_send_shows_the_message_at_once_with_ticks(tb):
     r = tb.js("""
-const c = acc._convs.get("GroupAlp03");
+const c = conv("GroupAlp03");
 const v = await select(c);
 const d = v.convBrowser.contentDocument;
 const states = new Set();
@@ -695,7 +686,7 @@ const seen = () => d.querySelectorAll(".nctalk-tick").forEach(t => states.add(t.
 const mo = new v.convBrowser.contentWindow.MutationObserver(seen);
 mo.observe(d.body, { subtree: true, childList: true, attributes: true });
 c.sendMsg("E2E send test (fake server)");
-for (let i = 0; i < 50 && !states.has("sent") && !states.has("read"); i++) await sleep(100);
+await poll(() => states.has("sent") || states.has("read"), 5000);
 mo.disconnect();
 const last = [...d.querySelectorAll(".bubble .text")].pop()?.textContent || "";
 resolve({ states: [...states], last });""")
@@ -708,7 +699,7 @@ def test_a_reply_shows_its_quote_with_the_quote_look(tb):
     first = tb.say("GroupZed05", "dana", "Is the room free on Monday?")["ocs"]["data"]["id"]
     tb.server("/_test/say", {"token": "GroupZed05", "actor": "eli", "text": "Yes, it is free.", "replyTo": first})
     r = tb.wait("""
-const d = (await select(acc._convs.get("GroupZed05"))).convBrowser.contentDocument;
+const d = (await select(conv("GroupZed05"))).convBrowser.contentDocument;
 const bubble = [...d.querySelectorAll(".bubble")].find(b => b.textContent.includes("Yes, it is free."));
 const quote = bubble?.querySelector(".nctalk-quote");
 const style = el => el && d.defaultView.getComputedStyle(el);
@@ -718,35 +709,32 @@ resolve(quote && { text: quote.textContent, border: style(quote).borderInlineSta
 
 
 def test_reaction_keeps_the_next_messages(tb):
-    tb.js('await select(acc._convs.get("GroupTeam1")); resolve(0);')
+    tb.open_chat("GroupTeam1")
     tb.say("GroupTeam1", "bo", "First of two from Bo")
     tb.say("GroupTeam1", "bo", "Second of two from Bo")
-    assert tb.wait("""
-const d = (await select(acc._convs.get("GroupTeam1"))).convBrowser.contentDocument;
-resolve([...d.querySelectorAll(".bubble .text")].some(t => t.textContent.includes("Second of two")));""")
+    assert tb.wait_bubble("GroupTeam1", "Second of two")
     r = tb.js("""
-const c = acc._convs.get("GroupTeam1");
-const d = (await select(c)).convBrowser.contentDocument;
+const c = conv("GroupTeam1");
+const d = (await openChat(c)).convBrowser.contentDocument; // no scroll: a scroll hides the hover bar
 const texts = () => [...d.querySelectorAll(".bubble .text")].slice(-3).map(t => t.textContent.trim());
 const head = [...d.querySelectorAll(".msg[data-remote-id]")].pop();
 const before = texts();
 await c._account._react(c, Number(head.dataset.remoteId), "👍", false);
-await sleep(1500);
+await poll(() => d.querySelector(`[data-remote-id="${head.dataset.remoteId}"] .nctalk-pill`), 5000);
+await settled(await select(c));
 resolve({ before, after: texts(), pills: d.querySelectorAll(".nctalk-pill").length });""")
     assert r["after"] == r["before"], r
     assert r["pills"] >= 1, r
 
 
 def test_hover_bar_stays_on_a_small_message_between_two_others(tb):
-    tb.js('await select(acc._convs.get("GroupTeam1")); resolve(0);')
+    tb.open_chat("GroupTeam1")
     for text in ("Upper message from Bo", "ok", "Lower message from Bo"):
         tb.say("GroupTeam1", "bo", text)
-    assert tb.wait("""
-const d = (await select(acc._convs.get("GroupTeam1"))).convBrowser.contentDocument;
-resolve([...d.querySelectorAll(".bubble .text")].some(t => t.textContent.includes("Lower message from Bo")));""")
+    assert tb.wait_bubble("GroupTeam1", "Lower message from Bo")
     r = tb.js("""
-const c = acc._convs.get("GroupTeam1");
-const d = (await select(c)).convBrowser.contentDocument;
+const c = conv("GroupTeam1");
+const d = (await openChat(c)).convBrowser.contentDocument; // no scroll: a scroll hides the hover bar
 const dwin = d.defaultView;
 const bubbles = [...d.querySelectorAll(".bubble")];
 const i = bubbles.findIndex(b => b.querySelector(".text")?.textContent.trim() === "ok");
@@ -803,20 +791,20 @@ resolve({ shownFor: !!shownFor, overlap, stayed, moved, atOnce, opacity, top0, t
 
 def test_hover_bar_icons_are_outline_icons(tb):
     r = tb.js("""
-const c = acc._convs.get("GroupTeam1");
-const d = (await select(c)).convBrowser.contentDocument;
+const c = conv("GroupTeam1");
+const d = (await openChat(c)).convBrowser.contentDocument; // no scroll: a scroll hides the hover bar
 const dwin = d.defaultView;
 const b = [...d.querySelectorAll(".bubble")].find(x => x.querySelector(".text")?.textContent.trim() === "ok");
 b.querySelector(".text").dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
-await sleep(50);
 const bar = d.getElementById("nctalk-hoverbar");
+await poll(() => !bar.hidden, 1000);
 const icons = [...bar.querySelectorAll(".nctalk-hb:not(.emoji)")].map(x => ({
   title: x.title,
   svg: !!x.querySelector(":scope > svg"),
   text: x.textContent.trim(),
 }));
 d.documentElement.dispatchEvent(new dwin.MouseEvent("mouseleave")); // the mouse leaves the view: the bar hides
-await sleep(300);
+await poll(() => bar.hidden, 1000);
 resolve(icons);""")
     titles = {x["title"] for x in r}
     assert {"More reactions", "Reply", "More options"} <= titles, r
@@ -830,26 +818,32 @@ def test_reaction_pill_shows_who_reacted(tb):
     r = tb.js(
         """
 const id = args[0];
-const c = acc._convs.get("GroupBet04");
+const c = conv("GroupBet04");
 const v = await select(c);
 const d = v.convBrowser.contentDocument;
 const dwin = d.defaultView;
 const pillOf = () => [...d.querySelectorAll(`[data-remote-id="${id}"] .nctalk-pill`)].find(p => p.textContent.includes("🐢"));
-for (let i = 0; i < 400 && !pillOf(); i++) await sleep(50);
-await sleep(300); // the message view settles
+await poll(pillOf, 20000);
+await settled(v);
 const card = () => d.getElementById("nctalk-reactors");
 const names = () => [...(card()?.querySelectorAll(".nctalk-reactor > span:last-child") || [])].map(x => x.textContent);
 // The card shows after a short time; the names come from the server or from the cache.
 const hover = async n => {
-  pillOf().dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
-  for (let i = 0; i < 60 && (card()?.hidden !== false || names().length !== n); i++) await sleep(50);
+  let target = null;
+  await poll(() => {
+    if (pillOf() !== target) {
+      target = pillOf(); // a new pill when the message shows again
+      target?.dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
+    }
+    return card()?.hidden === false && names().length === n;
+  }, 3000);
   const out = { hidden: card()?.hidden, names: names() };
   d.body.dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
   return out;
 };
 const first = await hover(1);
 await acc._react(c, id, "🐢", false);
-for (let i = 0; i < 400 && !pillOf()?.hasAttribute("mine"); i++) await sleep(50);
+await poll(() => pillOf()?.hasAttribute("mine"), 20000);
 const second = await hover(2);
 resolve({ first, second, title: pillOf()?.getAttribute("title"), label: pillOf()?.getAttribute("aria-label") });""",
         msg["ocs"]["data"]["id"],
@@ -863,7 +857,7 @@ resolve({ first, second, title: pillOf()?.getAttribute("title"), label: pillOf()
 
 def test_chat_card_in_the_list_shows_talk_details(tb):
     r = tb.js("""
-const c = acc._convs.get("GroupTeam1");
+const c = conv("GroupTeam1");
 await select(c);
 const tip = doc.getElementById("imTooltip");
 const item = doc.getElementById("conversationsGroup").contactsById[ui(c).id];
@@ -890,8 +884,8 @@ resolve(out);""")
 def test_hover_bar_hides_while_the_mouse_moves_away_and_fades_in(tb):
     r = tb.js("""
 await sleep(500); // the bar fades in only from rest
-const c = acc._convs.get("GroupTeam1");
-const d = (await select(c)).convBrowser.contentDocument;
+const c = conv("GroupTeam1");
+const d = (await openChat(c)).convBrowser.contentDocument; // no scroll: a scroll hides the hover bar
 const dwin = d.defaultView;
 const bubbles = [...d.querySelectorAll(".bubble")];
 const i = bubbles.findIndex(b => b.querySelector(".text")?.textContent.trim() === "ok");
@@ -909,7 +903,7 @@ const moveOn = async targets => {
 over(small.querySelector(".text"));
 const startOpacity = opacity();
 const topOnSmall = bar.style.top;
-await sleep(300);
+await poll(() => opacity() === 1, 1000);
 const endOpacity = opacity();
 await moveOn([d.body, d.documentElement]);
 const hiddenOffMessages = bar.hidden;
@@ -926,39 +920,37 @@ resolve({ startOpacity, endOpacity, hiddenOffMessages, leftSmall });""")
 
 
 def test_more_reactions_is_the_same_emoji_list_as_the_picker(tb):
-    tb.js('await select(acc._convs.get("GroupTeam1")); resolve(0);')
+    tb.open_chat("GroupTeam1")
     tb.say("GroupTeam1", "bo", "React to this one")
-    assert tb.wait("""
-const d = (await select(acc._convs.get("GroupTeam1"))).convBrowser.contentDocument;
-resolve([...d.querySelectorAll(".bubble .text")].some(t => t.textContent.includes("React to this one")));""")
+    assert tb.wait_bubble("GroupTeam1", "React to this one")
     r = tb.js("""
-const c = acc._convs.get("GroupTeam1");
-const d = (await select(c)).convBrowser.contentDocument;
+const c = conv("GroupTeam1");
+const d = (await openChat(c)).convBrowser.contentDocument; // no scroll: a scroll hides the hover bar
 const dwin = d.defaultView;
 const bubble = [...d.querySelectorAll(".bubble")].find(b => b.textContent.includes("React to this one"));
 const id = Number(bubble.dataset.remoteId || bubble.closest(".msg").dataset.remoteId);
 c._reactionData = new Map([[String(id), { self: ["😂"] }]]);
 bubble.querySelector(".text").dispatchEvent(new dwin.MouseEvent("mouseover", { bubbles: true }));
-await sleep(50);
+await poll(() => !d.getElementById("nctalk-hoverbar").hidden, 1000);
 d.querySelector("#nctalk-hoverbar .more-reactions").click();
 const pop = d.getElementById("nctalk-popover");
 const grid = pop.querySelector(".nctalk-pop-grid");
-for (let i = 0; i < 50 && grid.querySelectorAll(".nctalk-emoji").length < 1500; i++) await sleep(100);
+await poll(() => grid.querySelectorAll(".nctalk-emoji").length >= 1500, 5000);
 const sections = grid.querySelectorAll(".nctalk-emoji-section").length;
 const emoji = grid.querySelectorAll(".nctalk-emoji").length;
 const marked = [...grid.querySelectorAll(".nctalk-emoji[mine]")].map(e => e.dataset.emoji);
 pop.querySelector('.nctalk-emoji-tab[data-cat="6"]').click();
-await sleep(100);
+await poll(() => pop.querySelector(".nctalk-emoji-tab[selected]")?.dataset.cat === "6", 1000);
 const sel = pop.querySelector(".nctalk-emoji-tab[selected]")?.dataset.cat;
 const at = Math.abs(grid.scrollTop - grid.querySelector('.nctalk-emoji-section[data-cat="6"]').offsetTop) <= 1;
 grid.querySelector('.nctalk-emoji-section[data-cat="6"] .nctalk-emoji').click();
-await sleep(800);
+await poll(() => !d.getElementById("nctalk-popover"), 3000);
 resolve({ sections, emoji, marked: [...new Set(marked)], sel, at, closed: !d.getElementById("nctalk-popover"), id });""")
     assert r["sections"] >= 9 and r["emoji"] > 1500, "all emoji in one list"
     assert r["marked"] == ["😂"], r
     assert r["sel"] == "6" and r["at"], r
     assert r["closed"], "a click reacts and closes the popover"
-    sent = [x for x in tb.requests() if "/reaction/" in x["p"] and x["p"].endswith(f"/{r['id']}") and x["m"] == "POST"]
+    sent = tb.wait_request(lambda x: "/reaction/" in x["p"] and x["p"].endswith(f"/{r['id']}") and x["m"] == "POST")
     assert sent, "the reaction went out"
 
 
@@ -974,22 +966,21 @@ resolve(faces.length > 100 && faces.every(f => f.status === "loaded") ? faces.le
 
 def test_moved_chat_keeps_its_view_and_draft(tb):
     token = tb.js("""
-const c = [...acc._convs.values()].find(x => x.title === "Chris Demo");
-const v = await select(c);
-await sleep(800);
+const c = convs().find(x => x.title === "Chris Demo");
+const v = await openChat(c);
 v._e2eProbe = true;
 v.editor.value = "half-typed text";
 resolve(c._token);""")
     tb.say(token, "chris", "This message moves the chat")
     tb.wait(
         """
-const c = acc._convs.get(args[0]);
+const c = conv(args[0]);
 resolve(c._account._activityOf(c._token) > 0 && [...doc.getElementById("conversationsGroup").contacts].findIndex(e => e.conv === ui(c)) <= 3);""",
         token,
     )
     r = tb.js(
         """
-const c = acc._convs.get(args[0]);
+const c = conv(args[0]);
 const item = doc.getElementById("conversationsGroup").contactsById[ui(c).id];
 const v = item.convView;
 resolve({ selected: item.selected, sameView: !!v?._e2eProbe, draft: v?.editor?.value, theme: v?.convBrowser?._theme?.name });""",
@@ -999,12 +990,12 @@ resolve({ selected: item.selected, sameView: !!v?._e2eProbe, draft: v?.editor?.v
 
 
 def test_status_heartbeat_and_change(tb):
-    log = tb.requests()
+    log = tb.all_requests()
     assert any(x["m"] == "PUT" and x["p"].endswith("/user_status/api/v1/heartbeat") for x in log), "heartbeat at start"
     label = tb.js("""
 await acc._setStatusType("busy");
 const btn = doc.querySelector(".nctalk-status-btn .nctalk-status-label");
-for (let i = 0; i < 30 && !/Busy/.test(btn?.textContent || ""); i++) await sleep(100);
+await poll(() => /Busy/.test(btn?.textContent || ""), 3000);
 resolve(btn?.textContent || "");""")
     assert "Busy" in label, label
     assert any(x["m"] == "PUT" and x["p"].endswith("/user_status/api/v1/user_status/status") for x in tb.requests())
@@ -1014,23 +1005,30 @@ def test_account_wizard_shows_the_default_server_greyed_out_and_skips_advanced(t
     r = tb.js("""
 const before = IMServices.accounts.getAccounts().length;
 const w = win.openDialog("chrome://messenger/content/chat/imAccountWizard.xhtml", "", "chrome,resizable,centerscreen");
-for (let i = 0; i < 50 && !(w.document?.readyState === "complete" && w.accountWizard && w.document.getElementById("protolist")?.itemCount); i++) await sleep(100);
-await sleep(500);
+await until(() => w.document?.readyState === "complete" && w.accountWizard && w.document.getElementById("protolist")?.itemCount);
+await framesOf(w);
 const d = w.document, wiz = d.querySelector("wizard");
+// The next page of the wizard, once it shows.
+const advance = async () => {
+  const from = wiz.currentPage;
+  wiz.advance();
+  await poll(() => wiz.currentPage !== from, 3000);
+  await framesOf(w);
+};
 const list = d.getElementById("protolist");
 list.selectedItem = [...list.children].find(c => c.value === "prpl-nctalk");
-wiz.advance(); await sleep(300);
-const field = d.getElementById("nctalk-server");
+await advance();
+const field = await poll(() => d.getElementById("nctalk-server"), 2000);
 const server = { value: field?.value, disabled: field?.disabled, first: d.getElementById("userNameBox").firstElementChild?.getAttribute("control") };
 const name = d.getElementById("name");
 name.value = "e2e-user"; name.dispatchEvent(new w.Event("input", { bubbles: true }));
-await sleep(100); wiz.advance(); await sleep(300);
+await framesOf(w); await advance();
 const next = wiz.currentPage.next;
 d.getElementById("password").value = "not-a-password";
-wiz.advance(); await sleep(400);
+await advance();
 const page = wiz.currentPage.pageid;
 const summary = [...d.getElementById("summaryRows").querySelectorAll("*")].map(e => e.getAttribute("value") || e.textContent).join(" ");
-w.close(); await sleep(300);
+w.close(); await poll(() => w.closed, 2000);
 resolve({ server, next, page, summary, unchanged: IMServices.accounts.getAccounts().length === before });""")
     assert r["server"] == {"value": SERVER, "disabled": True, "first": "nctalk-server"}, r
     assert r["next"] == "accountsummary" and r["page"] == "accountsummary", r
@@ -1043,12 +1041,11 @@ GIF_B64 = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 PICKER = """
 const { windows } = ChromeUtils.importESModule("resource://nctalk/modules/talkUiCommon.sys.mjs");
 const openPicker = async (c, mode) => {
-  const v = await select(c);
-  await sleep(300);
+  const v = await openChat(c);
   const btn = [...doc.querySelectorAll(".nctalk-tool")].find(b => b.title === "Stickers" && b.checkVisibility());
   windows.get(win).openPanel(btn, null, c, mode);
   const panel = doc.getElementById("nctalk-emoji-panel");
-  for (let i = 0; i < 30 && panel.state !== "open"; i++) await sleep(100);
+  await poll(() => panel.state === "open", 3000);
   return { v, panel, grid: panel.querySelector(".nctalk-sticker-grid, .nctalk-emoji-grid") };
 };
 // A picker click puts the picture into the input card (as in Teams). This sends it: the card's Send button.
@@ -1080,7 +1077,7 @@ def test_custom_emoji_are_coming_soon(tb):
     r = tb.js(
         PICKER
         + """
-const c = acc._convs.get("GroupBet04");
+const c = conv("GroupBet04");
 const { panel } = await openPicker(c, "emoji");
 let soon = null;
 for (let i = 0; i < 30 && !soon; i++) {
@@ -1100,7 +1097,7 @@ def test_custom_emoji_in_a_message_and_as_a_reaction(tb):
     # Custom emoji are "coming soon" (off for users): this test turns them on to test them.
     r = tb.js(f"""
 Services.prefs.setBoolPref("extensions.nctalk.customEmoji", true);
-const c = acc._convs.get("GroupBet04");
+const c = conv("GroupBet04");
 const bytes = Uint8Array.from(atob("{GIF_B64}"), ch => ch.charCodeAt(0));
 const list = await acc.addCustomEmoji("e2e_party", "gif", bytes);
 const v = await select(c);
@@ -1133,15 +1130,14 @@ def test_stickers_from_google_only_after_consent(tb):
     r = tb.js(
         PICKER
         + """
-const c = acc._convs.get("GroupBet04");
+const c = conv("GroupBet04");
 const { panel } = await openPicker(c, "stickers");
 const consent = panel.querySelector(".nctalk-consent-ok");
 const before = { consent: !!consent, glyphs: panel.querySelectorAll(".nctalk-glyph").length };
 consent?.click();
-await sleep(500);
-const glyph = panel.querySelector(".nctalk-glyph");
+const glyph = await poll(() => panel.querySelector(".nctalk-glyph"), 3000);
 glyph?.dispatchEvent(new win.MouseEvent("mouseenter"));
-for (let i = 0; i < 30 && !glyph?.querySelector("img[src]"); i++) await sleep(100);
+await poll(() => glyph?.querySelector("img[src]"), 3000);
 const animated = !!glyph?.querySelector("img[src]");
 glyph?.click();
 await sendCard();
@@ -1161,7 +1157,7 @@ def test_gif_search_through_the_nextcloud_server(tb):
     r = tb.js(
         PICKER
         + """
-const c = acc._convs.get("GroupBet04");
+const c = conv("GroupBet04");
 const { panel } = await openPicker(c, "gifs");
 const search = panel.querySelector(".nctalk-emoji-search");
 search.value = "cats";
@@ -1190,7 +1186,7 @@ def test_picker_all_tab_rows_and_see_all(tb):
     r = tb.js(
         PICKER
         + """
-const c = acc._convs.get("GroupBet04");
+const c = conv("GroupBet04");
 const { panel } = await openPicker(c, "all");
 let gifs = [];
 for (let i = 0; i < 50 && gifs.length < 3; i++) {
@@ -1200,7 +1196,7 @@ for (let i = 0; i < 50 && gifs.length < 3; i++) {
 const heads = [...panel.querySelectorAll(".nctalk-all-head > span")].map(s => s.textContent);
 const emoji = panel.querySelectorAll(".nctalk-all-emoji .nctalk-emoji").length;
 panel.querySelectorAll(".nctalk-see-all")[1].click();
-await sleep(300);
+await poll(() => panel.querySelector(".nctalk-mode[selected]")?.dataset.mode === "gifs", 2000);
 const mode = panel.querySelector(".nctalk-mode[selected]")?.dataset.mode;
 const placeholder = panel.querySelector(".nctalk-emoji-search").placeholder;
 panel.hidePopup();
@@ -1210,7 +1206,8 @@ resolve({ heads, emoji, gifs: gifs.length, mode, placeholder });"""
     assert r["emoji"] == 8, r
     assert r["gifs"] == 3, "the popular GIFs, without a search"
     assert r["mode"] == "gifs" and r["placeholder"] == "Search GIFs", r
-    assert gif_calls("/api/v1/gifs/trending"), "popular GIFs come from the server's GIPHY app"
+    trending = [x for x in tb.all_requests() if x["p"].endswith("/api/v1/gifs/trending")]
+    assert trending, "popular GIFs come from the server's GIPHY app"
     assert len(gif_calls("/giphy-search-gifs/search")) == before, "no search before you type"
     log = tb.requests()
     assert not any("/_test/giphy/" in x["p"] for x in log), "no direct GIPHY request while the server offers GIFs"
@@ -1220,19 +1217,21 @@ def test_gif_tab_trending_with_infinite_scroll(tb):
     r = tb.js(
         PICKER
         + """
-const c = acc._convs.get("GroupBet04");
+const c = conv("GroupBet04");
 const { panel } = await openPicker(c, "gifs");
 const tiles = () => panel.querySelectorAll(".nctalk-sticker-grid .nctalk-tile-gif").length;
-for (let i = 0; i < 50 && tiles() < 24; i++) await sleep(100);
-await sleep(1500); // no scrolling: no next page
+await poll(() => tiles() >= 24, 5000);
+await sleep(500); // no scrolling: no next page (it would come in this time)
 const first = tiles();
 const label = panel.querySelector(".nctalk-grid-label")?.textContent;
 const grid = panel.querySelector(".nctalk-sticker-grid");
-for (let round = 0; round < 3; round++) {
+for (let round = 0; round < 3 && tiles() < 72; round++) {
   grid.scrollTop = grid.scrollHeight;
   const had = tiles();
-  for (let i = 0; i < 50 && tiles() === had; i++) await sleep(100);
+  await poll(() => tiles() !== had, 5000);
 }
+grid.scrollTop = grid.scrollHeight; // at the end: no next page (it would come in this time)
+await sleep(500);
 const after = tiles();
 const button = panel.querySelectorAll("button.nctalk-more").length;
 panel.hidePopup();
@@ -1246,20 +1245,20 @@ def test_emoji_tab_one_list_and_the_category_bar_follows(tb):
     r = tb.js(
         PICKER
         + """
-const c = acc._convs.get("GroupBet04");
+const c = conv("GroupBet04");
 const { panel } = await openPicker(c, "emoji");
 const grid = panel.querySelector(".nctalk-emoji-grid");
-for (let i = 0; i < 50 && grid.querySelectorAll(".nctalk-emoji").length < 1000; i++) await sleep(100);
+await poll(() => grid.querySelectorAll(".nctalk-emoji").length >= 1000, 5000);
 const count = grid.querySelectorAll(".nctalk-emoji").length;
 const selected = () => panel.querySelector(".nctalk-emoji-tab[selected]")?.dataset.cat;
 const atTop = selected();
 const food = grid.querySelector('.nctalk-emoji-section[data-cat="3"]');
 grid.scrollTop = food.offsetTop + 40;
 grid.dispatchEvent(new win.Event("scroll"));
-await sleep(100);
+await poll(() => selected() === "3", 1000);
 const scrolled = selected();
 panel.querySelector('.nctalk-emoji-tab[data-cat="6"]').click();
-await sleep(100);
+await poll(() => selected() === "6", 1000);
 const clicked = { selected: selected(), top: grid.scrollTop, label: grid.querySelector('.nctalk-emoji-section[data-cat="6"]').offsetTop };
 panel.hidePopup();
 resolve({ count, atTop, scrolled, clicked });"""
@@ -1274,7 +1273,7 @@ def test_gif_goes_into_the_input_card_and_out_with_send(tb):
     r = tb.js(
         PICKER
         + """
-const c = acc._convs.get("GroupZed05");
+const c = conv("GroupZed05");
 const { v, panel } = await openPicker(c, "gifs");
 let tile = null;
 for (let i = 0; i < 50 && !tile; i++) {
@@ -1305,7 +1304,7 @@ for (let i = 0; i < 200 && !pendingAt; i++) {
   else await sleep(5);
 }
 const sent = await waitFile(c, name);
-for (let i = 0; i < 50 && c._pending.size; i++) await sleep(50);
+await poll(() => !c._pending.size, 2500);
 await sleep(200);
 const img = pics()[0];
 const bubble = img?.closest(".bubble")?.textContent || "";
@@ -1337,14 +1336,14 @@ def test_direct_giphy_only_after_consent(tb):
     r = tb.js(
         PICKER
         + """
-const c = acc._convs.get("GroupBet04");
+const c = conv("GroupBet04");
 acc._gifProviders = { at: Date.now(), on: false }; // a server without the GIPHY app
 acc.imAccount.setString("giphyKey", "e2e-key-not-real");
 const { panel } = await openPicker(c, "gifs");
 const consent = panel.querySelector(".nctalk-consent-ok");
 const text = panel.querySelector(".nctalk-consent")?.textContent || "";
 consent?.click();
-await sleep(300);
+await poll(() => !panel.querySelector(".nctalk-consent-ok"), 2000);
 const search = panel.querySelector(".nctalk-emoji-search");
 search.value = "dogs";
 search.dispatchEvent(new win.Event("input"));
@@ -1418,7 +1417,7 @@ async function drag(fromTok, toTok, where) {
   const line = to.getAttribute("nctalk-drop");
   if (allowed) fire("drop", to, y, dt);
   fire("dragend", from, y, dt);
-  await sleep(300);
+  await frames();
   return { allowed, line };
 }
 """
@@ -1434,13 +1433,13 @@ def test_drag_a_group_to_a_new_place_sets_the_custom_order(tb):
         + DRAG
         + """
 L.setSortMode(2, "name");
-await sleep(300);
+await frames();
 const groups = tokensOf(2);
 const last = groups[groups.length - 1];
 const d = await drag(last, groups[0], "before");
 const after = tokensOf(2);
 L.resort(group);
-await sleep(300);
+await frames();
 resolve({ d, last, after, again: tokensOf(2), mode: L.sortModeOf(2) });"""
     )
     assert r["d"]["allowed"] and r["d"]["line"] == "before", r
@@ -1455,11 +1454,11 @@ def test_drag_a_group_into_favourites_and_back(tb):
         + DRAG
         + """
 const into = await drag("GroupZed05", "GroupTeam1", "after");
-for (let i = 0; i < 30 && !tokensOf(0).includes("GroupZed05"); i++) await sleep(100);
+await poll(() => tokensOf(0).includes("GroupZed05"), 3000);
 const favs = tokensOf(0);
 const refused = await drag("GroupZed05", tokensOf(1)[0], "before"); // a group into Direct messages
 const out = await drag("GroupZed05", tokensOf(2)[0], "before");
-for (let i = 0; i < 30 && tokensOf(0).includes("GroupZed05"); i++) await sleep(100);
+await poll(() => !tokensOf(0).includes("GroupZed05"), 3000);
 resolve({ into, favs, refused, out, groups: tokensOf(2), favsAfter: tokensOf(0) });"""
     )
     assert r["into"]["allowed"], r
@@ -1475,7 +1474,7 @@ def test_drag_does_not_open_the_chat_and_a_click_does(tb):
         LIST
         + DRAG
         + """
-await select(acc._convs.get("GroupFin02"));
+await select(conv("GroupFin02"));
 const list = doc.getElementById("contactlistbox");
 const selected = () => { const c = list.selectedItem?.conv?.target; return (c?.wrappedJSObject ?? c)?._token; };
 const mouse = type => {
@@ -1491,7 +1490,7 @@ const afterDrag = selected();
 mouse("mousedown");
 mouse("mouseup");
 mouse("click");
-for (let i = 0; i < 20 && selected() !== "GroupAlp03"; i++) await sleep(100);
+await poll(() => selected() === "GroupAlp03", 2000);
 L.setSortMode(2, "recent");
 resolve({ afterPress, afterDrag, afterClick: selected() });"""
     )
@@ -1517,11 +1516,11 @@ const fav = doc.getElementById("nctalk-fav-item");
 const label = fav.getAttribute("label"), hidden = fav.hidden;
 menu.hidePopup();
 fav.doCommand();
-for (let i = 0; i < 30 && !tokensOf(0).includes("GroupBet04"); i++) await sleep(100);
+await poll(() => tokensOf(0).includes("GroupBet04"), 3000);
 const listFav = tokensOf(0).includes("GroupBet04");
 await acc._setFavorite("GroupBet04", false);
 
-await select(acc._convs.get("GroupFin02"));
+await select(conv("GroupFin02"));
 let person = null;
 for (let i = 0; i < 50 && !person; i++) {
   person = [...doc.querySelectorAll("#nicklist richlistitem")].find(e => e.chatBuddy?.wrappedJSObject?._name === "dana");
@@ -1535,7 +1534,7 @@ await pshown;
 const plabel = pmenu.firstChild.getAttribute("label");
 pmenu.hidePopup();
 pmenu.firstChild.doCommand();
-for (let i = 0; i < 30 && !acc._rooms.get("DmDanax")?.isFavorite; i++) await sleep(100);
+await poll(() => acc._rooms.get("DmDanax")?.isFavorite, 3000);
 const personFav = !!acc._rooms.get("DmDanax")?.isFavorite;
 await acc._setFavorite("DmDanax", false);
 resolve({ label, hidden, listFav, plabel, personFav });"""
@@ -1551,13 +1550,13 @@ resolve({ label, hidden, listFav, plabel, personFav });"""
 
 def test_participants_pane_shows_only_the_group_name(tb):
     r = tb.js("""
-const c = acc._convs.get("GroupFin02");
+const c = conv("GroupFin02");
 await select(c);
 const el = doc.getElementById("nctalk-pane-title");
 const first = el.textContent, visible = !el.hidden && el.getBoundingClientRect().height > 0;
 const room = c._room;
 c._applyRoom({ ...room, displayName: "Finance Team" });
-for (let i = 0; i < 20 && el.textContent !== "Finance Team"; i++) await sleep(50);
+await poll(() => el.textContent === "Finance Team", 1000);
 const renamed = el.textContent;
 c._applyRoom(room);
 resolve({ first, visible, renamed, title: c.title });""")
@@ -1569,7 +1568,7 @@ resolve({ first, visible, renamed, title: c.title });""")
 MEETING = """
 const card = () => doc.getElementById("nctalk-meeting");
 async function meetingOf(token) {
-  await select(acc._convs.get(token));
+  await select(conv(token));
   for (let i = 0; i < 50; i++) {
     const c = card();
     if (c && !c.hidden && acc._cachedEvent(token) !== undefined) break;
@@ -1672,8 +1671,8 @@ def test_participants_show_no_highlight(tb):
     where = tb.js(
         NICKS
         + """
-await select(acc._convs.get("GroupFin02"));
-for (let i = 0; i < 50 && nicks().length < 3; i++) await sleep(100);
+await select(conv("GroupFin02"));
+await poll(() => nicks().length >= 3, 5000);
 const r = nicks()[1].getBoundingClientRect(), l = doc.getElementById("nicklist").getBoundingClientRect();
 resolve({ row: [r.left + r.width / 2, r.top + r.height / 2], empty: [l.left + l.width / 2, l.bottom - 10] });"""
     )
@@ -1692,7 +1691,7 @@ list.clearSelection();
 list.currentItem = null;
 doc.getElementById("contactlistbox").focus();
 list.focus();
-await sleep(100);
+await frames();
 InspectorUtils.addPseudoClassLock(nicks()[2], ":hover");
 InspectorUtils.addPseudoClassLock(list, ":hover");
 const ls = win.getComputedStyle(list);
@@ -1713,17 +1712,17 @@ resolve(out);"""
 def test_fast_sends_stay_in_your_block(tb):
     """The server's copy replaces the local copy of the first message of a block while the next ones still wait."""
     r = tb.js("""
-const conv = acc._convs.get("NoteSelf01");
-const view = await select(conv);
+const note = conv("NoteSelf01");
+const view = await select(note);
 const cdoc = view.convBrowser.contentDocument;
 const ref = i => "f".repeat(63) + i;
-conv._systemLine("e2e: fast sends"); // the next message starts a new block (as after a pause)
-for (const i of [1, 2, 3]) conv._showPending(`fast ${i}`, ref(i));
-await sleep(400);
+note._systemLine("e2e: fast sends"); // the next message starts a new block (as after a pause)
+for (const i of [1, 2, 3]) note._showPending(`fast ${i}`, ref(i));
+await settled(view);
 const followers = cdoc.querySelectorAll(`.msg[data-remote-id="p${ref(1)}"] .bubble.next`).length;
-conv._dropPending(ref(1));
-conv._showPending("fast 4", ref(4));
-await sleep(400);
+note._dropPending(ref(1));
+note._showPending("fast 4", ref(4));
+await settled(view);
 const mine = [...cdoc.querySelectorAll("#Chat .bubble")].filter(b => /fast [1-4]/.test(b.textContent));
 const out = {
   followers,
@@ -1731,7 +1730,7 @@ const out = {
   inBlock: mine.every(b => b.closest(".msg.outgoing")),
   head: mine[0]?.closest(".msg")?.dataset.remoteId === "p" + ref(2),
 };
-for (const i of [2, 3, 4]) conv._dropPending(ref(i));
+for (const i of [2, 3, 4]) note._dropPending(ref(i));
 resolve(out);""")
     assert r == {"followers": 2, "texts": ["fast 2", "fast 3", "fast 4"], "inBlock": True, "head": True}, r
 
@@ -1746,10 +1745,10 @@ def press(tb, key):
 def test_escape_closes_a_talk_chat_and_the_kingfisher_perches(tb):
     """A click on a chat puts the focus into its input box. Escape there closes the chat, each time."""
     where = tb.js("""
-await select(acc._convs.get("GroupTeam1"));
-const item = doc.getElementById("conversationsGroup").contactsById[ui(acc._convs.get("GroupFin02")).id];
+await select(conv("GroupTeam1"));
+const item = doc.getElementById("conversationsGroup").contactsById[ui(conv("GroupFin02")).id];
 item.scrollIntoView({ block: "center" });
-await sleep(100);
+await frames();
 const r = item.getBoundingClientRect();
 resolve([r.left + r.width / 2, r.top + r.height / 2]);""")
     state = """
@@ -1769,7 +1768,7 @@ resolve({ open: list.selectedItem?.conv?.target?.wrappedJSObject?._token || "", 
     r = tb.js("""
 const perch = doc.getElementById("nctalk-perch");
 const bird = perch?.querySelector(".nctalk-perch-bird");
-for (let i = 0; i < 50 && bird && !bird.complete; i++) await sleep(100);
+await poll(() => !bird || bird.complete, 5000);
 resolve({
   selected: !!doc.getElementById("contactlistbox").selectedItem,
   screen: !doc.getElementById("noConvScreen").hidden,
@@ -1787,10 +1786,10 @@ def test_kingfisher_marks_the_start_of_a_conversation(tb):
     """A history that goes back to the first message starts with the mark. A longer history has no mark."""
     r = tb.js("""
 async function markOf(token) {
-  const view = await select(acc._convs.get(token));
+  const view = await select(conv(token));
   const cdoc = view.convBrowser.contentDocument;
   const styled = () => [...cdoc.styleSheets].some(st => st.href === "chrome://nctalkstyle/content/main.css");
-  for (let i = 0; i < 50 && !(styled() && cdoc.querySelector("#Chat .msg")); i++) await sleep(100);
+  await poll(() => styled() && cdoc.querySelector("#Chat .msg"), 5000);
   const marks = cdoc.querySelectorAll('.status[data-remote-id="nctalk-start"]');
   return {
     marks: marks.length,

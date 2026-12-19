@@ -39,6 +39,16 @@ _ctx.check_hostname = False
 _ctx.verify_mode = ssl.CERT_NONE
 
 
+def poll(fn, seconds=10, step=0.1):
+    """Call fn until it gives a truthy value, for at most `seconds`. Returns the value, or the last value."""
+    end = time.time() + seconds
+    while True:
+        value = fn()
+        if value or time.time() > end:
+            return value
+        time.sleep(step)
+
+
 def port_open(port):
     with socket.socket() as s:
         return s.connect_ex(("127.0.0.1", port)) == 0
@@ -130,6 +140,7 @@ class Session:
     def __init__(self, m, pid=None):
         self.m = m
         self.pid = pid
+        self.history = []  # the request logs before the resets
 
     def js(self, script, *args, timeout=60000):
         return self.m.js(PRE + script, *args, timeout=timeout)
@@ -149,13 +160,41 @@ class Session:
         return self.server(f"/_test/log?n={n}")
 
     def wait(self, script, *args, seconds=20):
-        """Run `script` (it resolves a value) until the value is truthy. Returns the last value."""
-        end = time.time() + seconds
-        while True:
-            value = self.js(script, *args)
-            if value or time.time() > end:
-                return value
-            time.sleep(0.5)
+        """Run `script` (it resolves a value) in Thunderbird until the value is truthy, for at most `seconds`.
+        Returns the last value."""
+        loop = (
+            "const check = () => new Promise(async (resolve, reject) => {\ntry {\n"
+            + script
+            + "\n} catch (e) { reject(e); }\n});\n"
+            + f"resolve(await poll(check, {int(seconds * 1000)}, 50));"
+        )
+        return self.js(loop, *args, timeout=int(seconds * 1000) + 30000)
+
+    def open_chat(self, key):
+        """Select the conversation (token, or token/thread id) and wait until its messages show."""
+        self.js("await openChat(args[0]); resolve(0);", key)
+
+    def bubbles(self, key):
+        """The texts of the message bubbles of the conversation."""
+        return self.js("resolve(bubbleTexts(await select(args[0])));", key)
+
+    def wait_bubble(self, key, text, seconds=20):
+        """Wait until a message bubble of the conversation has `text`. Returns False at the timeout."""
+        script = "resolve(bubbleTexts(await select(args[0])).some(t => t.includes(args[1])));"
+        return bool(self.wait(script, key, text, seconds=seconds))
+
+    def wait_request(self, match, seconds=10):
+        """Wait until the request log has a request that `match` accepts. Returns it, or None."""
+        return poll(lambda: next((x for x in self.requests() if match(x)), None), seconds)
+
+    def all_requests(self):
+        """The requests of the session: the logs before the resets and the log now."""
+        return self.history + self.requests()
+
+    def reset(self):
+        """Clear the request log and the recorded mentions and edits of the fake server (history keeps the log)."""
+        self.history += self.requests()
+        self.server("/_test/reset", {})
 
 
 class FakeServer:

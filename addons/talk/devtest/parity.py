@@ -94,7 +94,7 @@ POPUPS = ["nctalk-emoji-panel", "nctalk-status-menu", "imTooltip"]
 
 VIEW_READY = """
 async function ready(token) {
-  const view = await select(acc._convs.get(token));
+  const view = await select(conv(token));
   const b = view.convBrowser;
   for (let i = 0; i < 200 && (b._messageDisplayPending || b.getPendingMessagesCount()); i++) await sleep(50);
   await b.contentDocument.fonts.ready;
@@ -130,7 +130,7 @@ STATES = [
         """
 closePopups();
 const list = doc.getElementById("contactlistbox");
-await select(acc._convs.get(BENCH));
+await select(conv(BENCH));
 const input = doc.querySelector("chat-conversation[nctalk-view]:not([hidden])").inputBox;
 input.focus();
 const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
@@ -207,7 +207,7 @@ resolve(menu.state === "open");
         """
 closePopups();
 await ready(BENCH);
-const c = acc._convs.get("GroupTeam1");
+const c = conv("GroupTeam1");
 const tip = doc.getElementById("imTooltip");
 const item = doc.getElementById("conversationsGroup").contactsById[ui(c).id];
 item.scrollIntoView({ block: "center" });
@@ -227,7 +227,7 @@ resolve(tip.state === "open");
 closePopups();
 doc.getElementById("contactlistbox").scrollTop = 0;
 acc._events?.clear();
-await select(acc._convs.get("GroupTeam1")); // the card loads when the conversation is selected
+await select(conv("GroupTeam1")); // the card loads when the conversation is selected
 const view = await ready(BENCH);
 const card = doc.getElementById("nctalk-meeting");
 for (let i = 0; i < 100 && (!card || card.hidden); i++) await sleep(50);
@@ -245,14 +245,14 @@ const winOf = k => k === "main" ? win
   : [...Services.wm.getEnumerator(null)].find(w => w.location?.href.startsWith(`chrome://nctalkcall/content/${k}.html`) && !w.name.startsWith("alex-"));
 const target = winOf(kind);
 const view = doc.querySelector("chat-conversation[nctalk-view]:not([hidden])");
-const conv = view?.convBrowser;
+const browser = view?.convBrowser;
 function docOf(where) {
-  if (where === "conv") return conv?.contentDocument;
+  if (where === "conv") return browser?.contentDocument;
   return winOf(where)?.document;
 }
 function offsetOf(where) {
-  if (where !== "conv" || !conv) return [0, 0];
-  const r = conv.getBoundingClientRect();
+  if (where !== "conv" || !browser) return [0, 0];
+  const r = browser.getBoundingClientRect();
   return [r.left, r.top];
 }
 const round = x => Math.round(x * 10) / 10;
