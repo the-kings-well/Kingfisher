@@ -1,0 +1,26 @@
+/* The base of the message view (app/view.html); msgstyle/main.css gives the look of the messages. */
+#Chat {
+  overflow: hidden !important;
+}
+
+#Chat * {
+  overflow: visible !important;
+  unicode-bidi: plaintext;
+}
+
+.ib-msg-txt {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.moz-txt-underscore {
+  text-decoration: underline;
+}
+
+.ib-nick {
+  font-weight: bold;
+}
+
+.monospaced {
+  font-family: monospace;
+}

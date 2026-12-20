@@ -1,15 +1,18 @@
 """UI parity check of the Talk add-on in the test lab (fake server only): pictures and a layout record of fixed UI
 states, and a comparison of two records.
 
-Usage: python3 -I devtest/parity.py record [--ref REF]
+Usage: python3 -I devtest/parity.py record [--ref REF] [--space]
        python3 -I devtest/parity.py compare BASE CANDIDATE [--tolerance 24] [--max-ratio 0.0005]
 
 record: builds the add-on of the git ref (default: HEAD; "worktree": the working tree) and writes devtest/run/parity/<commit>/: one PNG for each
 state (the window with its open popups), layout.json (size, position and computed colours of the key elements, and
-the areas that change by themselves, for example videos) and meta.json.
+the areas that change by themselves, for example videos) and meta.json. --space: the Space version (2.0) in
+devtest/run/parity/<commit>-space/, with the states of the parts that it has (SPACE_STATES); the key elements have
+the names of the 1.x keys, so that a comparison with a 1.x record shows the changes of the layout.
 compare: BASE and CANDIDATE are git refs with a record, or the names of record folders. The pixel comparison runs in a headless Thunderbird (canvas);
 the result is in devtest/run/parity/<candidate>/vs-<base>/: report.json and a difference picture for each state
-(red: a pixel that differs more than the tolerance). Record both refs on the same day: the day separators in the
+(red: a pixel that differs more than the tolerance). With a Space record, a pixel may also match the pixel above or
+below it: the page has other sub-pixel positions than Thunderbird's own chat tab. Record both refs on the same day: the day separators in the
 chat use relative names. The exit code is 1 if a state differs.
 Run it in the dev container, with no other lab on ports 2829 and 8443.
 """
@@ -243,6 +246,112 @@ resolve(!!card && !doc.getElementById("nctalk-meeting").hidden);
 
 # --- end of the states ---
 
+# The Space version: key elements of the Talk page ("page") and of its message view ("view"), with the names of the
+# 1.x keys. The areas of the window that differ by design: the tab of the page and the Kingfisher button.
+SPACE_KEYS = {
+    "list": ("page", "#list"),
+    "list-section": ("page", ".section-head > .label"),
+    "list-item": ("page", ".item:not([hidden])"),
+    "list-item-selected": ("page", ".item.selected"),
+    "empty-screen": ("page", "#noConvScreen"),
+    "kingfisher-perch": ("page", "#perch"),
+    "view": ("page", "#chat"),
+    "call-bar": ("page", ".nctalk-call-bar"),
+    "composer": ("page", "#composer > .card-box"),
+    "composer-tools": ("page", "#composer > .nctalk-card-tools"),
+    "list-splitter": ("page", "#listSplitter"),
+    "day": ("view", ".nctalk-day"),
+    "message": ("view", "#Chat .msg"),
+    "bubble": ("view", "#Chat .bubble"),
+    "bubble-own": ("view", "#Chat .msg.outgoing .bubble"),
+    "bubble-text": ("view", "#Chat .bubble .text"),
+    "nick": ("view", "#Chat .nick"),
+    "quote": ("view", "#Chat .bubble .ib-msg-txt > i:first-child"),
+    "code": ("view", "#Chat pre"),
+    "thread-title": ("view", "#Chat .bubble .ib-msg-txt > b:first-child"),
+    "tick": ("view", "#Chat .nctalk-tick"),
+}
+SPACE_MASKS = [("main", "#tabmail-tabs .tabmail-tab[selected]"), ("main", "#spacesToolbar button.has-badge")]
+
+# Runs in the Talk page (space.Space.page). args: the keys. Positions are in the page; record() adds the place of
+# the page in the window.
+SPACE_LAYOUT = """
+const [keys] = args;
+const frame = $("#view");
+const docs = { page: w.document, view: frame.contentDocument };
+const off = { page: [0, 0], view: [frame.getBoundingClientRect().left, frame.getBoundingClientRect().top] };
+const round = x => Math.round(x * 10) / 10;
+const layout = {};
+for (const [name, [where, sel]] of Object.entries(keys)) {
+  const d = docs[where];
+  const all = [...d.querySelectorAll(sel)].filter(el => el.getBoundingClientRect().width > 0);
+  if (!all.length || (where === "view" && frame.closest("[hidden]"))) continue;
+  const el = all[0], cs = el.ownerDocument.defaultView.getComputedStyle(el), r = el.getBoundingClientRect();
+  layout[name] = { count: all.length, x: round(r.left + off[where][0]), y: round(r.top + off[where][1]),
+    w: round(r.width), h: round(r.height), color: cs.color, background: cs.backgroundColor,
+    font: `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily.split(",")[0]}`, border: cs.borderTopColor,
+    radius: cs.borderTopLeftRadius };
+}
+return layout;
+"""
+
+# name -> page script. Each starts from the state that the last one left.
+SPACE_STATES = [
+    (
+        "empty",
+        """
+// As in 1.x: Bench Room was open, Escape closed it.
+const row = $(`.item[data-token="${args[0]}"]`);
+row.scrollIntoView({ block: "nearest" });
+row.click();
+const view = $("#view").contentDocument;
+await poll(() => view.querySelectorAll("#Chat .msg").length >= 50, 20000);
+await sleep(2000); // the read marker
+w.document.activeElement.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+await poll(() => !$("#noConvScreen").hidden);
+// The avatars of the list: until no more come.
+let count = -1;
+for (let i = 0; i < 40; i++) {
+  const now = w.document.querySelectorAll(".item .nctalk-avatar img").length;
+  if (now === count) break;
+  count = now;
+  await sleep(500);
+}
+$("#list").scrollTop = 0;
+const bird = $("#perch .perch-bird");
+await poll(() => bird.complete);
+await w.document.fonts.ready;
+await sleep(300);
+return !$("#noConvScreen").hidden;
+""",
+    ),
+    (
+        "list",
+        """
+$("#list").scrollTop = 1e9;
+await sleep(300);
+return true;
+""",
+    ),
+    (
+        "chat",
+        """
+const row = $(`.item[data-token="${args[0]}"]`);
+row.scrollIntoView({ block: "nearest" });
+row.click();
+const view = $("#view").contentDocument;
+await poll(() => view.querySelectorAll("#Chat .msg").length >= 50, 20000);
+await view.fonts.ready;
+for (const img of view.images) if (!img.complete) await new Promise(r => { img.onload = img.onerror = r; });
+await sleep(600);
+view.scrollingElement.scrollTop = 1e9;
+await sleep(300);
+return w.document.body.dataset.chat === args[0];
+""",
+    ),
+]
+
+
 CAPTURE = """
 const [kind, keys, masks, popups] = args;
 const winOf = k => k === "main" ? win
@@ -306,7 +415,7 @@ resolve({ png: c.toDataURL("image/png").split(",")[1], layout, masks: maskRects,
 
 # The pixel comparison of two pictures, in Thunderbird. args: the two PNGs (base64), the masks, the tolerance.
 DIFF = """
-const [a64, b64, masks, tol] = args;
+const [a64, b64, masks, tol, shift] = args;
 const doc = Services.wm.getMostRecentWindow(null).document;
 async function pixels(b64) {
   const img = new doc.defaultView.Image();
@@ -335,7 +444,14 @@ for (let i = 0, p = 0; p < w * h; p++, i += 4) {
   o[i] = o[i + 1] = o[i + 2] = grey; o[i + 3] = 255;
   if (masked[p]) { o[i + 2] = 255; continue; }
   counted++;
-  if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > tol) {
+  const off = j => Math.max(Math.abs(a[i] - b[j]), Math.abs(a[i + 1] - b[j + 1]), Math.abs(a[i + 2] - b[j + 2]));
+  let d = off(i);
+  // shift: a pixel may match the pixel above or below it (a layout with other sub-pixel positions).
+  for (let s = 1; s <= shift && d > tol; s++) {
+    if (p >= s * w) d = Math.min(d, off(i - 4 * s * w));
+    if (p + s * w < w * h) d = Math.min(d, off(i + 4 * s * w));
+  }
+  if (d > tol) {
     diff++;
     o[i] = 230; o[i + 1] = 0; o[i + 2] = 0;
     const x = p % w, y = (p - x) / w;
@@ -478,6 +594,58 @@ def record(ref):
         if tb:
             tb.stop()
         server.stop()
+    write_record(folder, states, {"ref": ref, "commit": commit, "thunderbird": version})
+
+
+def record_space(ref):
+    """The record of the Space version: the Talk page with the test account of the fake server."""
+    from setup import trust_certificate
+    from space import APP, OPTIONS, Space
+
+    lab.ports_free()
+    commit = lab.commit_of(ref)
+    folder = folder_of(ref) + "-space"
+    work = os.path.join(OUT, "work-space")
+    shutil.rmtree(work, ignore_errors=True)
+    xpi = lab.build(os.path.join(work, "xpi"), ref=ref, space=True)
+    profile = os.path.join(work, "profile")
+    lab.make_profile(profile, xpi)
+    with open(os.path.join(profile, "user.js"), "a") as f:
+        f.write('user_pref("ui.caretBlinkTime", -1);\n')
+        f.write('user_pref("layout.testing.overlay-scrollbars.always-visible", true);\n')
+    server = lab.FakeServer(os.path.join(work, "mockserver.log"), ["--bench", "--delay-ms", "20"])
+    tb = None
+    states = {}
+    try:
+        tb = lab.Thunderbird(profile)
+        trust_certificate(tb.m)
+        sp = Space(tb.session)
+        sp.close_first_run_dialog()
+        sp.wait_page(OPTIONS)
+        if not sp.setup_account("me", "test-password-not-real", lab.SERVER):
+            raise RuntimeError("the test account did not connect")
+        sp.close_tab(OPTIONS)
+        sp.chrome(f"win.resizeTo({WIDTH}, {HEIGHT}); await sleep(800); resolve(true);")
+        sp.open_space()
+        for name, script in SPACE_STATES:
+            if not sp.page(APP, script, BENCH_ROOM, timeout=60000):
+                raise RuntimeError(f"state {name}: the setup did not reach the state")
+            st = sp.chrome(CAPTURE, "main", {}, SPACE_MASKS, [])
+            page = sp.chrome("const r = tabOf(args[0]).browser.getBoundingClientRect(); resolve([r.left, r.top]);", APP)
+            for key, box in sp.page(APP, SPACE_LAYOUT, SPACE_KEYS).items():
+                box["x"], box["y"] = round(box["x"] + page[0], 1), round(box["y"] + page[1], 1)
+                st["layout"][key] = box
+            states[name] = st
+            print(name, flush=True)
+        version = sp.m.js("resolve(Services.appinfo.version);")
+    finally:
+        if tb:
+            tb.stop()
+        server.stop()
+    write_record(folder, states, {"ref": ref, "commit": commit, "space": True, "thunderbird": version})
+
+
+def write_record(folder, states, meta):
     os.makedirs(folder, exist_ok=True)
     layout = {}
     for name, st in states.items():
@@ -485,7 +653,7 @@ def record(ref):
         layout[name] = {"size": st["size"], "masks": st["masks"], "keys": st["layout"]}
     with open(os.path.join(folder, "layout.json"), "w") as f:
         json.dump(layout, f, indent=1, ensure_ascii=False)
-    meta = {"ref": ref, "commit": commit, "date": time.strftime("%Y-%m-%d", time.gmtime()), "thunderbird": version}
+    meta["date"] = time.strftime("%Y-%m-%d", time.gmtime())
     with open(os.path.join(folder, "meta.json"), "w") as f:
         json.dump(meta, f, indent=1)
     print(folder)
@@ -533,7 +701,10 @@ def compare(base, cand, tolerance, max_ratio):
     report = {"base": metas[0], "candidate": metas[1], "tolerance": tolerance, "maxRatio": max_ratio, "states": {}}
     failed = []
     try:
-        for name in sorted(set(la) | set(lb)):
+        # A Space record has only the states of the parts that the Space version has.
+        partial = metas[0].get("space") or metas[1].get("space")
+        names = sorted(set(la) & set(lb)) if partial else sorted(set(la) | set(lb))
+        for name in names:
             if name not in la or name not in lb:
                 report["states"][name] = {"result": "only in " + ("candidate" if name in lb else "base")}
                 failed.append(name)
@@ -542,7 +713,8 @@ def compare(base, cand, tolerance, max_ratio):
                 a64 = base64.b64encode(f.read()).decode()
             with open(os.path.join(b_dir, name + ".png"), "rb") as f:
                 b64 = base64.b64encode(f.read()).decode()
-            r = tb.m.js(DIFF, a64, b64, la[name]["masks"] + lb[name]["masks"], tolerance, timeout=120000)
+            masks = la[name]["masks"] + lb[name]["masks"]
+            r = tb.m.js(DIFF, a64, b64, masks, tolerance, 1 if partial else 0, timeout=120000)
             if r.get("png"):
                 save_png(os.path.join(out_dir, name + ".png"), r.pop("png"))
             r["layout"] = layout_changes(la[name]["keys"], lb[name]["keys"])
@@ -566,6 +738,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     rec = sub.add_parser("record")
     rec.add_argument("--ref", default="HEAD")
+    rec.add_argument("--space", action="store_true", help="the Space version (2.0)")
     cmp_ = sub.add_parser("compare")
     cmp_.add_argument("base")
     cmp_.add_argument("candidate")
@@ -573,7 +746,7 @@ def main():
     cmp_.add_argument("--max-ratio", type=float, default=0.0005, help="the largest part of different pixels")
     a = ap.parse_args()
     if a.cmd == "record":
-        record(a.ref)
+        (record_space if a.space else record)(a.ref)
         return 0
     return compare(a.base, a.candidate, a.tolerance, a.max_ratio)
 

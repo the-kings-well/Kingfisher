@@ -3,10 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { clock, settle } from "./lib/clock.mjs";
-import { WebSocket } from "./lib/globals.mjs";
-import { SERVER, fakeTalk, message, ocs, room } from "./lib/talk.mjs";
-import { Logger } from "../core/talkLog.mjs";
-import { TalkSession } from "../core/talkSession.mjs";
+import { newSession } from "./lib/session.mjs";
+import { fakeTalk, message, ocs, room } from "./lib/talk.mjs";
 import { alertContent, newMessageAlert } from "../core/talkAlerts.mjs";
 
 const DM = "DmCa7r0L";
@@ -17,38 +15,6 @@ const USER = "/ocs/v2.php/cloud/user";
 const ROOM_LIST = "/ocs/v2.php/apps/spreed/api/v4/room";
 const carol = { actorId: "carol", actorDisplayName: "Carol" };
 const mentionOfMe = { "mention-user1": { type: "user", id: "me", name: "Test User" } };
-
-function testPlatform() {
-  const values = new Map();
-  return {
-    setTimeout: clock.setTimeout,
-    clearTimeout: clock.clearTimeout,
-    notify() {},
-    watchIdle: () => null,
-    webSockets: () => ({ WebSocket, close() {} }),
-    onWake: () => () => {},
-    media: { url: async () => "blob:x", avatarURL: async () => "blob:a", bytes: async () => null, fetchPublic() {} },
-    prefs: { bool: (k, d = false) => values.get(k) ?? d, string: (k, d = "") => values.get(k) ?? d, setBool() {} },
-    sessionFetch: null,
-  };
-}
-
-/** A session with the login of the fake server. options: other settings. */
-function newSession(options = {}) {
-  const values = { server: SERVER, user: "me", password: "app-password", pollSeconds: 10, ...options };
-  const sink = { debug() {}, info() {}, warn() {}, error() {} };
-  let saved = "{}";
-  const session = new TalkSession({
-    settings: { get: name => values[name] },
-    store: { load: () => saved, save: text => (saved = text) },
-    platform: testPlatform(),
-    log: new Logger({ sink }),
-  });
-  const seen = { states: [], alerts: [] };
-  session.on("state", s => seen.states.push(s));
-  session.on("alert", a => seen.alerts.push(a));
-  return { session, seen, values };
-}
 
 function office() {
   clock.reset();

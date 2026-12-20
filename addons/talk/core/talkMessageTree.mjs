@@ -1,0 +1,272 @@
+/*
+ * The text of a Talk message as a tree of plain data nodes, for the Talk page. The page makes DOM nodes from the tree
+ * (app/render.mjs): text goes in as text nodes only, so a message can never add HTML.
+ *
+ * Nodes: {t: "text", v}, {t: "br"}, {t: "a", href, c}, and {t: TAG, c} for the tags b, i, u, del, code, pre and
+ * tag. "u" is an underscore phrase, "tag" is the visible mark of a phrase (*, /, _). c: the child nodes.
+ *
+ * The result is the same as the message view of the Chat tab: the Talk text with its parameters and the Markdown
+ * subset (core/talkFormat.mjs renderText), then Thunderbird's scan of plain text for phrases (*bold*, /italic/,
+ * _underline_) and links, and a line break for each new line.
+ */
+import { MENTION_TYPES, cleanRoomName, stripBidi } from "./talkFormat.mjs";
+
+const isHttp = u => /^https?:\/\//i.test(u || "");
+const hostOf = url => (/^https?:\/\/([^/?#]+)/i.exec(url)?.[1] || "").replace(/^[^@]*@/, "").toLowerCase();
+// Stash markers: \u0000<index>\u0000. A message cannot contain them (removed from the input).
+// eslint-disable-next-line no-control-regex -- \u0000 is the stash marker
+const MARK_RE = /\u0000(\d+)\u0000/g;
+
+const text = v => ({ t: "text", v });
+const el = (t, c) => ({ t, c });
+
+/** The nodes of one rich-object parameter of a message. */
+export function paramNodes(p) {
+  if (!p || typeof p !== "object") {
+    return [];
+  }
+  const name = stripBidi(p.name ?? p.id ?? "");
+  if (MENTION_TYPES.has(p.type)) {
+    return [el("b", [text(`@${name}`)])];
+  }
+  if (p.type === "file") {
+    return [text("📎 "), isHttp(p.link) ? { t: "a", href: p.link, c: [text(name)] } : text(name)];
+  }
+  if (isHttp(p.link)) {
+    return [{ t: "a", href: p.link, c: [text(name)] }];
+  }
+  return name ? [text(name)] : [];
+}
+
+/** Parts of a message text: a string with stash markers, and the stashed node lists. */
+class Stash {
+  parts = [];
+
+  put(nodes) {
+    this.parts.push(nodes);
+    return `\u0000${this.parts.length - 1}\u0000`;
+  }
+
+  /** The nodes of a string with markers. Plain text: scan(text) gives its nodes. */
+  nodes(s, scan) {
+    const out = [];
+    let last = 0;
+    for (const m of s.matchAll(MARK_RE)) {
+      if (m.index > last) {
+        out.push(...scan(s.slice(last, m.index)));
+      }
+      out.push(...this.parts[Number(m[1])]);
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) {
+      out.push(...scan(s.slice(last)));
+    }
+    return out;
+  }
+}
+
+/**
+ * A Markdown link. The link text can claim any address, so the real host follows it unless the text is that same
+ * URL: "bank.example (→ evil.example)".
+ */
+function mdLink(label, url, stash) {
+  const plain = label.trim().replace(/\/+$/, "");
+  const bare = url.replace(/\/+$/, "");
+  const same = plain === bare || plain === bare.replace(/^https?:\/\//i, "");
+  const link = { t: "a", href: url, c: stash.nodes(label, s => [text(s)]) };
+  return same ? [link] : [link, text(` (→ ${hostOf(url)})`)];
+}
+
+/** The Markdown subset of Talk: code blocks, inline code, **bold**, ~~strike~~, [text](https://url), headings. */
+function markdown(s, stash, scan) {
+  const inner = part => stash.nodes(part, scan);
+  s = s.replace(/```[^\n]*\n([\s\S]*?)```/g, (_, code) => stash.put([el("pre", lines(code.replace(/\n$/, "")))]));
+  s = s.replace(/`([^`\n]+)`/g, (_, code) => stash.put([el("code", [text(code)])]));
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, (_, b) => stash.put([el("b", inner(b))]));
+  s = s.replace(/~~([^~\n]+)~~/g, (_, d) => stash.put([el("del", inner(d))]));
+  s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => stash.put(mdLink(label, url, stash)));
+  s = s.replace(/^#{1,6} +(.+)$/gm, (_, h) => stash.put([el("b", inner(h))]));
+  return s;
+}
+
+/** Text with a line break for each new line. */
+function lines(s) {
+  const out = [];
+  s.split(/\r?\n/).forEach((line, i) => {
+    if (i) {
+      out.push({ t: "br" });
+    }
+    if (line) {
+      out.push(text(line));
+    }
+  });
+  return out;
+}
+
+// --- Thunderbird's scan of plain text: links, then phrases ---
+
+const URL_RE = /\b(?:https?:\/\/|ftp:\/\/|www\.)[^\s<>"]+|\bmailto:[^\s<>"]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
+const TRAIL = /[.,;:!?'"]+$/;
+
+/** The end of a link: without closing punctuation, and without a ")" that has no "(" in the link. */
+function linkEnd(raw) {
+  let s = raw.replace(TRAIL, "");
+  while (s.endsWith(")") && (s.match(/\(/g) || []).length < (s.match(/\)/g) || []).length) {
+    s = s.slice(0, -1).replace(TRAIL, "");
+  }
+  return s;
+}
+
+function hrefOf(s) {
+  if (/^(https?|ftp|mailto):/i.test(s)) {
+    return s;
+  }
+  return s.startsWith("www.") ? `http://${s}` : `mailto:${s}`;
+}
+
+/** Links in plain text. Other text: phrases(text). */
+function links(s, rest) {
+  const out = [];
+  let last = 0;
+  for (const m of s.matchAll(URL_RE)) {
+    const found = linkEnd(m[0]);
+    if (!found || (m[0].includes("@") && !/^mailto:/i.test(m[0]) && /^(https?|ftp|www)/i.test(m[0]))) {
+      continue;
+    }
+    if (m.index > last) {
+      out.push(...rest(s.slice(last, m.index)));
+    }
+    out.push({ t: "a", href: hrefOf(found), c: [text(found)] });
+    last = m.index + found.length;
+  }
+  if (last < s.length) {
+    out.push(...rest(s.slice(last)));
+  }
+  return out;
+}
+
+// *bold*, /italic/, _underline_: the mark must stand at a word start and end, with no space inside at the ends.
+const PHRASE_RE = /(^|[^\p{L}\p{N}_*/])([*/_])(?=\S)([^\n]*?\S)\2(?![\p{L}\p{N}])/gu;
+const PHRASE_TAG = { "*": "b", "/": "i", _: "u" };
+
+function phrases(s) {
+  const out = [];
+  let last = 0;
+  for (const m of s.matchAll(PHRASE_RE)) {
+    const [all, before, mark, inner] = m;
+    if (inner.includes(mark)) {
+      continue;
+    }
+    const start = m.index + before.length;
+    if (start > last) {
+      out.push(text(s.slice(last, start)));
+    }
+    out.push(el(PHRASE_TAG[mark], [el("tag", [text(mark)]), text(inner), el("tag", [text(mark)])]));
+    last = m.index + all.length;
+  }
+  if (last < s.length) {
+    out.push(text(s.slice(last)));
+  }
+  return out;
+}
+
+/** Plain text of the message: links, phrases and line breaks. */
+function scanText(s) {
+  const out = [];
+  s.split(/\r?\n/).forEach((line, i) => {
+    if (i) {
+      out.push({ t: "br" });
+    }
+    if (line) {
+      out.push(...links(line, phrases));
+    }
+  });
+  return out;
+}
+
+/** Text nodes next to each other become one: the same DOM as the Chat tab. */
+function merge(nodes) {
+  const out = [];
+  for (const n of nodes) {
+    const prev = out[out.length - 1];
+    if (n.t === "text" && prev?.t === "text") {
+      prev.v += n.v;
+    } else {
+      out.push(n.c ? { ...n, c: merge(n.c) } : n);
+    }
+  }
+  return out;
+}
+
+/**
+ * The nodes of a Talk message text.
+ *
+ * @param {string} message - text with {placeholders}
+ * @param {object|Array} params - messageParameters (an empty array when none)
+ * @param {boolean} md - the message uses Markdown
+ */
+export function messageTree(message, params, md = false) {
+  const stash = new Stash();
+  // eslint-disable-next-line no-control-regex -- remove the stash marker from the input
+  let s = stripBidi(String(message ?? "").replace(/\u0000/g, "")).trimEnd();
+  const p = params && !Array.isArray(params) ? params : {};
+  const used = new Set();
+  s = s.replace(/\{([a-zA-Z0-9_-]+)\}/g, (m, key) => {
+    if (!(key in p)) {
+      return m;
+    }
+    used.add(key);
+    return stash.put(paramNodes(p[key]));
+  });
+  if (md) {
+    s = markdown(s, stash, scanText);
+  }
+  const out = stash.nodes(s, scanText);
+  // A file with a caption: Talk sends the caption as the text and the file as a parameter without a placeholder.
+  for (const key of Object.keys(p)) {
+    if (!used.has(key) && p[key]?.type === "file") {
+      if (out.length) {
+        out.push({ t: "br" });
+      }
+      out.push(...paramNodes(p[key]));
+    }
+  }
+  return merge(out);
+}
+
+/** The plain text of nodes (tests and the length of a preview). */
+export function treeText(nodes) {
+  return nodes.map(n => (n.t === "text" ? n.v : n.t === "br" ? "\n" : treeText(n.c || []))).join("");
+}
+
+/**
+ * The content of a message bubble: the thread label, the quote of a reply, the text, "(edited)".
+ * entry: a message entry of core/talkConversation.mjs. inThread: the bubble is in a thread conversation.
+ */
+export function bubbleTree(entry, inThread = false) {
+  const out = [];
+  if (entry.threadTitle) {
+    out.push(text("🧵 "), el("b", [text(entry.threadTitle)]));
+    if (!inThread) {
+      const n = entry.threadReplies || 0;
+      out.push(text(` · ${n} ${n === 1 ? "reply" : "replies"} (right-click: Open thread)`));
+    }
+    out.push({ t: "br" });
+  }
+  if (entry.quote) {
+    const q = entry.quote.deleted ? "↳ (deleted message)" : `↳ ${entry.quote.name}: ${entry.quote.snippet}`;
+    out.push({ t: "quote", c: [text(q)] }, { t: "br" });
+  }
+  if (entry.deleted) {
+    out.push(el("i", [text("(message deleted)")]));
+  } else {
+    out.push(...messageTree(entry.text, entry.params, entry.markdown));
+  }
+  if (entry.edited && !entry.deleted) {
+    out.push(text(" "), el("i", [text("(edited)")]));
+  }
+  return merge(out);
+}
+
+/** The name of a room in the list and the header, without a leading 📝 (only the note to self has that avatar). */
+export const roomName = room => cleanRoomName(room?.displayName || room?.name || room?.token || "");

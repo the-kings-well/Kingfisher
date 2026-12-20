@@ -155,6 +155,21 @@ resolve(hubs.length);
 """
         )
 
+    def setup_account(self, user, password, server=""):
+        """The test login on the setup page: the login (and the server, if no policy sets it), Connect, and "Allow" in
+        the permission prompt. Returns True when the session is connected."""
+        self.page(
+            OPTIONS,
+            "if (args[2]) $('#opt-server').value = args[2];"
+            " $('#opt-user').value = args[0]; $('#opt-password').value = args[1];",
+            user,
+            password,
+            server,
+        )
+        self.click(OPTIONS, "#connect")
+        self.answer_permission(allow=True)
+        return bool(self.wait(OPTIONS, "return app.session.state === 'connected';", seconds=30))
+
     def open_space(self):
         """A click on the Kingfisher button in the Spaces toolbar. Waits for the Talk page."""
         self.chrome(
@@ -178,19 +193,26 @@ resolve(button?.classList.contains("has-badge") && badge ? badge.textContent : "
 """
         )
 
-    def click(self, path, selector):
-        """A real mouse click on the element of the page (the tab is selected first)."""
+    def click(self, path, selector, button=0, frame=None):
+        """A real mouse click on the element of the page (the tab is selected first). button 2: a right-click.
+        frame: the selector of the iframe of the page that has the element."""
         box = self.page(
             path,
             """
-const r = (await poll(() => $(args[0]))).getBoundingClientRect();
-return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+const f = args[1] ? $(args[1]) : null;
+const d = f ? f.contentDocument : w.document;
+const el = await poll(() => d.querySelector(args[0]));
+el.scrollIntoView({ block: "nearest" });
+const r = el.getBoundingClientRect(), o = f ? f.getBoundingClientRect() : { x: 0, y: 0 };
+return { x: o.x + r.x + Math.min(r.width / 2, 40), y: o.y + r.y + r.height / 2 };
 """,
             selector,
+            frame,
         )
         origin = self.chrome(
             """
 const tab = tabOf(args[0]);
+win.focus(); // a real click activates the window (the notification tests open other windows)
 tabmail.switchToTab(tab);
 await sleep(100);
 const r = tab.browser.getBoundingClientRect();
@@ -202,12 +224,59 @@ resolve({ x: r.left, y: r.top });
         self.m.cmd("Marionette:SetContext", {"value": "chrome"})
         mouse = [
             {"type": "pointerMove", "x": x, "y": y, "origin": "viewport"},
-            {"type": "pointerDown", "button": 0},
-            {"type": "pointerUp", "button": 0},
+            {"type": "pointerDown", "button": button},
+            {"type": "pointerUp", "button": button},
         ]
         actions = [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": mouse}]
         self.m.cmd("WebDriver:PerformActions", {"actions": actions})
         self.m.cmd("WebDriver:ReleaseActions", {})
+
+    def press(self, key):
+        """A real key press (WebDriver key value, for example "\\ue00c" for Escape) where the focus is."""
+        keys = {
+            "type": "key",
+            "id": "kb",
+            "actions": [{"type": "keyDown", "value": key}, {"type": "keyUp", "value": key}],
+        }
+        self.m.cmd("Marionette:SetContext", {"value": "chrome"})
+        self.m.cmd("WebDriver:PerformActions", {"actions": [keys]})
+        self.m.cmd("WebDriver:ReleaseActions", {})
+
+    def type(self, text):
+        """Real key presses for each character of `text` where the focus is."""
+        actions = []
+        for ch in text:
+            actions += [{"type": "keyDown", "value": ch}, {"type": "keyUp", "value": ch}]
+        self.m.cmd("Marionette:SetContext", {"value": "chrome"})
+        self.m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "kb", "actions": actions}]})
+        self.m.cmd("WebDriver:ReleaseActions", {})
+
+    def context_menu(self, path, selector, choose=None, frame=None):
+        """A right-click on the element: the labels of the visible items of the menu that opens. choose: the label
+        of the item to click (else the menu closes)."""
+        self.click(path, selector, button=2, frame=frame)
+        return self.chrome(
+            """
+const open = () => [...doc.querySelectorAll("menupopup")].find(p => p.state === "open");
+const menu = await poll(open);
+if (!menu) throw new Error("no context menu");
+const items = () => [...menu.children].filter(i => i.localName === "menuitem" && !i.hidden && !i.collapsed);
+// The page shows its items after the menu opened (menus.refresh): wait until the items stay the same.
+let labels = null;
+for (let i = 0; i < 20; i++) {
+  await sleep(100);
+  const now = JSON.stringify(items().map(i => i.label));
+  if (now === labels) break;
+  labels = now;
+}
+const pick = args[0] && items().find(i => i.label === args[0]);
+const shown = items().map(i => ({ label: i.label, checked: ["", "true"].includes(i.getAttribute("checked")) }));
+if (pick) menu.activateItem(pick); else menu.hidePopup();
+await poll(() => menu.state === "closed");
+resolve(shown);
+""",
+            choose,
+        )
 
     def answer_permission(self, allow=True):
         """Thunderbird's permission prompt of the add-on: "Allow" or "Don't allow". Returns its text."""

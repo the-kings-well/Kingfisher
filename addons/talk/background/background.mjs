@@ -8,13 +8,16 @@
  */
 import { Logger } from "../core/talkLog.mjs";
 import { loadEmoji } from "../core/talkEmojiData.mjs";
+import { RoomList } from "../core/talkRoomList.mjs";
 import { TalkSession } from "../core/talkSession.mjs";
 import { Alerts } from "./alerts.mjs";
+import { MENU_ITEMS, createMenus } from "./menus.mjs";
 import { loadPrefs, webPlatform } from "./platformWeb.mjs";
 import { Settings, hostPattern } from "./settings.mjs";
 import { Space } from "./space.mjs";
 
 const SYNC_KEY = "sync";
+const LIST_KEY = "list";
 
 const consoleSink = {
   debug: text => console.log(text),
@@ -23,14 +26,14 @@ const consoleSink = {
   error: text => console.error(text),
 };
 
-/** The saved state of the sync: a copy in memory, so that the sync can read it at once. */
-async function syncStore(storage) {
-  let text = (await storage.local.get(SYNC_KEY))[SYNC_KEY] || "{}";
+/** A value in storage.local (the state of the sync, of the list): a copy in memory, so that it is read at once. */
+async function keyStore(storage, key, empty) {
+  let value = (await storage.local.get(key))[key] ?? empty;
   return {
-    load: () => text,
-    save(value) {
-      text = value;
-      storage.local.set({ [SYNC_KEY]: value }).catch(() => {});
+    load: () => value,
+    save(next) {
+      value = next;
+      storage.local.set({ [key]: next }).catch(() => {});
     },
   };
 }
@@ -44,10 +47,10 @@ export function canReach(server) {
 async function start() {
   const settings = await Settings.load(browser.storage);
   const log = new Logger({ sink: consoleSink, debugOn: () => settings.get("debugLog") });
-  const platform = webPlatform({ browser, prefs: await loadPrefs(browser.storage), log });
+  const platform = await webPlatform({ browser, prefs: await loadPrefs(browser.storage), log });
   const session = new TalkSession({
     settings,
-    store: await syncStore(browser.storage),
+    store: await keyStore(browser.storage, SYNC_KEY, "{}"),
     platform,
     log,
     emojiData: loadEmoji,
@@ -59,6 +62,11 @@ async function start() {
   } catch (e) {
     log.error("space button", e);
   }
+  try {
+    await createMenus(browser.menus, browser.runtime.getURL("app/*"));
+  } catch (e) {
+    log.error("menus", e);
+  }
   const badge = () => space.setCount(session.unread).catch(e => log.error("badge", e));
   session.on("rooms", badge);
   session.on("state", badge);
@@ -68,6 +76,10 @@ async function start() {
     session,
     settings,
     canReach,
+    /** The sections, sort orders and own order of the list (core/talkRoomList.mjs). */
+    roomList: new RoomList(await keyStore(browser.storage, LIST_KEY, null)),
+    /** The ids of the context menu items (background/menus.mjs). */
+    menuIds: MENU_ITEMS.map(([id]) => id),
 
     /** Show the conversation in the Talk page: Thunderbird's window to the front, the Space, the chat. */
     async openChat(token) {

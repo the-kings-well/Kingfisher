@@ -131,6 +131,7 @@ export class TalkSync {
   #lobby = new Map(); // token -> time of the next try (HTTP 412: lobby closed for you)
   #checks = new Map(); // token -> the zero-wait check of the room that is on its way
   #pushConnected;
+  #fetchPushed;
 
   #lpRunning = false;
   #lpToken = null;
@@ -149,10 +150,23 @@ export class TalkSync {
    * status of the participants. active(): the token of the conversation in use, or null (it gets the long poll).
    * inUse(token): true for the conversation that you opened last (its requests do not wait behind background work).
    * openTokens(): the tokens of the open conversations with history (the catch-up checks them).
-   * pushConnected(): true while the server sends pushes.
+   * pushConnected(): true while the server sends pushes. fetchPushed(token): false when a push of the room needs only
+   * the room list (no conversation shows the room).
    */
-  constructor({ store, platform, log, pollSeconds, participantStatus, active, inUse, openTokens, pushConnected }) {
+  constructor({
+    store,
+    platform,
+    log,
+    pollSeconds,
+    participantStatus,
+    active,
+    inUse,
+    openTokens,
+    pushConnected,
+    fetchPushed = () => true,
+  }) {
     this.#pushConnected = pushConnected;
+    this.#fetchPushed = fetchPushed;
     this.#store = store;
     this.#platform = platform;
     this.#log = log;
@@ -327,7 +341,7 @@ export class TalkSync {
       this.#pushTokens = new Set();
       // The chat of a pushed room at the same time as the room list. An error: the catch-up tries again.
       for (const token of pushed) {
-        if (this.#checkable(token, started)) {
+        if (this.#checkable(token, started) && this.#fetchPushed(token)) {
           this.fetchNew(this.rooms.get(token)).catch(() => {});
         }
       }

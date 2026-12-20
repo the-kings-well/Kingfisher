@@ -3,16 +3,72 @@
   <head>
     <meta charset="utf-8" />
     <title>Kingfisher Talk</title>
+    <link rel="stylesheet" href="../msgstyle/emoji-font.css" />
     <link rel="stylesheet" href="app.css" />
     <script type="module" src="app.mjs"></script>
   </head>
   <body>
-    <main id="empty">
-      <img src="../msgstyle/kingfisher.png" alt="" width="160" />
-      <h1>Kingfisher Talk</h1>
-      <p id="state" role="status"></p>
-      <p id="unread"></p>
-      <button type="button" id="settings">Settings</button>
-    </main>
+    <header id="toolbar">
+      <span class="spacer"></span>
+      <button type="button" id="settings" class="toolbar-button">Settings</button>
+    </header>
+    <div id="panel">
+      <nav id="listPane" aria-label="Conversations">
+        <div id="list" role="listbox" tabindex="0" aria-label="Conversations"></div>
+      </nav>
+      <div id="listSplitter" role="separator" aria-orientation="vertical"></div>
+      <section id="chat" hidden>
+        <div class="nctalk-call-bar" id="callBar"></div>
+        <iframe id="view" src="view.html" title="Messages"></iframe>
+        <div id="composer">
+          <div class="card-box">
+            <textarea
+              id="input"
+              class="nctalk-box"
+              rows="1"
+              placeholder="Type a message"
+              aria-label="Type a message"
+              spellcheck="true"
+            ></textarea>
+          </div>
+          <div class="nctalk-card-tools">
+            <div class="nctalk-toolbar">
+              <span class="nctalk-spacer"></span>
+              <span class="nctalk-tool-line"></span>
+              <button type="button" id="send" class="nctalk-tool send" title="Send (Enter)" aria-label="Send">
+                <span class="nctalk-icon i-send"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="noConvScreen">
+        <div id="perch" aria-hidden="true">
+          <div class="perch-water"></div>
+          <svg class="perch-branch" viewBox="0 0 240 200">
+            <path class="perch-wood" d="M -4 146 Q 90 128 244 122" />
+            <path class="perch-wood perch-twig" d="M 186 123 Q 200 112 214 100" />
+            <path class="perch-leaf" d="M 214 100 Q 226 88 238 92 Q 228 104 214 100 Z" />
+            <path class="perch-leaf" d="M 30 140 Q 22 152 10 152 Q 16 140 30 140 Z" />
+          </svg>
+          <img class="perch-bird" src="../msgstyle/kingfisher.png" alt="" />
+        </div>
+        <div id="noConvBox">
+          <h1 id="noConvTitle"></h1>
+          <p id="noConvDesc" role="status"></p>
+          <div id="noConvButtons"><button type="button" id="noConvButton" hidden></button></div>
+        </div>
+      </section>
+    </div>
+    <dialog id="confirm">
+      <form method="dialog">
+        <h2 id="confirmTitle"></h2>
+        <p id="confirmBody"></p>
+        <div class="buttons">
+          <button value="cancel" autofocus>Cancel</button>
+          <button value="ok" id="confirmOk">Send</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

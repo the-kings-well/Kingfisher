@@ -32,7 +32,7 @@ export const HIDDEN_SYSTEM = new Set([
   "thread_created",
 ]);
 
-const MENTION_TYPES = new Set([
+export const MENTION_TYPES = new Set([
   "user",
   "guest",
   "call",

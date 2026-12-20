@@ -8,16 +8,22 @@
  * - platform: the platform object (see modules/platformChrome.sys.mjs and background/platformWeb.mjs).
  * - emojiData(): the emoji data (core/talkEmojiData.mjs), for the :shortcodes:.
  *
+ * The conversations that the Talk page opens (core/talkConversation.mjs) get the messages of their room. Their
+ * history loads when you open them; the room list gives the list, the unread counts and the alerts.
+ *
  * Events (on(type, fn), the function that it returns removes the handler):
  * - state (state): "offline", "connecting", "connected" or "error". session.error is {kind, message} then.
- * - rooms (): the room list changed.
+ * - rooms (): the room list changed (also a title, a favourite, a read marker or the order).
  * - alert (alert): a new message for you (core/talkAlerts.mjs newMessageAlert).
  * - notifications (list): the Nextcloud notifications of a push.
  * - own-status (): your Nextcloud status changed.
  */
-import { ROOM_TYPE as T, TalkError, normalizeServer } from "./talkApi.mjs";
+import { ROOM_TYPE as T, TOKEN_RE, TalkError, normalizeServer } from "./talkApi.mjs";
 import { TalkClient } from "./talkClient.mjs";
-import { TalkSync } from "./talkSync.mjs";
+import { TalkSync, isOneToOne, isThreadReply, lastIdOf } from "./talkSync.mjs";
+import { Conversation } from "./talkConversation.mjs";
+import { Emitter } from "./talkEmitter.mjs";
+import * as fmt from "./talkFormat.mjs";
 import { EventService } from "./talkEvents.mjs";
 import { MentionService } from "./talkMentions.mjs";
 import { FileService, libraryFolderOf } from "./talkFiles.mjs";
@@ -33,8 +39,9 @@ export const RECONNECT_S = [1, 5, 30, 60, 90, 300, 600, 1200, 3600];
 // Errors after which the session tries again. The others need a change of the settings.
 const RETRY_KINDS = new Set(["network", "server"]);
 const ROOMS_EVENT_MS = 50; // one rooms event for the room-changed events of one answer
+const HISTORY_MAX = 1000;
 
-export class TalkSession {
+export class TalkSession extends Emitter {
   state = "offline";
   /** {kind, message} of the last error, or null. */
   error = null;
@@ -59,7 +66,6 @@ export class TalkSession {
   #platform;
   #log;
   #emojiData;
-  #handlers = new Map();
   #abort = null;
   #wanted = false;
   #retries = 0;
@@ -68,8 +74,13 @@ export class TalkSession {
   #marks = new Map(); // token -> roomMark of the last answer
   #open = new Set(); // tokens of the conversations that a page shows (they get the catch-up)
   #active = null; // the conversation in use (it gets the long poll)
+  #convs = new Map(); // key -> Conversation
+  #audience = new Map(); // token -> {count, guests, federated}, from the participants of a group
+  #msgTimes = new Map(); // token -> time (s) of the newest message seen in this session
+  #confirmedRooms = new Set(); // public rooms that you confirmed a send to
 
   constructor({ settings, store, platform, log, emojiData = null }) {
+    super((type, e) => log.error(`${type} handler`, e));
     this.#settings = settings;
     this.#platform = platform;
     this.#log = log;
@@ -84,35 +95,15 @@ export class TalkSession {
       inUse: token => !!token && token === this.#active,
       openTokens: () => [...this.#open],
       pushConnected: () => !!this.push?.connected,
+      fetchPushed: token => this.#open.has(token),
     });
     this.sync.on("room-list", (rooms, { full }) => this.#onRoomList(rooms, full));
     this.sync.on("room-changed", (room, { initial }) => this.#onRoom(room, initial));
+    this.sync.on("message", (room, m, extra) => this.#route(room, m, extra));
+    this.sync.on("message-changed", (token, parent) => this.#convsOf(token).forEach(c => c.updateFromParent(parent)));
+    this.sync.on("participants", (token, list) => this.#setAudience(token, list));
     this.sync.on("tick", () => this.userStatus?.tick());
     this.sync.on("error", e => this.#fail(e));
-  }
-
-  /** @returns {Function} the function that removes the handler */
-  on(type, fn) {
-    const list = this.#handlers.get(type) || [];
-    list.push(fn);
-    this.#handlers.set(type, list);
-    return () => {
-      const i = list.indexOf(fn);
-      if (i >= 0) {
-        list.splice(i, 1);
-      }
-    };
-  }
-
-  /** A handler of a closed page throws: the error stays with that handler. */
-  emit(type, ...args) {
-    for (const fn of [...(this.#handlers.get(type) || [])]) {
-      try {
-        fn(...args);
-      } catch (e) {
-        this.#log.error(`${type} handler`, e);
-      }
-    }
   }
 
   /** token -> room data of the last room list. */
@@ -137,6 +128,28 @@ export class TalkSession {
 
   #int(name) {
     return Number(this.#settings.get(name)) || 0;
+  }
+
+  get log() {
+    return this.#log;
+  }
+
+  get platform() {
+    return this.#platform;
+  }
+
+  get connected() {
+    return this.state === "connected";
+  }
+
+  /** The value of an option. */
+  setting(name) {
+    return this.#settings.get(name);
+  }
+
+  /** The number of messages that a conversation shows when it opens. */
+  historyCount() {
+    return Math.min(Math.max(this.#int("historyCount") || 100, 1), HISTORY_MAX);
   }
 
   #password() {
@@ -168,6 +181,225 @@ export class TalkSession {
   setActive(token) {
     this.#active = token || null;
     this.sync.longPoll();
+  }
+
+  /** The conversation of a room (or of a thread: key "token/threadId"), or undefined. */
+  conversation(key) {
+    return this.#convs.get(key);
+  }
+
+  #convsOf(token) {
+    return [...this.#convs.values()].filter(c => c.token === token);
+  }
+
+  /**
+   * Open the conversation of a room in the page: it gets the catch-up and the long poll, and its history loads the
+   * first time. Returns the conversation, or null for a room that the list does not have.
+   */
+  open(token) {
+    const room = this.rooms.get(token);
+    if (!room || !TOKEN_RE.test(String(token))) {
+      return null;
+    }
+    let conv = this.#convs.get(token);
+    if (!conv) {
+      conv = new Conversation(this, room);
+      this.#convs.set(token, conv);
+    }
+    this.watch(token);
+    this.setActive(token);
+    if (this.connected) {
+      conv.load().catch(e => this.#log.error("history", e));
+      this.sync.refreshParticipants(token);
+    }
+    return conv;
+  }
+
+  /**
+   * One message of a room feed (TalkSync event message): to the conversation of the room. A thread reply counts in
+   * its start message.
+   */
+  #route(room, m, extra) {
+    const main = this.#convs.get(room.token);
+    if (!main) {
+      return;
+    }
+    if (isThreadReply(m)) {
+      main.bumpReplies(m);
+      return;
+    }
+    if (main.loaded || main.pending.size) {
+      main.handle(m, extra);
+    }
+  }
+
+  // --- the list ---
+
+  /** The rooms of the list: one-to-one rooms (option), the note to self, active rooms and the open ones. */
+  listRooms() {
+    return [...this.rooms.values()].filter(room => this.#listed(room));
+  }
+
+  #listed(room) {
+    const days = Math.max(1, this.#int("activeDays") || 30);
+    return (
+      this.shows(room) &&
+      (room.type === T.NOTE_TO_SELF ||
+        (room.type === T.ONE_TO_ONE && this.#settings.get("allDirect") !== false) ||
+        Number(room.unreadMessages) > 0 ||
+        (room.lastActivity || 0) > Date.now() / 1000 - days * 86400 ||
+        this.#convs.has(room.token))
+    );
+  }
+
+  /**
+   * The time (s) for the "recent" sort: the newest real message. Not Talk's lastActivity: calls also change it.
+   * Only a room without a known real message uses the time of its last system message, else lastActivity.
+   */
+  activityOf(room) {
+    const last = room?.lastMessage && !Array.isArray(room.lastMessage) ? room.lastMessage : null;
+    const listed = last && !last.systemMessage ? Number(last.timestamp) || 0 : 0;
+    const known = Math.max(listed, this.#msgTimes.get(room.token) || 0, this.sync.msgTime(room.token));
+    return known || Number(last?.timestamp) || room?.lastActivity || 0;
+  }
+
+  /** A message in a room: if it is newer than the known messages, the room moves in the "recent" order. */
+  noteActivity(token, time) {
+    if (!time || time <= this.activityOf(this.rooms.get(token) || { token })) {
+      return;
+    }
+    this.#msgTimes.set(token, time);
+    this.sync.setMsgTime(token, time);
+    this.#roomsSoon();
+  }
+
+  /** The title of a room with who reads along: "Team · 5 people · public · guests". */
+  titleOf(room, short = fmt.cleanRoomName(room?.displayName || room?.name || room?.token)) {
+    if (!room || room.type === T.NOTE_TO_SELF || isOneToOne(room.type)) {
+      return short;
+    }
+    const a = this.#audience.get(room.token);
+    let t = short;
+    if (a) {
+      t += ` · ${a.count} ${a.count === 1 ? "person" : "people"}`;
+    }
+    if (room.type === T.PUBLIC) {
+      t += " · public";
+    }
+    if (a?.guests) {
+      t += " · guests";
+    }
+    if (a?.federated) {
+      t += " · federated";
+    }
+    return t;
+  }
+
+  #setAudience(token, list) {
+    this.#audience.set(token, {
+      count: list.length,
+      guests: list.some(p => p.actorType === "guests" || p.actorType === "emails"),
+      federated: list.some(p => p.actorType === "federated_users"),
+    });
+    this.#roomsSoon();
+  }
+
+  /** Talk has your read marker of a room at id: the list shows no unread messages up to it. */
+  async markRead(token, id) {
+    await this.sync.sendReadMarker(token, id);
+    const room = this.rooms.get(token);
+    if (!room || this.sync.readUpTo(token) < id || Number(room.lastReadMessage) >= id) {
+      return;
+    }
+    const read = id >= lastIdOf(room);
+    this.rooms.set(token, {
+      ...room,
+      lastReadMessage: id,
+      ...(read ? { unreadMessages: 0, unreadMention: false } : {}),
+    });
+    this.#roomsSoon();
+  }
+
+  canFavorite() {
+    return this.connected && this.features.has("favorites");
+  }
+
+  /** Add a room to your favourites or remove it. The list moves it at once; if the server refuses, it goes back. */
+  async setFavorite(token, on) {
+    const room = this.rooms.get(token);
+    if (!room || !this.canFavorite() || !!room.isFavorite === !!on) {
+      return false;
+    }
+    const apply = value => {
+      const next = { ...this.rooms.get(token), isFavorite: value };
+      this.rooms.set(token, next);
+      this.#convsOf(token).forEach(c => c.applyRoom(next));
+      this.#roomsSoon();
+    };
+    apply(!!on);
+    try {
+      await this.client.setFavorite(token, on);
+      return true;
+    } catch (e) {
+      this.#log.warn(`favorite ${token}`, e);
+      apply(!on);
+      const what = on ? "Not added to favourites" : "Not removed from favourites";
+      this.#convs.get(token)?.systemLine(`${what}: ${e?.message || "error"}.`, { error: true });
+      return false;
+    }
+  }
+
+  // --- sending ---
+
+  /** The reason why nothing can be sent to the conversation now, or null. */
+  guard(conv) {
+    if (!this.connected || !this.client) {
+      return "not connected.";
+    }
+    if (this.#convs.get(conv.key) !== conv) {
+      return "this conversation was closed. Open it again from the list.";
+    }
+    return conv.writeCheck(this.rooms.get(conv.token));
+  }
+
+  /**
+   * The checks of each outgoing text: long text, secrets, a public room, text from another conversation. If one
+   * applies, confirm(title, body) asks you (Cancel is the default). Call guard() first.
+   *
+   * @returns {Promise<boolean>} true: go ahead
+   */
+  async checkOutgoing(conv, text, title, confirm) {
+    const room = this.rooms.get(conv.token) || conv.room;
+    const reasons = [];
+    if (fmt.isLong(text)) {
+      reasons.push(`The message is long (${text.split("\n").length} lines, ${text.length} characters).`);
+    }
+    if (fmt.looksSecret(text)) {
+      reasons.push("The message looks like it contains a password, key or token.");
+    }
+    if (room.type === T.PUBLIC && !this.#confirmedRooms.has(conv.token)) {
+      reasons.push("This conversation is public: anyone with the link can read it.");
+    }
+    const source = text && this.#foreignSource(conv, text);
+    if (source) {
+      reasons.push(`The text contains a message from «${source.title}». Check that it belongs in this conversation.`);
+    }
+    if (reasons.length && !(await confirm(title, conv.confirmBody(room, reasons, text)))) {
+      return false;
+    }
+    if (room.type === T.PUBLIC) {
+      this.#confirmedRooms.add(conv.token);
+    }
+    return true;
+  }
+
+  /** The other conversation whose message is part of `text`, or null. A room and its threads count as one. */
+  #foreignSource(conv, text) {
+    const key = fmt.matchKey(text);
+    if (!key) {
+      return null;
+    }
+    return [...this.#convs.values()].find(c => c.token !== conv.token && c.contains(key)) || null;
   }
 
   // --- connection ---
@@ -309,6 +541,11 @@ export class TalkSession {
     this.#retries = 0;
     log.info(`connected, talk features: ${this.features.size}`);
     this.#setState("connected");
+    for (const conv of this.#convs.values()) {
+      if (!conv.loaded) {
+        this.open(conv.token); // opened while the session connected
+      }
+    }
     this.push = new PushService({
       client,
       signal,
@@ -377,6 +614,12 @@ export class TalkSession {
           this.#marks.delete(token);
         }
       }
+      for (const conv of this.#convs.values()) {
+        if (!present.has(conv.token) && !conv.gone) {
+          conv.gone = true;
+          conv.systemLine("You are no longer a member of this conversation. Nothing can be sent here.");
+        }
+      }
     }
     this.#roomsSoon();
   }
@@ -386,6 +629,10 @@ export class TalkSession {
    * them). After a reconnect, the messages of the time offline give alerts.
    */
   #onRoom(room, initial) {
+    this.#convsOf(room.token).forEach(c => c.applyRoom(room));
+    if (initial && !isOneToOne(room.type) && this.#listed(room)) {
+      this.sync.refreshParticipants(room.token); // the list shows "· 5 people"
+    }
     const prev = this.#marks.get(room.token);
     this.#marks.set(room.token, roomMark(room));
     if ((initial && !prev) || !this.shows(room)) {

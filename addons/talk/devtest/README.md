@@ -31,7 +31,11 @@ pytest addons/talk/devtest/e2e_space
 ```
 
 They write the organisation settings to `/opt/thunderbird/distribution/policies.json`, so they run only in the dev
-container.
+container. The tests in `test_space.py` set up the account: a run of other tests with `-k` must include them, for
+example `-k "after_the_install or connect_asks or click_opens or send"`.
+
+`POST /_test/fail {"method", "path", "status", "count"}` makes the fake server answer the next `count` requests of
+that method and path with the status (a failed send, for example). `POST /_test/reset` clears it.
 
 ## Call tests
 
@@ -62,6 +66,8 @@ python3 -I addons/talk/devtest/bench.py --ref 9256572
 python3 -I addons/talk/devtest/parity.py record --ref 9256572
 python3 -I addons/talk/devtest/parity.py record --ref HEAD
 python3 -I addons/talk/devtest/parity.py compare 9256572 HEAD
+python3 -I addons/talk/devtest/parity.py record --ref worktree --space
+python3 -I addons/talk/devtest/parity.py compare 2220a5a worktree-space
 ```
 
 `bench.py` makes 3 runs (`--runs`), each with a new profile and server, and writes the medians to `run/bench/`. One run
@@ -80,7 +86,9 @@ takes about 8 minutes: 5 minutes idle (`--idle`) and 1 minute of scripted load (
 
 The probes (the JavaScript in the scripts) use the public names of the add-on first, and the old private names for
 older refs. `parity.py record` writes `run/parity/<commit>/` (or `run/parity/worktree/`). `compare` writes a difference picture of each state and
-`report.json`. Record both refs on the same day.
+`report.json`. Record both refs on the same day. `--space` records the Space version (2.0) in
+`run/parity/<commit>-space/`, with the states that it has. A comparison with a 1.x record accepts a pixel that matches
+the pixel above or below it.
 
 ## Run Thunderbird manually
 

@@ -1,0 +1,502 @@
+/*
+ * The conversation of the Talk page: the messages in the view (app/view.html) and the input card. The view has the
+ * elements and classes of the message view of the Chat tab, so that msgstyle/main.css applies:
+ *
+ * - A message: <div class="msg message incoming|outgoing delayed nick" data-remote-id>, with .av (the avatar) and
+ *   .body (.head with the name and the time, then the bubble .bubble > .text > .ib-msg-txt). The next message of the
+ *   same person within 5 minutes is a .bubble.next in the same .body (Thunderbird's rule).
+ * - A line: <div class="status event error delayed" data-remote-id>, with the time and the text.
+ * - Before the first message of each day: <div class="nctalk-day" role="separator"><span>Today</span></div>.
+ * - Your messages have a tick: ◌ sending, ✓ sent, ✓✓ read, ! not sent.
+ */
+import { bubbleTree } from "../core/talkMessageTree.mjs";
+import { initials } from "./list.mjs";
+import { renderTree } from "./render.mjs";
+
+const COMBINE_S = 300; // Thunderbird combines the messages of one person within 5 minutes
+const BOTTOM_PX = 10; // the view is at the bottom when less than this is below it
+const TICKS = {
+  sending: ["◌", "Sending…"],
+  sent: ["✓", "Sent"],
+  read: ["✓✓", "Read"],
+  failed: ["!", "Not sent. Right-click the line below the message to retry."],
+};
+const MENU_KINDS = new Set(["retry", "copy", "more"]);
+const OPEN_EXTERNAL = /^(https?|ftp):/i;
+
+const pad = n => String(n).padStart(2, "0");
+const timeText = s => {
+  const d = new Date(s * 1000);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/** The label of a day: "Today", "Yesterday", the weekday in the last week, else the date. */
+export function dayLabel(date, now = new Date()) {
+  const start = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((start(now) - start(date)) / 86400000);
+  if (days === 0 || days === 1) {
+    const s = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(-days, "day");
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+  const opts = days > 1 && days < 7 ? { weekday: "long" } : { weekday: "long", day: "numeric", month: "long" };
+  if (date.getFullYear() !== now.getFullYear()) {
+    opts.year = "numeric";
+  }
+  return new Intl.DateTimeFormat(undefined, opts).format(date);
+}
+
+/** Thunderbird's rule: does `entry` go into the block of `prev` (same person, same direction, within 5 min)? */
+export function isNext(prev, entry) {
+  if (!prev) {
+    return false;
+  }
+  const system = e => e.kind === "system";
+  if (system(prev) && system(entry)) {
+    return true;
+  }
+  if (system(prev) !== system(entry) || prev.who !== entry.who || prev.own !== entry.own) {
+    return false;
+  }
+  if (!!prev.incoming !== !!entry.incoming) {
+    return false;
+  }
+  const dt = entry.time - prev.time;
+  return dt >= 0 && dt <= COMBINE_S;
+}
+
+/** The classes of a message or a line, in Thunderbird's order. */
+function classesOf(entry) {
+  if (entry.kind === "system") {
+    return ["event", entry.error && "error", entry.delayed && "delayed"].filter(Boolean);
+  }
+  return [
+    "message",
+    entry.own ? "outgoing" : entry.incoming ? "incoming" : "",
+    entry.mention && "nick",
+    entry.delayed && "delayed",
+  ].filter(Boolean);
+}
+
+export class ConversationView {
+  #frame;
+  #doc = null;
+  #session;
+  #menu;
+  #confirm;
+  #input;
+  #onEscape;
+  #conv = null;
+  #offs = [];
+  #order = []; // the rids of the view, in order
+  #roots = new Map(); // rid -> root element (.msg, .bubble.next or .status)
+  #last = null; // {entry, block}: the last entry and the .msg block of the last message
+  #lastDay = null; // {key, entry}: the day of the last message with a separator
+  #drafts = new Map(); // conversation key -> the text in the input box
+  #today = "";
+
+  /** confirm(title, body): Promise<boolean>. onEscape(): close the conversation. */
+  constructor({ frame, session, menu, confirm, input, sendButton, onEscape }) {
+    this.#frame = frame;
+    this.#session = session;
+    this.#menu = menu;
+    this.#confirm = confirm;
+    this.#input = input;
+    this.#onEscape = onEscape;
+    input.addEventListener("keydown", e => this.#key(e));
+    input.addEventListener("input", () => this.#grow());
+    input.addEventListener("contextmenu", () => this.#menu.hide());
+    sendButton.addEventListener("click", () => this.#send());
+    document.addEventListener("visibilitychange", () => this.#displayed());
+  }
+
+  /** Wait for the view document. */
+  async ready() {
+    const frame = this.#frame;
+    if (frame.contentDocument?.readyState !== "complete" || !frame.contentDocument.getElementById("Chat")) {
+      await new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+    }
+    this.#doc = frame.contentDocument;
+    this.#doc.addEventListener("contextmenu", e => this.#contextMenu(e));
+    this.#doc.addEventListener("click", e => this.#click(e));
+    this.#doc.addEventListener("keydown", e => {
+      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+        this.#onEscape();
+      }
+    });
+  }
+
+  get conversation() {
+    return this.#conv;
+  }
+
+  /** Show a conversation. */
+  show(conv) {
+    if (this.#conv === conv) {
+      return;
+    }
+    this.hide();
+    this.#conv = conv;
+    const on = (type, fn) => this.#offs.push(conv.on(type, fn));
+    on("reset", () => this.#renderAll());
+    on("add", entry => this.#add(entry));
+    on("update", entry => this.#update(entry));
+    on("remove", rid => this.#remove(rid));
+    on("ticks", () => this.#ticks());
+    this.#renderAll();
+    this.#input.value = this.#drafts.get(conv.key) || "";
+    this.#grow();
+  }
+
+  /** No conversation in the view. The text in the input box stays for the next show. */
+  hide() {
+    const conv = this.#conv;
+    if (!conv) {
+      return;
+    }
+    this.#offs.splice(0).forEach(off => off());
+    this.#drafts.set(conv.key, this.#input.value);
+    conv.close();
+    this.#conv = null;
+    this.#clear();
+  }
+
+  focusInput() {
+    this.#input.focus();
+  }
+
+  // --- drawing ---
+
+  #clear() {
+    this.#doc.getElementById("Chat").replaceChildren();
+    this.#order = [];
+    this.#roots.clear();
+    this.#last = null;
+    this.#lastDay = null;
+  }
+
+  #renderAll() {
+    this.#clear();
+    this.#today = new Date().toDateString();
+    const chat = this.#doc.getElementById("Chat");
+    const fragment = this.#doc.createDocumentFragment();
+    for (const entry of this.#conv.entries) {
+      this.#append(entry, fragment);
+    }
+    chat.append(fragment);
+    this.#scrollToBottom();
+    this.#displayed();
+  }
+
+  get #scroller() {
+    return this.#doc.scrollingElement;
+  }
+
+  #atBottom() {
+    const s = this.#scroller;
+    return s.scrollHeight - s.scrollTop - s.clientHeight < BOTTOM_PX;
+  }
+
+  #scrollToBottom() {
+    const s = this.#scroller;
+    s.scrollTop = s.scrollHeight;
+  }
+
+  #add(entry) {
+    const bottom = this.#atBottom();
+    if (new Date().toDateString() !== this.#today) {
+      this.#relabelDays();
+    }
+    this.#append(entry, this.#doc.getElementById("Chat"));
+    if (bottom || entry.own) {
+      this.#scrollToBottom();
+    }
+    this.#displayed();
+  }
+
+  /** Put the elements of an entry at the end of `parent` (the #Chat element or a fragment of it). */
+  #append(entry, parent) {
+    const next = isNext(this.#last?.entry, entry) && this.#last.block;
+    let root;
+    if (entry.kind === "system") {
+      root = this.#statusLine(entry);
+      parent.append(root);
+    } else if (next) {
+      root = this.#bubble(entry, true);
+      next.querySelector(":scope > .body").append(root);
+    } else {
+      root = this.#block(entry);
+      parent.append(root);
+    }
+    root.dataset.remoteId = entry.rid;
+    this.#daySeparator(entry, root);
+    this.#roots.set(entry.rid, root);
+    this.#order.push(entry.rid);
+    this.#last = {
+      entry,
+      block: entry.kind === "system" ? null : next || root,
+    };
+  }
+
+  /** A separator before the first message of a day (Talk messages only, as in the Chat tab). */
+  #daySeparator(entry, root) {
+    if (entry.kind !== "msg" || !entry.id || !entry.time) {
+      return;
+    }
+    const date = new Date(entry.time * 1000);
+    const key = date.toDateString();
+    if (this.#lastDay?.key === key) {
+      return;
+    }
+    this.#lastDay = { key, entry };
+    const sep = this.#doc.createElement("div");
+    sep.className = "nctalk-day";
+    sep.setAttribute("role", "separator");
+    const span = this.#doc.createElement("span");
+    span.textContent = dayLabel(date);
+    sep.append(span);
+    sep.dataset.day = String(entry.time);
+    root.before(sep);
+  }
+
+  /** After midnight: "Today" becomes "Yesterday". */
+  #relabelDays() {
+    this.#today = new Date().toDateString();
+    for (const sep of this.#doc.querySelectorAll(".nctalk-day")) {
+      sep.firstChild.textContent = dayLabel(new Date(Number(sep.dataset.day) * 1000));
+    }
+  }
+
+  #el(tag, cls, children = []) {
+    const el = this.#doc.createElement(tag);
+    if (cls) {
+      el.className = cls;
+    }
+    el.append(...children);
+    return el;
+  }
+
+  #statusLine(entry) {
+    const tree = entry.tree || [{ t: "text", v: entry.text || "" }];
+    return this.#el("div", ["status", ...classesOf(entry)].join(" "), [
+      this.#el("span", "time", [timeText(entry.time)]),
+      " ",
+      this.#el("span", "ib-msg-txt", renderTree(this.#doc, tree)),
+    ]);
+  }
+
+  #text(entry) {
+    const tree = bubbleTree(entry, !!this.#conv.threadId);
+    return this.#el("div", "text", [this.#el("span", "ib-msg-txt", renderTree(this.#doc, tree))]);
+  }
+
+  #bubble(entry, next) {
+    const b = this.#el("div", ["bubble", next && "next", ...classesOf(entry)].filter(Boolean).join(" "), [
+      this.#text(entry),
+    ]);
+    this.#tick(b, entry);
+    return b;
+  }
+
+  #block(entry) {
+    const av = this.#el("div", "av");
+    if (!entry.own) {
+      this.#avatar(av, entry);
+    }
+    const head = this.#el("div", "head", [
+      this.#el("span", "nick", [this.#el("span", "ib-sender", [entry.alias || entry.who])]),
+      this.#el("span", "time", [timeText(entry.time)]),
+    ]);
+    return this.#el("div", ["msg", ...classesOf(entry)].join(" "), [
+      av,
+      this.#el("div", "body", [head, this.#bubble(entry, false)]),
+    ]);
+  }
+
+  #avatar(av, entry) {
+    const label = initials(entry.alias || entry.who);
+    av.dataset.label = label;
+    av.append(label);
+    const images = this.#session.images;
+    if (!images) {
+      return;
+    }
+    images
+      .userAvatar(entry.actorType, entry.who)
+      .then(url => {
+        const img = this.#doc.createElement("img");
+        img.alt = "";
+        img.src = url;
+        av.append(img);
+      })
+      .catch(() => {});
+  }
+
+  /** The bubble of an entry: the root itself (.bubble.next), or the first bubble of its block. */
+  #bubbleOf(rid) {
+    const root = this.#roots.get(rid);
+    if (!root) {
+      return null;
+    }
+    return root.matches(".bubble") ? root : root.querySelector(":scope > .body > .bubble:not(.next)");
+  }
+
+  #tick(bubble, entry) {
+    const state = this.#conv.tickOf(entry);
+    let tick = bubble.querySelector(":scope > .nctalk-tick");
+    if (!state) {
+      tick?.remove();
+      return;
+    }
+    if (!tick) {
+      tick = this.#el("span", "nctalk-tick");
+      bubble.append(tick);
+    }
+    tick.dataset.state = state;
+    tick.textContent = TICKS[state][0];
+    tick.title = TICKS[state][1];
+  }
+
+  #ticks() {
+    for (const rid of this.#order) {
+      const entry = this.#conv.entry(rid);
+      const bubble = entry?.own ? this.#bubbleOf(rid) : null;
+      if (bubble) {
+        this.#tick(bubble, entry);
+      }
+    }
+  }
+
+  /** A changed message (edit, delete, thread replies): its text and tick, in place. */
+  #update(entry) {
+    if (entry.kind === "system") {
+      const root = this.#roots.get(entry.rid);
+      root?.replaceWith(this.#statusLine(entry));
+      return;
+    }
+    const bubble = this.#bubbleOf(entry.rid);
+    if (!bubble) {
+      return;
+    }
+    bubble.querySelector(":scope > .text").replaceWith(this.#text(entry));
+    this.#tick(bubble, entry);
+  }
+
+  /** An entry left the view: its block is drawn again from its first message on. */
+  #remove(rid) {
+    const i = this.#order.indexOf(rid);
+    if (i < 0) {
+      return;
+    }
+    let start = i;
+    while (start > 0 && this.#roots.get(this.#order[start])?.matches(".bubble.next")) {
+      start--;
+    }
+    const bottom = this.#atBottom();
+    const redraw = this.#order.slice(start).filter(r => r !== rid);
+    for (const r of this.#order.slice(start)) {
+      const root = this.#roots.get(r);
+      const sep = root?.previousElementSibling;
+      if (sep?.classList.contains("nctalk-day")) {
+        sep.remove();
+      }
+      root?.remove();
+      this.#roots.delete(r);
+    }
+    this.#order = this.#order.slice(0, start);
+    this.#rebuildState();
+    const chat = this.#doc.getElementById("Chat");
+    for (const r of redraw) {
+      const entry = this.#conv.entry(r);
+      if (entry) {
+        this.#append(entry, chat);
+      }
+    }
+    if (bottom) {
+      this.#scrollToBottom();
+    }
+  }
+
+  /** #last and #lastDay from the entries that are still drawn. */
+  #rebuildState() {
+    const last = this.#conv.entry(this.#order.at(-1));
+    const root = last && this.#roots.get(last.rid);
+    this.#last = last ? { entry: last, block: last.kind === "system" ? null : root.closest(".msg") } : null;
+    this.#lastDay = null;
+    for (let i = this.#order.length - 1; i >= 0; i--) {
+      const e = this.#conv.entry(this.#order[i]);
+      if (e?.kind === "msg" && e.id && e.time) {
+        this.#lastDay = { key: new Date(e.time * 1000).toDateString(), entry: e };
+        break;
+      }
+    }
+  }
+
+  /** The newest messages are seen: Talk gets the read marker (after a short time). */
+  #displayed() {
+    if (this.#conv && document.visibilityState === "visible") {
+      this.#conv.displayed();
+    }
+  }
+
+  // --- the menu and the links of the view ---
+
+  #contextMenu(e) {
+    const conv = this.#conv;
+    if (!conv) {
+      return;
+    }
+    const root = e.target.closest?.("[data-remote-id]");
+    const entry = root ? conv.entry(root.dataset.remoteId) : null;
+    const items = conv
+      .actionsFor(entry)
+      .filter(a => MENU_KINDS.has(a.kind))
+      .map(a => ({
+        id: a.kind,
+        title: a.label,
+        run: a.kind === "copy" ? () => navigator.clipboard.writeText(a.text) : a.run,
+      }));
+    const selection = !!this.#doc.getSelection()?.toString();
+    const special = !!e.target.closest?.("a[href], img");
+    this.#menu.open(e, items, { defaults: selection || special });
+  }
+
+  /** A link opens in the web browser. */
+  #click(e) {
+    const a = e.target.closest?.("a[href]");
+    if (!a || e.button !== 0 || !OPEN_EXTERNAL.test(a.href)) {
+      return;
+    }
+    e.preventDefault();
+    browser.windows.openDefaultBrowser(a.href).catch(() => {});
+  }
+
+  // --- the input card ---
+
+  #grow() {
+    const input = this.#input;
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight}px`;
+  }
+
+  #key(e) {
+    if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+      e.preventDefault();
+      this.#send();
+    } else if (e.key === "Escape" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      this.#onEscape();
+    }
+  }
+
+  #send() {
+    const conv = this.#conv;
+    const text = this.#input.value.replace(/\s+$/, "");
+    if (!conv || !text.trim()) {
+      return;
+    }
+    this.#input.value = "";
+    this.#drafts.delete(conv.key);
+    this.#grow();
+    conv.send(text, { confirm: this.#confirm }).catch(e => this.#session.log.error("send", e));
+  }
+}

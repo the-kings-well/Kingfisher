@@ -7,7 +7,8 @@ threads, replies), read marker, reactions, participants, avatars (PNG), autocomp
 Control (for tests): POST /_test/say {"token", "text", "actor", "threadId", "replyTo"} writes a message as another
 person.
 GET /_test/log returns the request log (method, path, query, ms, request and answer bytes). POST /_test/reset clears
-the request log and the recorded mentions and edits (the e2e tests do it before each test).
+the request log and the recorded mentions and edits (the e2e tests do it before each test). POST /_test/fail
+{"method", "path", "status", "count"} answers the next `count` requests of that method and path with the status.
 --bench: the fixed data of the benchmark and the parity check (bench.py, parity.py): the history has fixed times
 (before midnight of today, UTC), and "Bench Room" has 200 messages with quotes, code, reactions and a thread.
 Run: python3 -I devtest/mockserver.py [--delay-ms 120] [--bench]
@@ -53,6 +54,7 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MENTIONS_SENT = []  # messages with mentions that the add-on sent (e2e: /_test/mentions)
 EDITS = []  # edits that the add-on saved (e2e: /_test/edits)
 EVENTS = []  # calendar events of "me", as the DAV app lists them (e2e: /_test/events)
+FAILS = []  # requests that fail (e2e: /_test/fail): {method, path, status, count}
 BIG_ROOM = 1200  # messages in "Big Room"
 BENCH_ROOM = 200  # messages in "Bench Room" (--bench)
 # Talk's hidden system messages (as talkFormat.HIDDEN_SYSTEM): never the last message of a room.
@@ -371,8 +373,10 @@ class State:
         room["lastMessage"] = self.message(token, m)
         if system:
             return self.message(token, m)
-        if actor == "me":
+        if actor == "me":  # Talk: your message sets your read marker, nothing before it is unread
             room["lastReadMessage"] = mid
+            room["unreadMessages"] = 0
+            room["unreadMention"] = False
         else:
             room["unreadMessages"] += 1
         with LOCK:
@@ -692,6 +696,11 @@ class H(BaseHTTPRequestHandler):
     def route(self, p, q):
         SP1, SP4 = "/ocs/v2.php/apps/spreed/api/v1", "/ocs/v2.php/apps/spreed/api/v4"
         m = self.command
+        fail = next((f for f in FAILS if f["method"] == m and f["path"] == p and f["count"] > 0), None)
+        if fail:
+            fail["count"] -= 1
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))  # the next request of the connection follows
+            return self.send(fail["status"], {"error": "e2e failure"})
         if mockcall.route(self, p, q):
             return None
         if p.startswith(ME_DAV) and self.webdav(m, unquote(p.rstrip("/"))) is not False:
@@ -806,7 +815,19 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, raw=json.dumps(MENTIONS_SENT[-20:]).encode())
         if p == "/_test/edits":
             return self.send(200, raw=json.dumps(EDITS[-20:]).encode())
+        if p == "/_test/fail" and m == "POST":
+            b = self.body()
+            FAILS.append(
+                {
+                    "method": b.get("method", "POST"),
+                    "path": b["path"],
+                    "status": b.get("status", 500),
+                    "count": b.get("count", 1),
+                }
+            )
+            return self.send(200, {"ok": True})
         if p == "/_test/reset" and m == "POST":
+            FAILS.clear()
             REQLOG.clear()
             MENTIONS_SENT.clear()
             EDITS.clear()

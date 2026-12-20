@@ -2,14 +2,14 @@
  * The image cache of the add-on pages: images as blob: URLs in memory, at most MAX_BYTES (the least recently used
  * go first). The pages of the add-on show these URLs while the background page runs.
  * Avatars: also "no picture" is kept (Talk's generated SVG avatars are refused), so that the add-on does not ask
- * for them again in the same session.
+ * for them again. disk (background/avatarStore.mjs, optional) keeps the avatars after a restart.
  */
 import { IMAGE_TYPES, fetchPublicImage } from "../core/talkImages.mjs";
 
 const MAX_BYTES = 64 * 1024 * 1024;
-const AVATAR_MAX_AGE = 30 * 86400 * 1000;
+export const AVATAR_MAX_AGE = 30 * 86400 * 1000;
 
-export function mediaCache({ maxBytes = MAX_BYTES } = {}) {
+export function mediaCache({ maxBytes = MAX_BYTES, disk = null } = {}) {
   const entries = new Map(); // key -> {url, blob}; the most recently used last
   const pending = new Map(); // key -> Promise<url>
   const avatars = new Map(); // key -> {at, url: Promise<url>}
@@ -19,7 +19,10 @@ export function mediaCache({ maxBytes = MAX_BYTES } = {}) {
     if (!IMAGE_TYPES.has(type)) {
       throw new Error("not an image");
     }
-    const blob = new Blob([bytes], { type });
+    return storeBlob(key, new Blob([bytes], { type }));
+  };
+
+  const storeBlob = (key, blob) => {
     const entry = { url: URL.createObjectURL(blob), blob };
     entries.set(key, entry);
     used += blob.size;
@@ -59,12 +62,24 @@ export function mediaCache({ maxBytes = MAX_BYTES } = {}) {
     const entry = { at: Date.now(), done: false, none: false };
     entry.url = (async () => {
       try {
+        const saved = await disk?.get(key).catch(() => null);
+        if (saved && Date.now() - saved.at <= maxAgeMs) {
+          entry.at = saved.at;
+          entry.none = !saved.blob;
+          if (entry.none) {
+            throw new Error("no picture");
+          }
+          return storeBlob(key, saved.blob);
+        }
         const { bytes, type } = await load();
         if (!IMAGE_TYPES.has(type)) {
           entry.none = true;
+          disk?.put(key, entry.at, null);
           throw new Error("not an image");
         }
-        return store(key, bytes, type);
+        const url = store(key, bytes, type);
+        disk?.put(key, entry.at, entries.get(key).blob);
+        return url;
       } finally {
         entry.done = true;
       }

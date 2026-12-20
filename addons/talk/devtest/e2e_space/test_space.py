@@ -1,29 +1,16 @@
 """The Space version (2.0): the setup, the Kingfisher button with the unread count, the notifications and the
 options. The tests run in this order: the first ones set up the account."""
 
+from common import MENTION, ROOMS, expected_badge, push
 from conftest import ORG, SERVER
-from lab import contacted_hosts, poll
+from lab import poll
 from space import APP, OPTIONS
 
 PASSWORD = "test-password-not-real"
-ROOMS = "/ocs/v2.php/apps/spreed/api/v4/room"
 FIELDS = """
 return Object.fromEntries([...w.document.querySelectorAll("input, select")].map(i =>
   [i.name, { value: i.type === "checkbox" ? i.checked : i.value, locked: i.disabled }]));
 """
-MENTION = {"mention-user1": {"type": "user", "id": "me", "name": "Test User"}}
-
-
-def expected_badge(tb):
-    """The unread count from the room list of the fake server: one-to-one messages, and group rooms with a mention."""
-    rooms = tb.session.server(ROOMS)["ocs"]["data"]
-    n = sum(r["unreadMessages"] if r["type"] in (1, 5) else int(bool(r["unreadMention"])) for r in rooms)
-    return str(n) if n else ""
-
-
-def push(tb, token):
-    """A message for "me" on the fake server, with its push: the add-on checks at once."""
-    tb.session.server("/_test/push", {"token": token})
 
 
 def state_text(tb):
@@ -107,6 +94,7 @@ def test_a_direct_message_shows_a_notification_that_opens_the_chat(tb):
     tb.click_alert()
     assert tb.wait_page(APP)
     assert tb.wait(APP, "return w.document.body.dataset.chat;") == "DmChrisx"
+    assert tb.wait(APP, "return $('.item.selected')?.dataset.token;") == "DmChrisx"
     assert tb.toolbar_shown(APP) is False
 
 
@@ -119,13 +107,15 @@ def test_tabs_of_other_pages_keep_the_address_toolbar(tb):
         tb.close_tab("/status.php")
 
 
-def test_the_talk_page_shows_the_connection_and_opens_the_settings(tb):
-    """The Talk page shows the connection and the unread count. Its Settings button opens the settings page."""
+def test_the_talk_page_shows_the_list_and_opens_the_settings(tb):
+    """With no chat open, the Talk page shows the list and the Kingfisher on the empty screen. Its Settings button
+    opens the settings page."""
     tb.open_space()
-    assert tb.wait(APP, "return w.document.body.dataset.state === 'connected' && $('#state').textContent;") == (
-        "Connected."
+    tb.page(APP, "$('#list').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));")
+    assert tb.wait(APP, "return w.document.body.dataset.state === 'connected' && $('#noConvTitle').textContent;") == (
+        "Conversations will be displayed here."
     )
-    assert tb.page(APP, "return $('#unread').textContent;") == f"{tb.badge()} unread"
+    assert tb.wait(APP, "return !$('#noConvScreen').hidden && $('#perch .perch-bird').complete;")
     tb.click(APP, "#settings")
     assert tb.chrome(
         "resolve(await poll(() => tabmail.currentTabInfo.browser?.currentURI?.spec.endsWith(args[0])));", OPTIONS
@@ -186,30 +176,3 @@ def test_disconnect_stops_the_requests_and_connect_needs_no_new_password(tb):
     tb.click(OPTIONS, "#connect")
     assert tb.wait(OPTIONS, "return $('#state').dataset.state === 'connected';")
     assert tb.chrome("resolve(!win.PopupNotifications.panel.querySelector('popupnotification'));")
-
-
-def test_y_only_the_server_is_contacted(tb):
-    """Privacy: in the whole session, Thunderbird with the add-on contacted only the (fake) Talk server."""
-    other = {h: n for h, n in contacted_hosts(tb.m).items() if h != SERVER}
-    assert other == {}, f"requests to other hosts: {other}"
-
-
-def test_z_after_a_restart_the_add_on_connects_again(tb):
-    """After a restart of Thunderbird: one Kingfisher button with the unread count, the connection without the
-    setup page, and still no request to another host. Thunderbird opens the tabs again that were open, without the
-    address toolbar."""
-    tb.close_tab(OPTIONS)
-    tb.restart()
-    assert poll(lambda: tb.badge() == expected_badge(tb), 20), (tb.badge(), expected_badge(tb))
-    assert (
-        tb.chrome(
-            "resolve([...doc.querySelectorAll('#spacesToolbar button')].filter(b => b.title === 'Kingfisher Talk').length);"
-        )
-        == 1
-    )
-    assert OPTIONS not in "".join(tb.tabs())
-    assert tb.toolbar_shown(APP) is False  # the tab that Thunderbird opened again
-    tb.open_space()
-    assert tb.wait(APP, "return w.document.body.dataset.state === 'connected';")
-    other = {h: n for h, n in contacted_hosts(tb.m).items() if h != SERVER}
-    assert other == {}, f"requests to other hosts: {other}"

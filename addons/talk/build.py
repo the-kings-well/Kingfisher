@@ -34,8 +34,8 @@ EXTRA = ["vendor/gemoji/LICENSE"]
 EXCLUDE = ["msgstyle/fonts/"]  # emoji_fonts() adds the fonts
 # The Space version (--space).
 SPACE_MANIFEST = "manifest.space.json"
-SPACE_FOLDERS = ["app", "background", "core", "data", "experiments", "icons", "options"]
-SPACE_EXTRA = ["msgstyle/kingfisher.png", "vendor/gemoji/LICENSE"]
+SPACE_FOLDERS = ["app", "background", "core", "data", "experiments", "icons", "msgstyle", "options", "ui/icons"]
+SPACE_EXTRA = ["vendor/gemoji/LICENSE"]
 # Generated files (not in git): data/emoji.json from build_emoji(), msgstyle/emoji-font.css from
 # tools/fetch_fluent.py.
 GENERATED = ["data/emoji.json", "msgstyle/emoji-font.css"]
@@ -185,9 +185,10 @@ def build_space(args):
         raise SystemExit("--space has no build settings: organisations set them with Thunderbird's policies")
     print(f"emoji data: {build_emoji()} entries")
     data = manifest(args.update_url, SPACE_MANIFEST)
+    fonts_dir, fonts = emoji_fonts()
     files = shipped_files(SPACE_FOLDERS, SPACE_EXTRA)
-    xpi = write_xpi(args.out, data, files, lambda f: read(path(f)))
-    print(f"{xpi}: version {data['version']}, {len(files) + 2} files")
+    xpi = write_xpi(args.out, data, files, lambda f: read(path(f)), fonts_dir, fonts)
+    print(f"{xpi}: version {data['version']}, {len(files) + 2} files, {len(fonts)} fonts")
 
 
 def main():

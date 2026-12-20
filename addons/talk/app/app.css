@@ -1,33 +1,681 @@
+/* The Talk page: the toolbar, the conversation list, the conversation and the empty screen. */
 :root {
   color-scheme: light dark;
   font: menu;
-  font-size: 1rem;
+  --fg: light-dark(#000, #fbfbfe);
+  --field: light-dark(#fff, #1c1b22);
+  --border: light-dark(rgb(217, 217, 222), #52525e);
+  --accent: light-dark(#2f6fd6, #7fb0ff);
+  --tabline: light-dark(rgb(0, 96, 223), #0df);
+  --hover: light-dark(rgba(0, 0, 0, 0.1), rgba(249, 249, 250, 0.1));
+  --selected: light-dark(#fff, #18181a);
+  --chat-bg: light-dark(#f7f8fa, #1c1d21);
+  --card-bg: light-dark(#fff, #2a2c31);
+  --card-border: light-dark(#d9dde3, #3a3d44);
+  --card-accent: light-dark(#2f6fd6, #8ab4ff);
+  --nctalk-font:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Talk Emoji", "Noto Color Emoji", "Apple Color Emoji",
+    "Segoe UI Emoji", sans-serif;
 }
 
 body {
   margin: 0;
   height: 100vh;
-  display: grid;
-  place-items: center;
-  color: light-dark(#1c1b22, #fbfbfe);
-  background: light-dark(#f9f9fb, #1c1b22);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--fg);
+  background: var(--field);
 }
 
-#empty {
-  text-align: center;
+[hidden] {
+  display: none !important;
 }
 
-h1 {
-  font-size: 1.4rem;
+/* The toolbar above the list and the conversation. */
+#toolbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  box-sizing: border-box;
+  height: 37px;
+  padding-inline: 1px 15px;
+  border-bottom: 1px solid light-dark(#d4d4d8, #3a3944);
+  box-shadow: inset 0 -1px light-dark(#f9f9fa, #2b2a33);
+  background: var(--field);
+}
+
+#toolbar .spacer {
+  flex: 1;
+}
+
+.toolbar-button {
+  margin: 4px 1px;
+  padding: 1px 8px;
+  min-height: 27px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.toolbar-button:hover {
+  background: var(--hover);
+}
+
+#panel {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The conversation list. The list scrolls with the mouse wheel and the keyboard, without a scrollbar. */
+#listPane {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--list-width, 260px);
+  min-width: 125px;
+  /* The line at the end: the selected row covers it, as in the Chat tab. */
+  box-shadow: inset -1px 0 var(--border);
+  background: var(--field);
+}
+
+#list {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: none;
+  outline: none;
+  font-family: var(--nctalk-font);
+  font-size: 14px;
+}
+
+/* The splitter: a 10 px grip over the conversation, a blue line on hover and while it moves. */
+#listSplitter {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 10px;
+  margin-inline-end: -10px;
+  cursor: ew-resize;
+  background: linear-gradient(to right, var(--grip, transparent) 0 3px, transparent 3px);
+}
+
+#listSplitter:hover,
+#listSplitter.dragging {
+  --grip: var(--tabline);
+}
+
+/* A section header: "▾ Groups", or "▸ Groups · 2 unread" when it is collapsed. A click toggles it. */
+.section-head {
+  position: relative;
+  height: 32.2px;
+}
+
+.section-head > .label {
+  position: absolute;
+  top: 6.2px;
+  inset-inline: 0;
+  padding: 0.25em 8px 0.2em;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.section-head > .label:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: 4px;
+}
+
+/* A conversation: 14 px in the chat font, semibold only when unread. */
+.item {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding-block: 2px;
+  border-block: 1px solid transparent;
+  cursor: default;
+  user-select: none;
+}
+
+.item:not(.selected):hover {
+  background: var(--hover);
+  box-shadow: inset -1px 0 var(--border);
+}
+
+.item.selected {
+  background: var(--selected);
+  border-color: var(--border);
+}
+
+.item.unread {
+  font-weight: 700;
+}
+
+.item > .box-line {
+  align-self: stretch;
+  width: 2px;
+}
+
+.item.selected > .box-line {
+  background: var(--tabline);
+}
+
+/* The space of Thunderbird's close button: the rows keep their place. */
+.item > .close-space {
+  flex: none;
+  width: 16px;
+  margin-inline: 3px;
+}
+
+.item > .icon {
+  position: relative;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 2px 8px 2px 0;
+}
+
+.item > .names {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* The unread count follows the name; with a status line it is at the end of the row. */
+.item .name {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 2px 0 2px 4px;
+  line-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: normal;
+}
+
+.item.has-status > .names {
+  flex-wrap: wrap;
+}
+
+.item.has-status .name {
+  flex: 1 1 0;
+}
+
+.item.unread .name {
   font-weight: 600;
 }
 
-#state,
-#unread {
-  color: light-dark(#5b5b66, #b0b0b8);
+.item .unread-count {
+  margin: 1px 3px 1px 8px;
+  padding: 2px 7px;
+  line-height: 20px;
+  border-radius: 50px;
+  color: hsl(0, 100%, 27%);
+  background: hsl(0, 100%, 87%);
+  font-weight: 700;
 }
 
-button {
+/* Direct messages: the partner's status message as a second line under the name. */
+.item .status-line {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  margin-top: -2px;
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: normal;
+  color: color-mix(in srgb, currentColor 62%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Avatars: Talk's picture, or grey initials. */
+.nctalk-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  clip-path: circle(50%);
+  overflow: hidden;
+  position: relative;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.nctalk-avatar[data-kind="group"] {
+  border-radius: 6px;
+  clip-path: inset(0 round 6px);
+}
+
+/* 📝 and 🧵: the emoji fills the circle, no grey background. */
+.nctalk-avatar:is([data-kind="note"], [data-kind="thread"]) {
+  font-size: 18px;
+  background: transparent;
+}
+
+.nctalk-avatar > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Nextcloud's statuses: online green, away amber, busy red, Do not disturb red with a white bar, offline and
+   invisible a grey ring. */
+.nctalk-presence {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid light-dark(rgb(250, 250, 250), #1c1b22);
+  background: #9aa0a6;
+}
+
+.nctalk-presence[data-status="online"] {
+  background: #2ea043;
+}
+
+.nctalk-presence[data-status="away"] {
+  background: #f4a331;
+}
+
+.nctalk-presence[data-status="busy"] {
+  background: #e9322d;
+}
+
+.nctalk-presence[data-status="dnd"] {
+  background:
+    linear-gradient(#fff, #fff) center / 60% 2px no-repeat,
+    #e9322d;
+}
+
+.nctalk-presence:is([data-status="offline"], [data-status="invisible"]) {
+  background: var(--field);
+  box-shadow: inset 0 0 0 2px #9aa0a6;
+}
+
+/* Drag and drop: the dragged conversation, the line where it goes, the drop zone for the first favourite. */
+.item.dragging {
+  opacity: 0.5;
+}
+
+.item[data-drop="before"] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.item[data-drop="after"] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+#favDrop {
+  margin: 6px 8px;
+  padding: 10px 8px;
+  border: 1px dashed color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 6px;
+  font-family: var(--nctalk-font);
+  font-size: 13px;
+  text-align: center;
+  opacity: 0.8;
+}
+
+#favDrop.over {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  opacity: 1;
+}
+
+/* The conversation: the call bar, the messages, the input card. */
+#chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  background: var(--chat-bg);
+}
+
+.nctalk-call-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 37px;
+  padding: 4px 12px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  font-family: var(--nctalk-font);
+  font-size: 13px;
+}
+
+#view {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: none;
+  background: var(--chat-bg);
+}
+
+/* The input card floats on the chat background, as wide as the messages. */
+#composer > * {
+  box-sizing: border-box;
+  width: calc(100% - 32px);
+  max-width: 860px;
+  margin-inline: auto;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+}
+
+#composer > .card-box {
+  margin-top: 6px;
+  padding: 4px 6px 0;
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+}
+
+#composer > .nctalk-card-tools {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 12px;
+  padding: 0 6px 4px;
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06);
+}
+
+#composer:has(> .card-box:focus-within) > .nctalk-card-tools {
+  border-bottom: 2px solid var(--card-accent);
+}
+
+.nctalk-box {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(1.45em + 8px);
+  max-height: 40vh;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-family: var(--nctalk-font);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.nctalk-box::placeholder {
+  color: inherit;
+  opacity: 0.55;
+}
+
+.nctalk-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.nctalk-spacer {
+  flex: 1;
+}
+
+.nctalk-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  user-select: none;
+  opacity: 0.75;
+}
+
+.nctalk-tool:is(:hover, :focus-visible) {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  outline: none;
+}
+
+.nctalk-tool.send {
+  color: var(--card-accent);
+  opacity: 1;
+}
+
+.nctalk-tool-line {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: currentColor;
+  opacity: 0.2;
+}
+
+/* Outline icons, as in Teams: drawn in the text colour (a mask of ui/icons/*.svg). */
+.nctalk-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  mask: center / 20px 20px no-repeat;
+}
+
+.nctalk-icon.i-send {
+  mask-image: url("../ui/icons/send.svg");
+}
+
+/* The empty screen: the Kingfisher on its branch above the water, then the text. */
+#noConvScreen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: var(--field);
+  font-size: 15px;
+}
+
+#perch {
+  --wood: light-dark(#7a5233, #a5805c);
+  --leaf: light-dark(#5d8a3a, #7fae5a);
+  --water: light-dark(rgba(47, 111, 214, 0.45), rgba(130, 175, 245, 0.45));
+  position: relative;
+  flex: none;
+  width: 240px;
+  height: 200px;
+  margin-bottom: 24px;
+  pointer-events: none;
+}
+
+#perch > .perch-branch {
+  position: absolute;
+  inset: 0;
+  width: 240px;
+  height: 200px;
+  overflow: visible;
+}
+
+#perch .perch-wood {
+  fill: none;
+  stroke: var(--wood);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+#perch .perch-twig {
+  stroke-width: 3;
+}
+
+#perch .perch-leaf {
+  fill: var(--leaf);
+}
+
+/* The bird bobs its head now and then while it watches the water: a short double nod around its feet. */
+#perch > .perch-bird {
+  position: absolute;
+  left: 30px;
+  top: 4px;
+  width: 160px;
+  height: 160px;
+  transform-origin: 42% 78%;
+  animation: perch-bob 7s ease-in-out infinite;
+}
+
+@keyframes perch-bob {
+  0%,
+  38%,
+  58%,
+  100% {
+    transform: rotate(0deg);
+  }
+  42% {
+    transform: rotate(3deg);
+  }
+  46% {
+    transform: rotate(-0.5deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+
+/* The water: a line that fades out at both ends, and a ripple below the beak every few seconds. */
+#perch > .perch-water {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 182px;
+  height: 2px;
+  background: linear-gradient(to right, transparent, var(--water) 20%, var(--water) 80%, transparent);
+}
+
+#perch > .perch-water::after {
+  content: "";
+  position: absolute;
+  left: 150px;
+  top: -5px;
+  width: 50px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--water);
+  border-radius: 50%;
+  opacity: 0;
+  animation: perch-ripple 8s ease-out infinite 2s;
+}
+
+@keyframes perch-ripple {
+  0% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  30%,
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #perch > .perch-bird,
+  #perch > .perch-water::after {
+    animation: none;
+  }
+}
+
+#noConvBox {
+  display: flex;
+  flex-direction: column;
+  min-height: 45px;
+  max-width: 635px;
+  margin-inline: 7.5px;
+  opacity: 0.8;
+}
+
+#noConvTitle {
+  margin: 0 0 15px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 30px;
+  font-weight: 100;
+  line-height: 36px;
+}
+
+#noConvDesc {
+  margin: 2px 0 4px;
+}
+
+#noConvButtons {
+  display: flex;
+  justify-content: flex-end;
+}
+
+#noConvButtons > button {
+  min-width: 82.5px;
+  min-height: 30px;
+  margin: 1px 5px;
+  padding-inline: 18px;
   font: inherit;
-  padding: 0.35rem 1.1rem;
+}
+
+/* The question before a send (long text, a secret, a public room). */
+#confirm {
+  max-width: 520px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  background: var(--field);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+
+#confirm h2 {
+  margin: 0 0 8px;
+  font-size: 1.1em;
+}
+
+#confirmBody {
+  margin: 0 0 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#confirm .buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+#confirm button {
+  min-width: 80px;
+  font: inherit;
 }

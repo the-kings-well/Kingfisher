@@ -2,7 +2,8 @@
  * The platform of the core (core/*.mjs) in the background page of the add-on: timers, the idle state of the
  * computer, websockets, the wake-up after a sleep, the image cache and the preferences (consents) in storage.local.
  */
-import { mediaCache } from "./mediaCache.mjs";
+import { openAvatarStore } from "./avatarStore.mjs";
+import { AVATAR_MAX_AGE, mediaCache } from "./mediaCache.mjs";
 
 const PREFS_KEY = "prefs";
 const IDLE_S = 300; // as Thunderbird's default "away after 5 minutes"
@@ -27,7 +28,8 @@ export async function loadPrefs(storage) {
  *
  * @returns the platform object of the core
  */
-export function webPlatform({ browser, prefs, log }) {
+export async function webPlatform({ browser, prefs, log }) {
+  const media = mediaCache({ disk: await openAvatarStore(AVATAR_MAX_AGE) });
   return {
     setTimeout: (fn, ms) => setTimeout(fn, ms),
     clearTimeout: id => clearTimeout(id),
@@ -70,7 +72,7 @@ export function webPlatform({ browser, prefs, log }) {
       return () => clearInterval(timer);
     },
 
-    media: mediaCache(),
+    media,
     prefs,
     sessionFetch: null,
   };
