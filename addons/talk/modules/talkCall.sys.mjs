@@ -210,6 +210,11 @@ export class CallSession {
       body.recordingConsent = true;
     }
     await this.requests.joinCall(body);
+    if (this.state === "left") {
+      // The window closed while the call was joined: leave() ran before this join was complete.
+      await this.requests.leaveCall().catch(e => this.log("leave", e));
+      return this.signaling;
+    }
     this.state = "joined";
     active = this;
     this.calls.stopRing(this.token);

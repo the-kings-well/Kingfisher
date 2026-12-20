@@ -302,6 +302,8 @@ resolve({ text: label.querySelector(".name").textContent, elements: label.queryS
             assert r == {"text": shown, "elements": 2, "pwned": False}, (name, r)  # the muted icon and the name
             tb.js(CALL + CLOSE_ALL)
             tb.server("/_test/endcall", {"token": dm})
+            # The next start would ask "You are in another call" while this call still leaves.
+            assert tb.wait(CALL + "resolve(!C.activeCall());")
     finally:
         tb.server("/_test/displayname", {"uid": "alex", "name": "Alex Example"})
 
