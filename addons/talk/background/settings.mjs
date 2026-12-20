@@ -83,6 +83,7 @@ export const OPTIONS = Object.freeze({
     values: { g: "G", pg: "PG", "pg-13": "PG-13", r: "R" },
   },
   notifications: { group: "notifications", label: "Show a notification for new messages", type: "bool", default: true },
+  playSound: { group: "notifications", label: "Play a sound for new messages", type: "bool", default: true },
   notificationInfo: {
     group: "notifications",
     label: "In the notification",

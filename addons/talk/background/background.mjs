@@ -11,6 +11,7 @@ import { loadEmoji } from "../core/talkEmojiData.mjs";
 import { RoomList } from "../core/talkRoomList.mjs";
 import { TalkSession } from "../core/talkSession.mjs";
 import { Alerts } from "./alerts.mjs";
+import { Chime } from "./sound.mjs";
 import { MENU_ITEMS, createMenus } from "./menus.mjs";
 import { loadPrefs, webPlatform } from "./platformWeb.mjs";
 import { Settings, hostPattern } from "./settings.mjs";
@@ -103,7 +104,8 @@ async function start() {
     openOptions: () => browser.runtime.openOptionsPage(),
   };
 
-  const alerts = new Alerts({ browser, settings, session, openChat: token => app.openChat(token) });
+  const chime = new Chime(globalThis.AudioContext);
+  const alerts = new Alerts({ browser, settings, session, openChat: token => app.openChat(token), chime });
   await alerts.init();
 
   // The options apply at once: the session reads them when it needs them. A new login connects with "Connect".

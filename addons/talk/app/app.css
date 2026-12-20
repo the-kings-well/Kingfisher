@@ -679,3 +679,79 @@ body {
   min-width: 80px;
   font: inherit;
 }
+
+/* "New conversation": a name field with the suggestions under it. */
+#join {
+  width: 420px;
+  max-width: calc(100vw - 40px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  background: var(--field);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+
+#join h2 {
+  margin: 0 0 8px;
+  font-size: 1.1em;
+}
+
+#joinInput {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  font: inherit;
+}
+
+#joinList {
+  display: flex;
+  flex-direction: column;
+  max-height: 22em;
+  margin-top: 4px;
+  overflow-y: auto;
+}
+
+.join-item {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: default;
+}
+
+.join-item[aria-selected="true"] {
+  color: SelectedItemText;
+  background: SelectedItem;
+}
+
+.join-label {
+  font-weight: 700;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.join-detail {
+  flex: none;
+  opacity: 0.8;
+}
+
+#joinNote {
+  margin: 8px 0 0;
+}
+
+#joinNote:empty {
+  display: none;
+}
+
+#join .buttons {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+#join button {
+  min-width: 80px;
+  font: inherit;
+}

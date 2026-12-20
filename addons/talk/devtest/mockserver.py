@@ -2,7 +2,7 @@
 
 HTTPS on 127.0.0.1:8443 (devtest/run/cert.pem). Accepts any login. Implements the endpoints that the add-on uses,
 with the answer formats of Talk 22+ (spreed lib/Chat/... Message::toArray): rooms, chat (history, long poll,
-threads, replies), read marker, reactions, participants, avatars (PNG), autocomplete.
+threads, replies), read marker, reactions, participants, avatars (PNG), autocomplete, new one-to-one rooms.
 
 Control (for tests): POST /_test/say {"token", "text", "actor", "threadId", "replyTo"} writes a message as another
 person.
@@ -77,6 +77,7 @@ PEOPLE = {
     "chris": "Chris Demo",
     "dana": "Dana Mock",
     "eli": "Eli Fake",
+    "fay": "Fay Newcomer",  # no conversation with "me" (a new one-to-one room)
 }
 for i in range(1, 25):
     PEOPLE[f"user{i:02d}"] = f"Person {i:02d}"
@@ -915,6 +916,16 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, raw=png([(crc >> s) & 255 for s in (0, 8, 16)]), ctype="image/png")
         if p == SP4 + "/room/note-to-self":
             return self.send(200, S.room_out(S.rooms["NoteSelf01"]))
+        if p == SP4 + "/room" and m == "POST":
+            b = self.body()
+            uid = str(b.get("invite", ""))
+            if b.get("roomType") != 1 or uid not in PEOPLE or uid == "me":
+                return self.send(400, None)
+            token = next((t for t, r in S.rooms.items() if r["type"] == 1 and r["name"] == uid), None)
+            if not token:
+                token = "Dm" + uid.capitalize().replace("0", "O")[:8] + "x"
+                S.add_room(token, 1, uid, PEOPLE[uid])
+            return self.send(200, S.room_out(S.rooms[token]))
         if p == SP4 + "/room" and m == "GET":
             since = int(q.get("modifiedSince", 0) or 0)
             # Like Talk: with includeStatus, every one-to-one room comes back (for the status).

@@ -23,6 +23,7 @@ import { TalkClient } from "./talkClient.mjs";
 import { TalkSync, isOneToOne, isThreadReply, lastIdOf } from "./talkSync.mjs";
 import { Conversation } from "./talkConversation.mjs";
 import { Emitter } from "./talkEmitter.mjs";
+import { MIN_CHARS, directRoomOf, suggestions } from "./talkJoin.mjs";
 import * as fmt from "./talkFormat.mjs";
 import { EventService } from "./talkEvents.mjs";
 import { MentionService } from "./talkMentions.mjs";
@@ -347,6 +348,61 @@ export class TalkSession extends Emitter {
       this.#convs.get(token)?.systemLine(`${what}: ${e?.message || "error"}.`, { error: true });
       return false;
     }
+  }
+
+  // --- new conversations ---
+
+  /** The suggestions of "New conversation" for the text (core/talkJoin.mjs). */
+  async suggest(query, signal) {
+    const text = String(query || "").trim();
+    if (text.length < MIN_CHARS || !this.connected) {
+      return [];
+    }
+    let users = [];
+    try {
+      users = await this.client.searchUsers(text, { signal });
+    } catch (e) {
+      if (e?.name === "AbortError") {
+        throw e;
+      }
+      this.#log.warn("user search", e);
+    }
+    return suggestions(
+      [...this.rooms.values()].filter(r => this.shows(r)),
+      text,
+      users,
+      this.myId,
+    );
+  }
+
+  /**
+   * The token of a suggestion. A person without a one-to-one room gets one: Talk makes it and sends no message, but
+   * the person sees the new conversation. Throws an Error with the reason when that is not possible.
+   */
+  async roomOfPick(pick) {
+    if (pick?.token) {
+      if (!this.rooms.has(pick.token)) {
+        throw new Error(`the conversation «${pick.label}» is not available.`);
+      }
+      return pick.token;
+    }
+    const known = directRoomOf(this.rooms.values(), pick?.userId);
+    if (known) {
+      return known.token;
+    }
+    if (!this.connected || !this.client) {
+      throw new Error("not connected.");
+    }
+    if (this.#settings.get("sendMode") !== "all") {
+      throw new Error(
+        `the setting "Sending" is "Note to self only". A new conversation with ${pick.label} is not possible in this mode.`,
+      );
+    }
+    const room = await this.client.createDirectRoom(pick.userId);
+    this.rooms.set(room.token, room);
+    this.#log.info(`one-to-one room ${room.token} made`);
+    this.#roomsSoon();
+    return room.token;
   }
 
   // --- sending ---

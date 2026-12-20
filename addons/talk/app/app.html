@@ -10,6 +10,7 @@
   <body>
     <header id="toolbar">
       <span class="spacer"></span>
+      <button type="button" id="newConv" class="toolbar-button">New conversation</button>
       <button type="button" id="settings" class="toolbar-button">Settings</button>
     </header>
     <div id="panel">
@@ -60,6 +61,27 @@
         </div>
       </section>
     </div>
+    <dialog id="join" aria-labelledby="joinTitle">
+      <form method="dialog">
+        <h2 id="joinTitle">New conversation</h2>
+        <input
+          id="joinInput"
+          type="text"
+          role="combobox"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Type a name: person or conversation"
+          aria-label="Person or conversation"
+          aria-controls="joinList"
+          aria-expanded="false"
+        />
+        <div id="joinList" role="listbox" aria-label="Suggestions"></div>
+        <p id="joinNote" role="status"></p>
+        <div class="buttons">
+          <button value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="confirm">
       <form method="dialog">
         <h2 id="confirmTitle"></h2>

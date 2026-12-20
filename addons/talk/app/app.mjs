@@ -1,10 +1,11 @@
 /*
- * The Talk page in the Kingfisher Space: the conversation list, the open conversation, and the empty screen with
- * the Kingfisher when no conversation is open. Escape closes the conversation. A notification click opens its
- * conversation (data-chat on the body: the open conversation).
+ * The Talk page in the Kingfisher Space: the conversation list, the open conversation, the empty screen with the
+ * Kingfisher when no conversation is open, and the "New conversation" dialog (app/join.mjs). Escape closes the
+ * conversation. A notification click opens its conversation (data-chat on the body: the open conversation).
  */
 import { ConversationView } from "./conversation.mjs";
 import { backgroundApp } from "./dom.mjs";
+import { JoinDialog } from "./join.mjs";
 import { ConversationList } from "./list.mjs";
 import { PageMenu } from "./menu.mjs";
 
@@ -33,6 +34,17 @@ const view = new ConversationView({
   onEscape: () => closeChat(),
 });
 await view.ready();
+const join = new JoinDialog({
+  dialog: $("join"),
+  input: $("joinInput"),
+  list: $("joinList"),
+  note: $("joinNote"),
+  session,
+  onOpen: token => {
+    list.update(); // a new one-to-one room is in the list before the next room list
+    openChat(token, { focus: true });
+  },
+});
 
 /** The question before a send: true for "Send". */
 function confirm(title, body) {
@@ -186,6 +198,7 @@ document.addEventListener("keydown", e => {
   }
 });
 
+$("newConv").addEventListener("click", () => join.open());
 $("settings").addEventListener("click", () => app.openOptions());
 $("noConvButton").addEventListener("click", () => app.openOptions());
 $("listPane").addEventListener("contextmenu", e => {

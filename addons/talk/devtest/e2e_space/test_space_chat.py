@@ -1,12 +1,13 @@
 """The Talk page of the Space version (2.0): the conversation list (sections, sort, favourites, drag, collapse) and
-the conversation (history, send, ticks, start mark, the Kingfisher on the empty screen). The tests run after
-test_space.py, which sets up the account."""
+the conversation (history, send, ticks, start mark, the Kingfisher on the empty screen), "New conversation" and the
+sound of a new message. The tests run after test_space.py, which sets up the account."""
 
 import json
 import os
+import time
 
 from common import push
-from space import APP
+from space import APP, OPTIONS
 
 HOSTILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tests")
 CHAT = "/ocs/v2.php/apps/spreed/api/v1/chat/"
@@ -374,3 +375,56 @@ def test_the_menu_of_a_row_adds_and_removes_a_favourite(tb):
     ]
     assert tb.wait(APP, LIST + "return tokensOf(2).includes('GroupBet04');")
     assert favorite_requests(tb, "GroupBet04") == ["POST", "DELETE"]
+
+
+def test_new_conversation_finds_a_conversation_and_a_person(tb):
+    """ "New conversation" suggests the conversations and the people for a name. A conversation opens; a person
+    without a one-to-one conversation gets one, and it opens."""
+    items = "return [...w.document.querySelectorAll('#joinList .join-item')].map(i => i.textContent);"
+    tb.click(APP, "#newConv")
+    assert tb.wait(APP, "return $('#join').open && w.document.activeElement.id === 'joinInput';")
+    tb.type("financ")
+    assert tb.wait(APP, items) == ["Financegroup"]
+    tb.click(APP, "#joinList .join-item")
+    assert tb.wait(APP, "return !$('#join').open && w.document.body.dataset.chat;") == "GroupFin02"
+
+    tb.click(APP, "#newConv")
+    tb.type("fay")
+    assert tb.wait(APP, items) == ["Fay Newcomerperson · new conversation"]
+    tb.press(ENTER)
+    opened = "return !$('#join').open && [w.document.body.dataset.chat, $('#list .item.selected')?.dataset.token, w.document.activeElement.id];"
+    assert tb.wait(APP, opened) == ["DmFayx", "DmFayx", "input"]
+    assert [r["m"] for r in tb.session.requests() if r["p"] == "/ocs/v2.php/apps/spreed/api/v4/room"].count("POST") == 1
+
+    tb.click(APP, "#newConv")
+    tb.type("fay")
+    assert tb.wait(APP, items) == ["Fay Newcomerone-to-one"], "the conversation exists now"
+    tb.press(ESCAPE)
+    assert tb.wait(APP, "return !$('#join').open;")
+
+
+def test_a_message_plays_a_sound_only_when_the_talk_page_is_not_in_front(tb):
+    """As Thunderbird's chat: a message for you plays a sound when the Talk page is not the tab in front."""
+    notes = """
+const bg = await w.browser.runtime.getBackgroundPage();
+if (!bg.e2eNotes) {
+  bg.e2eNotes = { n: 0 };
+  const proto = bg.AudioContext.prototype, make = proto.createOscillator;
+  proto.createOscillator = function () { bg.e2eNotes.n++; return make.call(this); };
+}
+return bg.e2eNotes.n;
+"""
+    open_chat(tb, "GroupFin02")
+    start = tb.page(APP, notes)
+    tb.session.say("DmDanax", "dana", "A sound? Not now")
+    push(tb, "DmDanax")
+    assert tb.wait(APP, "return $('#list .item[data-token=\"DmDanax\"]').classList.contains('unread');")
+    time.sleep(1)
+    assert tb.page(APP, notes) == start, "the Talk page is in front: no sound"
+
+    tb.chrome("tabmail.switchToTab(tabOf(args[0])); resolve(true);", OPTIONS)
+    tb.session.say("DmDanax", "dana", "A sound now")
+    push(tb, "DmDanax")
+    two = notes.replace("return bg.e2eNotes.n;", "return bg.e2eNotes.n - args[0];")
+    assert tb.wait(APP, two.replace("- args[0];", "- args[0] === 2;"), start), tb.page(APP, two, start)
+    tb.chrome("tabmail.switchToTab(tabOf(args[0])); resolve(true);", APP)
