@@ -31,8 +31,10 @@ def state_text(tb):
 
 
 def test_the_setup_opens_after_the_install(tb):
-    """A new install opens the setup page. The organisation settings (policies) show their values, greyed out."""
+    """A new install opens the setup page, without Thunderbird's address toolbar. The organisation settings
+    (policies) show their values, greyed out."""
     assert tb.wait_page(OPTIONS)
+    assert tb.toolbar_shown(OPTIONS) is False
     fields = tb.page(OPTIONS, FIELDS)
     assert fields["server"] == {"value": SERVER, "locked": True}
     assert fields["emojiFolder"] == {"value": ORG["emojiFolder"], "locked": True}
@@ -105,6 +107,16 @@ def test_a_direct_message_shows_a_notification_that_opens_the_chat(tb):
     tb.click_alert()
     assert tb.wait_page(APP)
     assert tb.wait(APP, "return w.document.body.dataset.chat;") == "DmChrisx"
+    assert tb.toolbar_shown(APP) is False
+
+
+def test_tabs_of_other_pages_keep_the_address_toolbar(tb):
+    """The add-on hides the address toolbar only above its own pages."""
+    tb.open_tab(SERVER + "/status.php")
+    try:
+        assert tb.toolbar_shown("/status.php") is True
+    finally:
+        tb.close_tab("/status.php")
 
 
 def test_the_talk_page_shows_the_connection_and_opens_the_settings(tb):
@@ -184,7 +196,8 @@ def test_y_only_the_server_is_contacted(tb):
 
 def test_z_after_a_restart_the_add_on_connects_again(tb):
     """After a restart of Thunderbird: one Kingfisher button with the unread count, the connection without the
-    setup page, and still no request to another host. Thunderbird opens the tabs again that were open."""
+    setup page, and still no request to another host. Thunderbird opens the tabs again that were open, without the
+    address toolbar."""
     tb.close_tab(OPTIONS)
     tb.restart()
     assert poll(lambda: tb.badge() == expected_badge(tb), 20), (tb.badge(), expected_badge(tb))
@@ -195,6 +208,7 @@ def test_z_after_a_restart_the_add_on_connects_again(tb):
         == 1
     )
     assert OPTIONS not in "".join(tb.tabs())
+    assert tb.toolbar_shown(APP) is False  # the tab that Thunderbird opened again
     tb.open_space()
     assert tb.wait(APP, "return w.document.body.dataset.state === 'connected';")
     other = {h: n for h, n in contacted_hosts(tb.m).items() if h != SERVER}

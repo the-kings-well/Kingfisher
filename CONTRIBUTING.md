@@ -59,10 +59,14 @@ folder:
 | `background/`         | The session (`core/talkSession.mjs`), the Space button, the notifications and the settings. |
 | `app/`                | The Talk page in the space.                                                                 |
 | `options/`            | The setup and options page.                                                                 |
+| `experiments/space/`  | An Experiment that hides Thunderbird's address toolbar above the tabs of the add-on.        |
 | `devtest/e2e_space/`  | The e2e tests of 2.0. Thunderbird's policies give the organisation settings.                |
 
 The pages use the session of the background page directly: `backgroundApp()` (`app/dom.mjs`) gets the API through
 `runtime.getBackgroundPage()`. A page removes its handlers when it closes (`track()`).
+
+Each Experiment of 2.0 has one function and its own namespace in `experiments/`. An Experiment uses Thunderbird
+internals: its header comment lists them. Check them after each Thunderbird update with `devtest/e2e_space/`.
 
 ## Security
 

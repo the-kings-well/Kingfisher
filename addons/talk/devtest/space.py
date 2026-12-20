@@ -124,6 +124,22 @@ resolve(typeof r === "string" || r === null ? r : (r.serializedValue ?? r));
     def tabs(self):
         return self.chrome("resolve(tabmail.tabInfo.map(t => t.browser?.currentURI?.spec || t.mode.name));")
 
+    def toolbar_shown(self, path):
+        """True when Thunderbird shows its address toolbar above the tab whose URL ends with `path`."""
+        return self.chrome(
+            """
+const tab = await poll(() => tabOf(args[0]));
+const box = tab?.root?.querySelector(".contentTabToolbox");
+if (!box) throw new Error("no toolbar of " + args[0]);
+resolve(win.getComputedStyle(box).display !== "none");
+""",
+            path,
+        )
+
+    def open_tab(self, url):
+        """A content tab of Thunderbird with `url`."""
+        self.chrome('tabmail.openTab("contentTab", { url: args[0] }); resolve(true);', url)
+
     def close_tab(self, path):
         self.chrome("const t = tabOf(args[0]); if (t) tabmail.closeTab(t); resolve(!!t);", path)
 

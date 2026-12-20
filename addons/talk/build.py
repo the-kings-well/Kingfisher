@@ -34,7 +34,7 @@ EXTRA = ["vendor/gemoji/LICENSE"]
 EXCLUDE = ["msgstyle/fonts/"]  # emoji_fonts() adds the fonts
 # The Space version (--space).
 SPACE_MANIFEST = "manifest.space.json"
-SPACE_FOLDERS = ["app", "background", "core", "data", "icons", "options"]
+SPACE_FOLDERS = ["app", "background", "core", "data", "experiments", "icons", "options"]
 SPACE_EXTRA = ["msgstyle/kingfisher.png", "vendor/gemoji/LICENSE"]
 # Generated files (not in git): data/emoji.json from build_emoji(), msgstyle/emoji-font.css from
 # tools/fetch_fluent.py.

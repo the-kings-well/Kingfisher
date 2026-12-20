@@ -17,5 +17,16 @@
   "background": { "page": "background/background.html", "persistent": true },
   "options_ui": { "page": "options/options.html", "open_in_tab": true },
   "permissions": ["storage", "notifications", "idle"],
-  "optional_permissions": ["https://*/*"]
+  "optional_permissions": ["https://*/*"],
+  "experiment_apis": {
+    "kingfisherSpace": {
+      "schema": "experiments/space/schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "paths": [["kingfisherSpace"]],
+        "script": "experiments/space/implementation.js",
+        "events": ["startup"]
+      }
+    }
+  }
 }

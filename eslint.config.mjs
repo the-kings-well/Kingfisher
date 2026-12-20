@@ -43,7 +43,12 @@ export default [
   {
     // Mozilla's rules for chrome code: no HTML from strings into the DOM (innerHTML, insertAdjacentHTML,
     // document.write, ...) unless it is escaped or sanitized. The add-on shows other people's chat content.
-    files: ["addons/*/modules/**/*.mjs", "addons/*/call/**/*.mjs", "addons/*/api/**/*.js"],
+    files: [
+      "addons/*/modules/**/*.mjs",
+      "addons/*/call/**/*.mjs",
+      "addons/*/api/**/*.js",
+      "addons/*/experiments/**/*.js",
+    ],
     plugins: { "no-unsanitized": nounsanitized },
     rules: {
       "no-unsanitized/method": "error",
@@ -107,7 +112,7 @@ export default [
   },
   {
     // Experiment API scripts run as classic scripts: the API class is a global "var".
-    files: ["addons/*/api/**/*.js"],
+    files: ["addons/*/api/**/*.js", "addons/*/experiments/**/*.js"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "script",
@@ -116,7 +121,10 @@ export default [
     rules: {
       "no-var": "off",
       "no-redeclare": "off",
-      "no-unused-vars": ["error", { args: "none", caughtErrors: "none", varsIgnorePattern: "^talkChat$" }],
+      "no-unused-vars": [
+        "error",
+        { args: "none", caughtErrors: "none", varsIgnorePattern: "^(talkChat|kingfisherSpace)$" },
+      ],
     },
   },
   {
