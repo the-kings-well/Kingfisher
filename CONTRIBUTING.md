@@ -25,7 +25,8 @@ flowchart TD
   tools --> unit
   subgraph addon["Each add-on"]
     unit["Unit tests: node --test"] --> build["Build the XPI"]
-    build --> e2e["E2E tests: headless Thunderbird and the fake Nextcloud server,<br>hostile content, only the server contacted"]
+    build --> repro["Reproducible builds: two builds of each version, compared"]
+    repro --> e2e["E2E tests: headless Thunderbird and the fake Nextcloud server,<br>hostile content, only the server contacted"]
   end
 ```
 
@@ -46,6 +47,22 @@ fakes:
 
 A new module needs no entry in a list: `build.py` adds every file of its folders to the XPI, and `modules.test.mjs`
 loads every module.
+
+## The Space version (2.0)
+
+Kingfisher Talk 2.0 shows Talk in its own Thunderbird space. It is a second build of the same add-on, from the same
+folder:
+
+| Path                  | Function                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| `manifest.space.json` | The manifest of 2.0. `build.py --space` builds the XPI.                                     |
+| `background/`         | The session (`core/talkSession.mjs`), the Space button, the notifications and the settings. |
+| `app/`                | The Talk page in the space.                                                                 |
+| `options/`            | The setup and options page.                                                                 |
+| `devtest/e2e_space/`  | The e2e tests of 2.0. Thunderbird's policies give the organisation settings.                |
+
+The pages use the session of the background page directly: `backgroundApp()` (`app/dom.mjs`) gets the API through
+`runtime.getBackgroundPage()`. A page removes its handlers when it closes (`track()`).
 
 ## Security
 
@@ -159,6 +176,7 @@ what is not necessary.
 - **Core:** `addons/<addon>/core/` is web-standard JavaScript, for Thunderbird's chrome code and for extension
   pages. ESLint stops chrome globals (`Services`, `ChromeUtils`, …) and Thunderbird modules there. Give a platform
   function to the core as a parameter.
+- **Add-on pages:** `background/`, `app/` and `options/` have no chrome rights. ESLint stops chrome globals there.
 - **Requests:** Each request to the Nextcloud server goes through `TalkClient` (`addons/talk/core/talkClient.mjs`).
 - **Services:** A feature of an account is a class with `#private` state (`TalkSync`, `FileService`, …). It gets its
   dependencies in the constructor. The window code uses only the public members of the account, its services and

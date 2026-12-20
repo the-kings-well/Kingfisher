@@ -4,7 +4,7 @@
  * it into the input field at the cursor.
  */
 import { emojiList } from "./talkUiEmojiList.sys.mjs";
-import { loadEmoji } from "./talkEmoji.sys.mjs";
+import { loadEmoji } from "../core/talkEmojiData.mjs";
 import { addRecent, recentEmoji } from "./talkUiCommon.sys.mjs";
 import { insertText } from "./talkUiRichBox.sys.mjs";
 import { addEmojiForm } from "./talkUiCustomEmoji.sys.mjs";

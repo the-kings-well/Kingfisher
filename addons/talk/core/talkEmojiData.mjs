@@ -2,10 +2,11 @@
  * Emoji data for the picker and for :shortcodes: (data/emoji.json, built from github/gemoji, MIT).
  * Loaded once from inside the add-on. No network.
  */
+const DATA_URL = new URL("../data/emoji.json", import.meta.url);
 let dataPromise = null;
 
 export function loadEmoji() {
-  dataPromise ||= fetch("resource://nctalk/data/emoji.json")
+  dataPromise ||= fetch(DATA_URL)
     .then(r => r.json())
     .then(d => {
       const list = d.emoji.map(([emoji, name, cat, aliases, tags]) => ({

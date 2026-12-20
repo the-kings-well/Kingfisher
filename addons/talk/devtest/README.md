@@ -6,6 +6,8 @@ profile or a real Nextcloud account.
 | File            | Function                                                                                                             |
 | --------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `e2e/`          | Regression tests. Each run makes a new profile in `run/e2e/` and starts the fake server and a headless Thunderbird.  |
+| `e2e_space/`    | Regression tests of the Space version (2.0), with a profile in `run/e2e-space/`.                                     |
+| `space.py`      | The lab of the Space version: the policies, scripts in the add-on pages, clicks, the badge and the notifications.    |
 | `mockserver.py` | The fake Talk server on `https://127.0.0.1:8443`, with test people, rooms and messages.                              |
 | `mockcall.py`   | Calls in the fake server: conversation sessions, call flags, Talk signaling and a fake HPB with a fake media server. |
 | `tb.sh`         | Starts a test Thunderbird (profile `run/profile`, Marionette port 2829).                                             |
@@ -22,7 +24,14 @@ profile or a real Nextcloud account.
 pytest addons/talk/devtest/e2e
 ```
 
-`make check` also runs these tests.
+`make check` also runs these tests. The tests of the Space version:
+
+```sh
+pytest addons/talk/devtest/e2e_space
+```
+
+They write the organisation settings to `/opt/thunderbird/distribution/policies.json`, so they run only in the dev
+container.
 
 ## Call tests
 

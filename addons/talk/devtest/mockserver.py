@@ -770,6 +770,13 @@ class H(BaseHTTPRequestHandler):
                 stored["actorDisplayName"] = b["displayName"]
             for emoji in b.get("reactions") or []:
                 S.reactions.setdefault((b["token"], stored["id"]), {}).setdefault(emoji, []).append("alex")
+            room = S.rooms[b["token"]]
+            room["lastMessage"] = S.message(b["token"], stored)
+            params = stored["messageParameters"]
+            if isinstance(params, dict) and any(
+                isinstance(v, dict) and v.get("type") == "user" and v.get("id") == "me" for v in params.values()
+            ):
+                room["unreadMention"] = True
             return self.send(201, {"id": msg["id"]})
         if p == "/_test/push" and m == "POST":
             b = self.body()  # {token}: a notification and a push (a message to you); {raw}: send this text only
@@ -958,6 +965,7 @@ class H(BaseHTTPRequestHandler):
             if r:
                 r["lastReadMessage"] = int(self.body().get("lastReadMessage", 0))
                 r["unreadMessages"] = 0
+                r["unreadMention"] = False
             return self.send(200, S.room_out(r) if r else None)
         if p.startswith(SP1 + "/chat/") and p.endswith("/mentions") and m == "GET":
             return self.mentions(parts[-2], q)

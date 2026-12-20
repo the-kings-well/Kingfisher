@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light dark;
+  font: menu;
+  font-size: 1rem;
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  display: grid;
+  place-items: center;
+  color: light-dark(#1c1b22, #fbfbfe);
+  background: light-dark(#f9f9fb, #1c1b22);
+}
+
+#empty {
+  text-align: center;
+}
+
+h1 {
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+#state,
+#unread {
+  color: light-dark(#5b5b66, #b0b0b8);
+}
+
+button {
+  font: inherit;
+  padding: 0.35rem 1.1rem;
+}

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { office } from "./lib/office.mjs";
 import { fakeTalk } from "./lib/talk.mjs";
-import { loadEmoji, searchEmoji } from "../modules/talkEmoji.sys.mjs";
+import { loadEmoji, searchEmoji } from "../core/talkEmojiData.mjs";
 import { emojiNameProblem, parseEmojiList, splitCustomEmoji } from "../core/talkCustomEmoji.mjs";
 
 const FOLDER = "/remote.php/dav/files/me/Team/Emoji";

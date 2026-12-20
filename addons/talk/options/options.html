@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Kingfisher Talk settings</title>
+    <link rel="stylesheet" href="options.css" />
+    <script type="module" src="options.mjs"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="../icons/kingfisher-48.png" alt="" width="48" height="48" />
+        <h1>Kingfisher Talk</h1>
+      </header>
+      <section aria-labelledby="account-title">
+        <h2 id="account-title">Account</h2>
+        <p class="hint">Use an app password: Nextcloud, Settings, Security, "Create new app password".</p>
+        <form id="login" autocomplete="off">
+          <div class="fields" id="account-fields"></div>
+          <div class="buttons">
+            <button type="submit" id="connect">Connect</button>
+            <button type="button" id="disconnect" hidden>Disconnect</button>
+          </div>
+          <p id="state" role="status"></p>
+        </form>
+      </section>
+      <section aria-labelledby="notifications-title">
+        <h2 id="notifications-title">Notifications</h2>
+        <div class="fields" id="notifications-fields"></div>
+      </section>
+      <section aria-labelledby="options-title">
+        <h2 id="options-title">Options</h2>
+        <div class="fields" id="options-fields"></div>
+      </section>
+    </main>
+  </body>
+</html>

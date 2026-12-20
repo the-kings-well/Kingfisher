@@ -9,6 +9,7 @@ import time
 import zipfile
 
 from conftest import ADDON_ID, RUN, SERVER
+from lab import contacted_hosts
 
 LIST = """
 const L = ChromeUtils.importESModule("resource://nctalk/modules/talkUiList.sys.mjs");
@@ -1873,15 +1874,5 @@ resolve({ found, installed: (await AddonManager.getAddonByID(id)).version });"""
 def test_zz_only_the_server_is_contacted(tb):
     """Privacy: in the whole session, Thunderbird with the add-on contacted only the (fake) Talk server. Thunderbird's
     own Mozilla services are left out. Runs last (zz)."""
-    hosts = tb.js("""
-const e = Services.obs.enumerateObservers("http-on-modify-request");
-let found = null;
-while (e.hasMoreElements()) {
-  const o = e.getNext();
-  if (o.wrappedJSObject?.marker === "nctalk-e2e-hosts") found = o.wrappedJSObject.hosts;
-}
-resolve(found);""")
-    assert hosts, "the request observer was installed"
-    mozilla = re.compile(r"\.(mozilla\.(org|com|net)|firefox\.com|thunderbird\.net|mozaws\.net)(:\d+)?$")
-    other = {h: n for h, n in hosts.items() if h != "https://127.0.0.1:8443" and not mozilla.search(h)}
+    other = {h: n for h, n in contacted_hosts(tb.m).items() if h != SERVER}
     assert other == {}, f"requests to other hosts: {other}"

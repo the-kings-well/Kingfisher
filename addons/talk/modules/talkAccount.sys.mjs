@@ -43,7 +43,7 @@ import { EventService } from "../core/talkEvents.mjs";
 import { TalkSync, isHidden, isOneToOne, isThreadReply, lastIdOf, sameId, threadOf } from "../core/talkSync.mjs";
 export { folderPrivacy, safeFileName } from "../core/talkFiles.mjs";
 import * as fmt from "../core/talkFormat.mjs";
-import { loadEmoji } from "./talkEmoji.sys.mjs";
+import { loadEmoji } from "../core/talkEmojiData.mjs";
 import { diag } from "./talkDiag.sys.mjs";
 
 const T = ROOM_TYPE;

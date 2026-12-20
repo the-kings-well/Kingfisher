@@ -15,17 +15,28 @@ RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run")
 SERVER = "https://127.0.0.1:8443"
 
 
-def prepare(m):
-    """Trust the test certificate, create and connect the account, open the chat tab. Returns the connect result."""
+def trust_certificate(m):
+    """Thunderbird accepts the certificate of the fake server."""
     with open(os.path.join(RUN, "cert.pem")) as f:
         der = ssl.PEM_cert_to_DER_cert(f.read())
-    return m.js(
+    m.js(
         """
-const [certB64, server] = args;
 const certdb = Cc["@mozilla.org/security/x509certdb;1"].getService(Ci.nsIX509CertDB);
-const cert = certdb.constructX509FromBase64(certB64);
+const cert = certdb.constructX509FromBase64(args[0]);
 const cos = Cc["@mozilla.org/security/certoverride;1"].getService(Ci.nsICertOverrideService);
 cos.rememberValidityOverride("127.0.0.1", 8443, {}, cert, false);
+resolve(true);
+""",
+        base64.b64encode(der).decode(),
+    )
+
+
+def prepare(m):
+    """Trust the test certificate, create and connect the account, open the chat tab. Returns the connect result."""
+    trust_certificate(m)
+    return m.js(
+        """
+const [server] = args;
 let acc = IMServices.accounts.getAccounts().find(a => a.protocol.id === "prpl-nctalk");
 if (!acc) {
   acc = IMServices.accounts.createAccount("me", "prpl-nctalk");
@@ -55,7 +66,6 @@ for (const hub of hubs) { hub.shadowRoot?.querySelector("dialog")?.close(); hub.
 for (let i = 0; i < 100 && !acc.connected; i++) await new Promise(r => setTimeout(r, 200));
 resolve({ connected: acc.connected, error: acc.connectionErrorReason || "", convs: IMServices.conversations.getUIConversations().length });
 """,
-        base64.b64encode(der).decode(),
         SERVER,
     )
 

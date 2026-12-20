@@ -2,8 +2,10 @@
 """Build the Kingfisher Talk add-on: dist/kingfisher-talk-<version>.xpi.
 
 Usage: python3 build.py [--default-server URL] [--library-folder PATH] [--emoji-folder PATH] [--update-url URL]
-                       [--out DIR]
+                       [--out DIR] [--space]
        (or: make talk, with config.mk)
+  --space           the Space version 2.0 (manifest.space.json). It has no build settings: organisations set them
+                    with Thunderbird's policies (background/settings.mjs).
   --default-server  the server of new accounts, shown greyed out in the account wizard. Without it, users type it.
   --library-folder  the sticker and GIF library: a folder in each user's Nextcloud files (for example Talk/GIFs).
                     Without it, there are no stickers and GIFs until a user sets a folder in Account Settings.
@@ -30,6 +32,10 @@ NAME = "kingfisher-talk"
 FOLDERS = ["api", "call", "core", "data", "icons", "modules", "msgstyle", "ui"]
 EXTRA = ["vendor/gemoji/LICENSE"]
 EXCLUDE = ["msgstyle/fonts/"]  # emoji_fonts() adds the fonts
+# The Space version (--space).
+SPACE_MANIFEST = "manifest.space.json"
+SPACE_FOLDERS = ["app", "background", "core", "data", "icons", "options"]
+SPACE_EXTRA = ["msgstyle/kingfisher.png", "vendor/gemoji/LICENSE"]
 # Generated files (not in git): data/emoji.json from build_emoji(), msgstyle/emoji-font.css from
 # tools/fetch_fluent.py.
 GENERATED = ["data/emoji.json", "msgstyle/emoji-font.css"]
@@ -84,10 +90,10 @@ def emoji_fonts():
     return fonts_dir, fonts
 
 
-def shipped_files():
+def shipped_files(folders=FOLDERS, extra=EXTRA):
     """The files of the XPI (see FOLDERS), sorted."""
-    files = list(EXTRA)
-    for folder in FOLDERS:
+    files = list(extra)
+    for folder in folders:
         for root, dirs, names in os.walk(path(folder)):
             dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
             for name in names:
@@ -95,7 +101,7 @@ def shipped_files():
                 hidden = name.startswith(".") or name.endswith("~")
                 if not hidden and not any(rel.startswith(e) for e in EXCLUDE):
                     files.append(rel)
-    missing = [f for f in GENERATED if f not in files]
+    missing = [f for f in GENERATED if f not in files and f.split("/")[0] in folders]
     if missing:
         raise SystemExit(f"Files missing: {', '.join(missing)} (emoji-font.css: run python3 -I tools/fetch_fluent.py)")
     return sorted(files)
@@ -107,8 +113,8 @@ def https_url(value, option):
     return value
 
 
-def manifest(update_url):
-    with open(path("manifest.json"), encoding="utf-8") as f:
+def manifest(update_url, name="manifest.json"):
+    with open(path(name), encoding="utf-8") as f:
         data = json.load(f)
     if update_url:
         data["browser_specific_settings"]["gecko"]["update_url"] = https_url(update_url, "--update-url")
@@ -160,6 +166,30 @@ def add(z, name, data, compress=True):
         z.writestr(info, data, zipfile.ZIP_STORED)
 
 
+def write_xpi(out, data, files, content, fonts_dir=None, fonts=()):
+    """The XPI of the manifest data and the files (content(path) gives the bytes of a file)."""
+    os.makedirs(out, exist_ok=True)
+    xpi = os.path.join(out, f"{NAME}-{data['version']}.xpi")
+    with zipfile.ZipFile(xpi, "w") as z:
+        add(z, "manifest.json", (json.dumps(data, indent=2) + "\n").encode())
+        add(z, "LICENSE", read(path("..", "..", "LICENSE")))
+        for f in files:
+            add(z, f, content(f))
+        for f in fonts:
+            add(z, "msgstyle/fonts/" + f, read(os.path.join(fonts_dir, f)), compress=not f.endswith(".woff2"))
+    return xpi
+
+
+def build_space(args):
+    if args.default_server or args.library_folder or args.emoji_folder:
+        raise SystemExit("--space has no build settings: organisations set them with Thunderbird's policies")
+    print(f"emoji data: {build_emoji()} entries")
+    data = manifest(args.update_url, SPACE_MANIFEST)
+    files = shipped_files(SPACE_FOLDERS, SPACE_EXTRA)
+    xpi = write_xpi(args.out, data, files, lambda f: read(path(f)))
+    print(f"{xpi}: version {data['version']}, {len(files) + 2} files")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--default-server", default="")
@@ -167,21 +197,21 @@ def main():
     parser.add_argument("--emoji-folder", default="")
     parser.add_argument("--update-url", default="")
     parser.add_argument("--out", default=path("dist"))
+    parser.add_argument("--space", action="store_true")
     args = parser.parse_args()
+    if args.space:
+        build_space(args)
+        return
     config = config_module(args.default_server, args.library_folder, args.emoji_folder)
     print(f"emoji data: {build_emoji()} entries")
     data = manifest(args.update_url)
     fonts_dir, fonts = emoji_fonts()
     files = shipped_files()
-    os.makedirs(args.out, exist_ok=True)
-    xpi = os.path.join(args.out, f"{NAME}-{data['version']}.xpi")
-    with zipfile.ZipFile(xpi, "w") as z:
-        add(z, "manifest.json", (json.dumps(data, indent=2) + "\n").encode())
-        add(z, "LICENSE", read(path("..", "..", "LICENSE")))
-        for f in files:
-            add(z, f, config.encode() if f == "modules/talkConfig.sys.mjs" else read(path(f)))
-        for f in fonts:
-            add(z, "msgstyle/fonts/" + f, read(os.path.join(fonts_dir, f)), compress=not f.endswith(".woff2"))
+
+    def content(f):
+        return config.encode() if f == "modules/talkConfig.sys.mjs" else read(path(f))
+
+    xpi = write_xpi(args.out, data, files, content, fonts_dir, fonts)
     print(f"{xpi}: version {data['version']}, {len(files) + 2} files, {len(fonts)} fonts")
     settings = {"server": args.default_server, "library": args.library_folder, "emoji": args.emoji_folder}
     print("  organisation settings: " + ", ".join(f"{k} {v or '-'}" for k, v in settings.items()))

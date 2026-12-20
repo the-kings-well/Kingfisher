@@ -8,6 +8,7 @@ Thunderbird profile or a real server. The add-on comes from the working tree or 
 import glob
 import json
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -81,6 +82,26 @@ def certificate():
     )
 
 
+# Privacy: every host that Thunderbird contacts in the session (test_zz_only_the_server_is_contacted). Installed
+# before the account exists, so the first requests count too. The observer is found again by its marker.
+WATCH_HOSTS = """
+const watch = {
+  marker: "nctalk-e2e-hosts",
+  hosts: {},
+  observe(subject) {
+    try {
+      const uri = subject.QueryInterface(Ci.nsIChannel).URI;
+      const key = uri.scheme + "://" + uri.hostPort;
+      this.hosts[key] = (this.hosts[key] || 0) + 1;
+    } catch (e) {}
+  },
+};
+watch.wrappedJSObject = watch;
+Services.obs.addObserver(watch, "http-on-modify-request");
+resolve(true);
+"""
+
+
 WORKTREE = "worktree"  # the name of the working tree (changes that are not committed) where a git ref is asked
 
 
@@ -94,9 +115,10 @@ def commit_of(ref):
     return out.stdout.decode().strip()
 
 
-def build(out, ref=None, update_url=""):
+def build(out, ref=None, update_url="", space=False):
     """Build the XPI into `out`, with the fake server as the organisation server. ref: build the add-on of this
-    commit, else (also WORKTREE) the working tree. Returns the path of the XPI."""
+    commit, else (also WORKTREE) the working tree. space: the Space version (its organisation settings come from
+    the policies, see space.py). Returns the path of the XPI."""
     if ref == WORKTREE:
         ref = None
     src = ADDON
@@ -116,7 +138,8 @@ def build(out, ref=None, update_url=""):
                 shutil.copy(here, there)
     try:
         shutil.rmtree(out, ignore_errors=True)
-        args = ["--default-server", SERVER, "--emoji-folder", "Kingfisher/Emoji", "--out", out]
+        args = ["--space"] if space else ["--default-server", SERVER, "--emoji-folder", "Kingfisher/Emoji"]
+        args += ["--out", out]
         if update_url:
             args += ["--update-url", update_url]
         done = subprocess.run([sys.executable, "-I", os.path.join(src, "build.py"), *args], capture_output=True)
@@ -129,12 +152,14 @@ def build(out, ref=None, update_url=""):
     return xpi
 
 
-def make_profile(profile, xpi):
-    """A new profile with the add-on, the test prefs and no background traffic."""
+def make_profile(profile, xpi, prefs=None):
+    """A new profile with the add-on, the test prefs and no background traffic. prefs: more prefs {name: value}."""
     shutil.rmtree(profile, ignore_errors=True)
     os.makedirs(os.path.join(profile, "extensions"))
     shutil.copy(os.path.join(DEVTEST, "user.js"), profile)
     with open(os.path.join(profile, "user.js"), "a") as f:
+        for name, value in (prefs or {}).items():
+            f.write(f"user_pref({json.dumps(name)}, {json.dumps(value)});\n")
         # Google stickers and GIPHY: the fake server (the add-on reads these prefs only when they are set)
         f.write(f'user_pref("extensions.nctalk.test.stickerBase", "{SERVER}/_test/noto");\n')
         f.write(f'user_pref("extensions.nctalk.test.giphyBase", "{SERVER}/_test/giphy");\n')
@@ -257,3 +282,22 @@ def connect(session):
     if not result["connected"]:
         raise RuntimeError(f"the test account did not connect: {result}")
     return result
+
+
+def contacted_hosts(m):
+    """The hosts that Thunderbird contacted since WATCH_HOSTS: {"scheme://host:port": requests}, without Mozilla's own
+    services."""
+    hosts = m.js(
+        """
+const e = Services.obs.enumerateObservers("http-on-modify-request");
+let found = null;
+while (e.hasMoreElements()) {
+  const o = e.getNext();
+  if (o.wrappedJSObject?.marker === "nctalk-e2e-hosts") found = o.wrappedJSObject.hosts;
+}
+resolve(found);"""
+    )
+    if hosts is None:
+        raise RuntimeError("the request observer (WATCH_HOSTS) is not installed")
+    mozilla = re.compile(r"\.(mozilla\.(org|com|net)|firefox\.com|thunderbird\.net|mozaws\.net)(:\d+)?$")
+    return {h: n for h, n in hosts.items() if not mozilla.search(h)}

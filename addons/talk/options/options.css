@@ -1,0 +1,110 @@
+:root {
+  color-scheme: light dark;
+  --text: light-dark(#1c1b22, #fbfbfe);
+  --muted: light-dark(#5b5b66, #b0b0b8);
+  --line: light-dark(#d7d7db, #4a4a55);
+  --accent: light-dark(#0061e0, #00ddff);
+  --error: light-dark(#c50042, #ff9aa2);
+  --ok: light-dark(#017a40, #54ffbd);
+  font: menu;
+  font-size: 1rem;
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  background: light-dark(#f9f9fb, #1c1b22);
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+h1 {
+  font-size: 1.6rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+h2 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 2rem 0 0.5rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.hint {
+  color: var(--muted);
+  margin: 0 0 0.75rem;
+}
+
+.fields {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 22rem 1fr;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.row.check {
+  grid-template-columns: auto 1fr;
+  justify-content: start;
+}
+
+input:not([type="checkbox"]),
+select {
+  font: inherit;
+  padding: 0.3rem 0.45rem;
+  min-width: 0;
+}
+
+input:disabled,
+select:disabled {
+  opacity: 0.7;
+}
+
+.buttons {
+  margin-top: 1rem;
+  display: flex;
+  gap: 0.5rem;
+}
+
+button {
+  font: inherit;
+  padding: 0.35rem 1.1rem;
+}
+
+#state {
+  min-height: 1.4em;
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+}
+
+#state[data-state="connected"] {
+  color: var(--ok);
+}
+
+#state[data-state="error"],
+#state[data-state="problem"] {
+  color: var(--error);
+}
+
+@media (max-width: 40rem) {
+  .row {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
+}

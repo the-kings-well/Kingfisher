@@ -1,5 +1,6 @@
 // Lint rules for all add-ons. Thunderbird chrome code: ES modules (*.sys.mjs) with Mozilla globals. The core of an
-// add-on (core/*.mjs): web-standard modules.
+// add-on (core/*.mjs): web-standard modules. The WebExtension pages (background/, app/, options/): web-standard
+// modules with the WebExtension API.
 import js from "@eslint/js";
 import globals from "globals";
 import nounsanitized from "eslint-plugin-no-unsanitized";
@@ -79,6 +80,28 @@ export default [
             },
           ],
         },
+      ],
+    },
+  },
+  {
+    // The WebExtension pages of the Space version (background, Talk page, settings): browser globals and the
+    // WebExtension API, no chrome globals, no HTML from strings.
+    files: ["addons/*/background/**/*.mjs", "addons/*/app/**/*.mjs", "addons/*/options/**/*.mjs"],
+    plugins: { "no-unsanitized": nounsanitized },
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "module",
+      globals: { ...globals.browser, browser: "readonly", messenger: "readonly" },
+    },
+    rules: {
+      "no-unsanitized/method": "error",
+      "no-unsanitized/property": "error",
+      "no-restricted-globals": [
+        "error",
+        ...[...Object.keys(mozilla), "IMServices"].map(name => ({
+          name,
+          message: "Add-on pages have no chrome rights. Use the WebExtension API.",
+        })),
       ],
     },
   },

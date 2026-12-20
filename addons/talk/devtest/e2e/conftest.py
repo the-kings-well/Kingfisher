@@ -11,31 +11,23 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lab import ADDON, ADDON_ID, RUN, SERVER, FakeServer, Thunderbird, build, connect, make_profile, ports_free  # noqa: E402,F401
+from lab import (  # noqa: E402,F401
+    ADDON,
+    ADDON_ID,
+    RUN,
+    SERVER,
+    WATCH_HOSTS,
+    FakeServer,
+    Thunderbird,
+    build,
+    connect,
+    make_profile,
+    ports_free,
+)
 
 E2E = os.path.join(RUN, "e2e")
 PROFILE = os.path.join(E2E, "profile")
 UPDATE_URL = SERVER + "/_test/updates/updates.json"
-
-
-# Privacy: every host that Thunderbird contacts in the session (test_zz_only_the_server_is_contacted). Installed
-# before the account exists, so the first requests count too. The observer is found again by its marker.
-WATCH_HOSTS = """
-const watch = {
-  marker: "nctalk-e2e-hosts",
-  hosts: {},
-  observe(subject) {
-    try {
-      const uri = subject.QueryInterface(Ci.nsIChannel).URI;
-      const key = uri.scheme + "://" + uri.hostPort;
-      this.hosts[key] = (this.hosts[key] || 0) + 1;
-    } catch (e) {}
-  },
-};
-watch.wrappedJSObject = watch;
-Services.obs.addObserver(watch, "http-on-modify-request");
-resolve(true);
-"""
 
 
 @pytest.fixture(scope="session")

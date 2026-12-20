@@ -573,8 +573,8 @@ function toResponse(out) {
 /** The fetch() of the fake server. */
 async function serve(talk, input, init = {}) {
   const url = new URL(String(input));
-  if (url.protocol === "resource:") {
-    const file = new URL(url.pathname.replace(/^\/+/, ""), ADDON);
+  if (url.protocol === "resource:" || url.protocol === "file:") {
+    const file = url.protocol === "file:" ? url : new URL(url.pathname.replace(/^\/+/, ""), ADDON);
     return new Response(readFileSync(file), { status: 200 });
   }
   const raw = init.body;

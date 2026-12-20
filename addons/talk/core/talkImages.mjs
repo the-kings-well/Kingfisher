@@ -103,3 +103,31 @@ export class ImageService {
     return this.#userAvatars.get(key);
   }
 }
+
+/**
+ * Download an image from a public service (Google stickers, GIPHY). No cookies, no credentials, no referrer,
+ * no redirect to another host, at most maxBytes, and only image types.
+ *
+ * @returns {Promise<{bytes: Uint8Array, type: string}>}
+ */
+export async function fetchPublicImage(url, maxBytes = 2 * 1024 * 1024) {
+  const u = new URL(url);
+  if (u.protocol !== "https:") {
+    throw new Error("not https");
+  }
+  const res = await fetch(u, {
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
+    redirect: "error",
+  });
+  const type = (res.headers.get("Content-Type") || "").split(";")[0].trim();
+  if (!res.ok || !IMAGE_TYPES.has(type) || Number(res.headers.get("Content-Length") || 0) > maxBytes) {
+    throw new Error(`image not available (HTTP ${res.status})`);
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length > maxBytes) {
+    throw new Error("image too large");
+  }
+  return { bytes, type };
+}

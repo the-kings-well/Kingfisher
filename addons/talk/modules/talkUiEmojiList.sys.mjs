@@ -7,7 +7,7 @@
  * off screen is not laid out or painted (CSS content-visibility). The cells have no listeners of their own: one
  * click and one key listener on the grid serve all of them (data-emoji).
  */
-import { loadEmoji, searchEmoji } from "./talkEmoji.sys.mjs";
+import { loadEmoji, searchEmoji } from "../core/talkEmojiData.mjs";
 import { CAT_ICONS, HTML, cell, h, recentEmoji } from "./talkUiCommon.sys.mjs";
 import { customCells, customName, setEmojiFace } from "./talkUiCustomEmoji.sys.mjs";
 import { CUSTOM_EMOJI_PREF } from "../core/talkCustomEmoji.mjs";
