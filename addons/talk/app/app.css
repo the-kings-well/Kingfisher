@@ -13,6 +13,7 @@
   --card-bg: light-dark(#fff, #2a2c31);
   --card-border: light-dark(#d9dde3, #3a3d44);
   --card-accent: light-dark(#2f6fd6, #8ab4ff);
+  --nctalk-mono: "Cascadia Mono", Consolas, ui-monospace, Menlo, Monaco, "Noto Sans Mono", monospace;
   --nctalk-font:
     -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "Talk Emoji", "Noto Color Emoji", "Apple Color Emoji",
     "Segoe UI Emoji", sans-serif;
@@ -374,8 +375,13 @@ body {
   background: var(--chat-bg);
 }
 
-/* The input card floats on the chat background, as wide as the messages. */
-#composer > * {
+/* The input card floats on the chat background, as wide as the messages. It has three parts: the format row
+   (optional), the input box and the tools. Borders and corners make them look like one card. */
+#composer {
+  position: relative; /* the @ list is placed above the input box */
+}
+
+#composer > :is(.nctalk-format, .card-box, .nctalk-card-tools) {
   box-sizing: border-box;
   width: calc(100% - 32px);
   max-width: 860px;
@@ -389,6 +395,27 @@ body {
   padding: 4px 6px 0;
   border-bottom: none;
   border-radius: 10px 10px 0 0;
+}
+
+#composer > .nctalk-format {
+  display: flex;
+  gap: 2px;
+  margin-top: 6px;
+  padding: 3px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--card-border) 60%, transparent);
+  border-radius: 10px 10px 0 0;
+}
+
+#composer > .nctalk-format:not([hidden]) + .card-box {
+  margin-top: 0;
+  border-top: none;
+  border-radius: 0;
+}
+
+/* Files dragged over the conversation: the card shows where they go. */
+#composer[drop] > :is(.nctalk-format, .card-box, .nctalk-card-tools) {
+  border-color: var(--card-accent);
+  background: color-mix(in srgb, var(--card-accent) 16%, var(--card-bg));
 }
 
 #composer > .nctalk-card-tools {
@@ -406,18 +433,14 @@ body {
 }
 
 .nctalk-box {
-  display: block;
+  position: relative;
   box-sizing: border-box;
-  width: 100%;
   min-height: calc(1.45em + 8px);
   max-height: 40vh;
-  margin: 0;
   padding: 4px;
   overflow-y: auto;
-  resize: none;
-  border: none;
   outline: none;
-  background: transparent;
+  cursor: text;
   color: inherit;
   font-family: var(--nctalk-font);
   font-size: 14px;
@@ -425,9 +448,56 @@ body {
   overflow-wrap: anywhere;
 }
 
-.nctalk-box::placeholder {
-  color: inherit;
+.nctalk-box[empty]::before {
+  content: attr(data-placeholder);
+  position: absolute;
   opacity: 0.55;
+  pointer-events: none;
+}
+
+.nctalk-box :is(p, ul, ol, blockquote, pre) {
+  margin: 2px 0;
+}
+
+.nctalk-box :is(ul, ol) {
+  padding-inline-start: 22px;
+}
+
+.nctalk-box blockquote {
+  padding-inline-start: 8px;
+  border-inline-start: 3px solid color-mix(in srgb, currentColor 30%, transparent);
+  opacity: 0.9;
+}
+
+.nctalk-box :is(code, pre) {
+  font-family: var(--nctalk-mono);
+  font-size: 13px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-radius: 3px;
+}
+
+.nctalk-box code {
+  padding: 0 3px;
+}
+
+.nctalk-box pre {
+  padding: 4px 6px;
+  white-space: pre-wrap;
+}
+
+.nctalk-box a {
+  color: var(--card-accent);
+  text-decoration: underline;
+  cursor: text;
+}
+
+.nctalk-box-mention {
+  padding: 0 2px;
+  border-radius: 4px;
+  color: var(--card-accent);
+  background: color-mix(in srgb, var(--card-accent) 14%, transparent);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .nctalk-toolbar {
@@ -458,7 +528,8 @@ body {
   opacity: 0.75;
 }
 
-.nctalk-tool:is(:hover, :focus-visible) {
+.nctalk-tool:is(:hover, :focus-visible),
+.nctalk-tool[selected] {
   opacity: 1;
   background: color-mix(in srgb, currentColor 10%, transparent);
   outline: none;
@@ -488,6 +559,287 @@ body {
 
 .nctalk-icon.i-send {
   mask-image: url("../ui/icons/send.svg");
+}
+
+.nctalk-icon.i-format {
+  mask-image: url("../ui/icons/format.svg");
+}
+
+.nctalk-icon.i-attach {
+  mask-image: url("../ui/icons/attach.svg");
+}
+
+/* The format row: a format that is on at the cursor is selected. */
+.nctalk-fmt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 28px;
+  height: 26px;
+  margin: 0;
+  padding: 0 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  user-select: none;
+  opacity: 0.8;
+}
+
+.nctalk-fmt:is(:hover, :focus-visible) {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  outline: none;
+}
+
+.nctalk-fmt[selected] {
+  opacity: 1;
+  color: var(--card-accent);
+  background: color-mix(in srgb, var(--card-accent) 18%, transparent);
+}
+
+.nctalk-fmt > .nctalk-icon {
+  width: 18px;
+  height: 18px;
+  mask-size: 18px 18px;
+}
+
+.nctalk-icon.i-fmt-bold {
+  mask-image: url("../ui/icons/fmt-bold.svg");
+}
+
+.nctalk-icon.i-fmt-italic {
+  mask-image: url("../ui/icons/fmt-italic.svg");
+}
+
+.nctalk-icon.i-fmt-strike {
+  mask-image: url("../ui/icons/fmt-strike.svg");
+}
+
+.nctalk-icon.i-fmt-code {
+  mask-image: url("../ui/icons/fmt-code.svg");
+}
+
+.nctalk-icon.i-fmt-codeblock {
+  mask-image: url("../ui/icons/fmt-codeblock.svg");
+}
+
+.nctalk-icon.i-fmt-quote {
+  mask-image: url("../ui/icons/fmt-quote.svg");
+}
+
+.nctalk-icon.i-fmt-ul {
+  mask-image: url("../ui/icons/fmt-ul.svg");
+}
+
+.nctalk-icon.i-fmt-ol {
+  mask-image: url("../ui/icons/fmt-ol.svg");
+}
+
+.nctalk-icon.i-fmt-link {
+  mask-image: url("../ui/icons/fmt-link.svg");
+}
+
+/* The files of the card: a file is a chip with its name and size, a picture shows itself. */
+.nctalk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0 2px;
+}
+
+.nctalk-chips[hidden] {
+  display: none;
+}
+
+.nctalk-chips[busy] {
+  opacity: 0.6;
+}
+
+.nctalk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 280px;
+  padding: 3px 4px 3px 8px;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+  background: var(--chat-bg);
+  font-family: var(--nctalk-font);
+  font-size: 12px;
+}
+
+.nctalk-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nctalk-chip-size {
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.nctalk-chip-x {
+  padding: 0 4px;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.nctalk-chip-x:hover {
+  opacity: 1;
+}
+
+.nctalk-chip.nctalk-chip-pic {
+  position: relative;
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.nctalk-chip-pic > img {
+  display: block;
+  height: 96px;
+  max-width: 220px;
+  object-fit: contain;
+}
+
+.nctalk-chip-pic > .nctalk-chip-x {
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 4px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 11px;
+  line-height: 20px;
+  text-align: center;
+  opacity: 0.9;
+}
+
+/* The reply or the edit, above the input card. */
+.nctalk-reply-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: calc(100% - 32px);
+  max-width: 860px;
+  margin: 4px auto;
+  padding: 4px 8px;
+  border-inline-start: 3px solid #2f6fd6;
+  border-radius: 4px;
+  background: color-mix(in srgb, #2f6fd6 10%, transparent);
+  font-family: var(--nctalk-font);
+  font-size: 0.92em;
+}
+
+.nctalk-reply-banner[hidden] {
+  display: none;
+}
+
+.nctalk-reply-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nctalk-reply-close {
+  padding: 0 4px;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.nctalk-reply-close:hover {
+  opacity: 1;
+}
+
+/* The @ list above the input box. */
+.nctalk-mention-list {
+  position: absolute;
+  z-index: 10;
+  box-sizing: border-box;
+  width: 280px;
+  max-height: 290px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  background: var(--card-bg);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  font-family: var(--nctalk-font);
+  font-size: 13px;
+}
+
+.nctalk-mention-list[hidden] {
+  display: none;
+}
+
+.nctalk-mention {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.nctalk-mention[selected] {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.nctalk-mention-av {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.nctalk-mention-av.all {
+  color: #fff;
+  background: var(--card-accent);
+  font-size: 13px;
+}
+
+.nctalk-mention-av > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.nctalk-mention-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nctalk-mention-note {
+  margin-inline-start: auto;
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0.65;
 }
 
 /* The empty screen: the Kingfisher on its branch above the water, then the text. */
@@ -676,6 +1028,42 @@ body {
 }
 
 #confirm button {
+  min-width: 80px;
+  font: inherit;
+}
+
+/* The address of a link of the format row. */
+#link {
+  width: 420px;
+  max-width: calc(100vw - 40px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  background: var(--field);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+
+#link h2 {
+  margin: 0 0 8px;
+  font-size: 1.1em;
+}
+
+#linkInput {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 4px;
+  padding: 4px 6px;
+  font: inherit;
+}
+
+#link .buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+#link button {
   min-width: 80px;
   font: inherit;
 }

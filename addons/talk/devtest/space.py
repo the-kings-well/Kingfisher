@@ -231,13 +231,13 @@ resolve({ x: r.left, y: r.top });
         self.m.cmd("WebDriver:PerformActions", {"actions": actions})
         self.m.cmd("WebDriver:ReleaseActions", {})
 
-    def press(self, key):
-        """A real key press (WebDriver key value, for example "\\ue00c" for Escape) where the focus is."""
-        keys = {
-            "type": "key",
-            "id": "kb",
-            "actions": [{"type": "keyDown", "value": key}, {"type": "keyUp", "value": key}],
-        }
+    def press(self, key, mods=()):
+        """A real key press (WebDriver key value, for example "\\ue00c" for Escape) where the focus is. mods: the
+        keys that are held down during the press, for example ("\\ue009",) for Ctrl."""
+        actions = [{"type": "keyDown", "value": m} for m in mods]
+        actions += [{"type": "keyDown", "value": key}, {"type": "keyUp", "value": key}]
+        actions += [{"type": "keyUp", "value": m} for m in reversed(mods)]
+        keys = {"type": "key", "id": "kb", "actions": actions}
         self.m.cmd("Marionette:SetContext", {"value": "chrome"})
         self.m.cmd("WebDriver:PerformActions", {"actions": [keys]})
         self.m.cmd("WebDriver:ReleaseActions", {})

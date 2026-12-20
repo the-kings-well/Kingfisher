@@ -9,7 +9,7 @@ import { dialogs, focused } from "./lib/globals.mjs";
 import { message, ocs } from "./lib/talk.mjs";
 import { tickState } from "../modules/talkUiMessages.sys.mjs";
 import { TalkProtocol } from "../modules/talkProtocol.sys.mjs";
-import { editRefusal } from "../modules/talkAccount.sys.mjs";
+import { editRefusal } from "../core/talkConversation.mjs";
 
 const posted = (talk, token) =>
   talk.sent(`/chat/${token}`).filter(r => r.method === "POST" && !r.path.endsWith("/read"));

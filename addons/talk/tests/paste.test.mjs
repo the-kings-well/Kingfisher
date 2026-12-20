@@ -1,8 +1,8 @@
 // Paste into the input box: a picture goes into the card as a file; text stays text.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pastedName } from "../modules/talkUiComposer.sys.mjs";
-import { onlyPathsOf, pasteFiles } from "../modules/talkUiDrop.sys.mjs";
+import { onlyPathsOf, pastedName } from "../core/talkFiles.mjs";
+import { pasteFiles } from "../modules/talkUiDrop.sys.mjs";
 
 test("the name of a pasted picture", () => {
   const at = new Date(2026, 11, 16, 9, 5, 7);

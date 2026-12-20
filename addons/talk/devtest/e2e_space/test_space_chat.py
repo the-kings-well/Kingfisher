@@ -6,15 +6,13 @@ import json
 import os
 import time
 
-from common import push
+from common import DOWN, ENTER, ESCAPE, VIEW, open_chat, push
 from space import APP, OPTIONS
 
 HOSTILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tests")
 CHAT = "/ocs/v2.php/apps/spreed/api/v1/chat/"
-ENTER, ESCAPE, DOWN = "\ue007", "\ue00c", "\ue015"
 
-# Page script parts: the view document, and the tokens of a list section as the list shows them.
-VIEW = "const d = $('#view').contentDocument;\n"
+# Page script part: the tokens of a list section as the list shows them.
 LIST = 'const tokensOf = rank => [...w.document.querySelectorAll(`#list .item[data-rank="${rank}"]`)].map(r => r.dataset.token);\n'
 # A drag from one row to another with drag events. Returns {allowed, line}: the drop was accepted, the drop line.
 DRAG = """
@@ -49,13 +47,6 @@ return mine.map(b => ({ text: b.querySelector(".text").textContent, tick: b.quer
   head: !b.classList.contains("next"), block: [...d.querySelectorAll("#Chat > .msg")].indexOf(b.closest(".msg")) }));
 """
 )
-
-
-def open_chat(tb, token):
-    """A click on the row of the conversation. Waits for its messages."""
-    tb.click(APP, f'#list .item[data-token="{token}"]')
-    shown = "return w.document.body.dataset.chat === args[0] && !!d.querySelector('#Chat .msg, #Chat .status');"
-    assert tb.wait(APP, VIEW + shown, token), token
 
 
 def sort(tb, rank, title):
@@ -157,7 +148,7 @@ new d.defaultView.MutationObserver(seen).observe(d.body, { subtree: true, childL
     assert states[0] == "sending" and states[1] in ("sent", "read"), states
     mine = tb.page(APP, MINE, "Sent with Enter")
     assert [m["text"] for m in mine] == ["Sent with Enter"], mine
-    assert tb.page(APP, "return $('#input').value;") == ""
+    assert tb.page(APP, "return $('#input').textContent;") == ""
 
 
 def test_fast_sends_stay_in_your_block(tb):

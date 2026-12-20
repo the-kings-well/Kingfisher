@@ -2,8 +2,14 @@
 // Markdown that you type, and the keyboard shortcuts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blockShortcut, fenceOf, inlineShortcut, markdownOf, parseMarkdown } from "../core/talkRichText.mjs";
-import { shortcutOf } from "../modules/talkUiComposer.sys.mjs";
+import {
+  blockShortcut,
+  fenceOf,
+  inlineShortcut,
+  markdownOf,
+  parseMarkdown,
+  shortcutOf,
+} from "../core/talkRichText.mjs";
 import { E, boxOf, tagsOf } from "./lib/dom.mjs";
 
 const md = (...kids) => markdownOf(E("div", {}, ...kids));

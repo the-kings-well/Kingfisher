@@ -5,49 +5,19 @@
 import { attachMentions } from "./talkUiMention.sys.mjs";
 import { acceptFiles, pasteFiles } from "./talkUiDrop.sys.mjs";
 import { activeFormats, attachRichBox, formatBox } from "./talkUiRichBox.sys.mjs";
+import { FORMATS, shortcutLabel, shortcutOf } from "../core/talkRichText.mjs";
+import { ATTACH_MAX, PICTURE_EXT, attachName, sizeLabel } from "../core/talkFiles.mjs";
 import { MEDIA_MAX, mediaURL } from "./talkMedia.sys.mjs";
 import { diag, layoutReport } from "./talkDiag.sys.mjs";
 import { cell, h, signalOf, talkConvOf, watchActivity } from "./talkUiCommon.sys.mjs";
 import { updateCallBar } from "./talkUiCall.sys.mjs";
 import { log } from "./platformChrome.sys.mjs";
 
-const ATTACH_MAX = 100 * 1024 * 1024;
-
 function fireInput(input) {
   input.dispatchEvent(new input.ownerDocument.defaultView.Event("input", { bubbles: true }));
 }
 
-// [title, format (formatBox), shortcut]. The icon is ui/icons/fmt-<format>.svg. The shortcuts are the ones of Teams;
-// Ctrl+K stays Thunderbird's search.
-const FORMATS = [
-  ["Bold", "bold", "Ctrl+B"],
-  ["Italic", "italic", "Ctrl+I"],
-  ["Strikethrough", "strike", "Ctrl+Shift+X"],
-  ["Code", "code"],
-  ["Code block", "codeblock"],
-  ["Quote", "quote"],
-  ["Bulleted list", "ul"],
-  ["Numbered list", "ol"],
-  ["Link", "link"],
-];
-
-/** The shortcut of a key event, in the form of FORMATS ("Ctrl+Shift+X"). Cmd on macOS is Ctrl. */
-export function shortcutOf(event) {
-  const mac = globalThis.Services?.appinfo?.OS === "Darwin";
-  if (!(mac ? event.metaKey : event.ctrlKey) || event.altKey || !/^[a-z]$/i.test(event.key || "")) {
-    return "";
-  }
-  return `Ctrl+${event.shiftKey ? "Shift+" : ""}${event.key.toUpperCase()}`;
-}
-
-/** The text of a shortcut for this computer: "Cmd+B" on macOS. */
-function shortcutLabel(shortcut) {
-  return globalThis.Services?.appinfo?.OS === "Darwin" ? shortcut.replace(/^Ctrl\+/, "Cmd+") : shortcut;
-}
-
-function sizeLabel(n) {
-  return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} kB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
+const MAC = globalThis.Services?.appinfo?.OS === "Darwin";
 
 /**
  * One chip: a file (name and size), or a picture from the picker (the picture itself, as in Teams). While its
@@ -97,15 +67,6 @@ function pictureFile(att, changed) {
   return f;
 }
 
-const PICTURE_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
-
-/** A name for a pasted picture: the clipboard calls each one "image.png". */
-export function pastedName(type, now = new Date()) {
-  const p = n => String(n).padStart(2, "0");
-  const day = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
-  return `Pasted image ${day} ${p(now.getHours())}.${p(now.getMinutes())}.${p(now.getSeconds())}.${PICTURE_EXT[type] || "png"}`;
-}
-
 /**
  * Files from the clipboard or from a drop (DOM File objects) as attachments of a card: files.push, as 📎 does.
  * A picture shows itself in its chip (media cache: a chrome:// URL). changed(): the chips must be drawn again.
@@ -120,8 +81,7 @@ function addDomFiles(view, files, list, changed) {
       conv?.systemLine(`«${file.name}» is larger than 100 MB and was not attached.`, { error: true });
       continue;
     }
-    const generic = !file.name || /^image\.(png|jpe?g|gif|webp)$/i.test(file.name);
-    const name = generic && PICTURE_EXT[file.type] ? pastedName(file.type) : file.name || "file";
+    const name = attachName(file);
     const entry = { name, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()) };
     files.push(entry);
     n++;
@@ -213,7 +173,7 @@ function formatRow(box) {
     showActive(); // a format with no selection changes no text and no selection
   };
   for (const [title, kind, shortcut] of FORMATS) {
-    const name = shortcut ? `${title} (${shortcutLabel(shortcut)})` : title;
+    const name = shortcut ? `${title} (${shortcutLabel(shortcut, MAC)})` : title;
     const icon = h(doc, "span", { class: `nctalk-icon i-fmt-${kind}` });
     const button = cell(doc, `nctalk-fmt ${kind}`, name, () => apply(kind), [icon]);
     button.setAttribute("aria-label", name);
@@ -224,7 +184,7 @@ function formatRow(box) {
   box.addEventListener(
     "keydown",
     event => {
-      const shortcut = shortcutOf(event);
+      const shortcut = shortcutOf(event, MAC);
       const item = shortcut && FORMATS.find(f => f[2] === shortcut);
       if (item) {
         event.preventDefault();

@@ -22,25 +22,45 @@
         <div class="nctalk-call-bar" id="callBar"></div>
         <iframe id="view" src="view.html" title="Messages"></iframe>
         <div id="composer">
+          <div id="replyBanner" class="nctalk-reply-banner" hidden></div>
+          <div id="format" class="nctalk-format" role="toolbar" aria-label="Format" hidden></div>
           <div class="card-box">
-            <textarea
+            <div
               id="input"
               class="nctalk-box"
-              rows="1"
-              placeholder="Type a message"
+              contenteditable="true"
+              role="textbox"
+              aria-multiline="true"
               aria-label="Type a message"
+              data-placeholder="Type a message"
               spellcheck="true"
-            ></textarea>
+              empty
+            ></div>
           </div>
           <div class="nctalk-card-tools">
+            <div id="chips" class="nctalk-chips" hidden></div>
             <div class="nctalk-toolbar">
               <span class="nctalk-spacer"></span>
+              <button type="button" id="formatButton" class="nctalk-tool format" title="Format" aria-label="Format">
+                <span class="nctalk-icon i-format"></span>
+              </button>
+              <button
+                type="button"
+                id="attach"
+                class="nctalk-tool attach"
+                title="Attach files"
+                aria-label="Attach files"
+              >
+                <span class="nctalk-icon i-attach"></span>
+              </button>
               <span class="nctalk-tool-line"></span>
               <button type="button" id="send" class="nctalk-tool send" title="Send (Enter)" aria-label="Send">
                 <span class="nctalk-icon i-send"></span>
               </button>
             </div>
           </div>
+          <input type="file" id="filePicker" multiple hidden />
+          <div id="mentionList" class="nctalk-mention-list" role="listbox" hidden></div>
         </div>
       </section>
       <section id="noConvScreen">
@@ -79,6 +99,17 @@
         <p id="joinNote" role="status"></p>
         <div class="buttons">
           <button value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="link" aria-labelledby="linkTitle">
+      <form method="dialog">
+        <h2 id="linkTitle">Link</h2>
+        <label for="linkInput">Address of the link (https://…):</label>
+        <input id="linkInput" type="text" autocomplete="off" spellcheck="false" />
+        <div class="buttons">
+          <button value="cancel">Cancel</button>
+          <button value="ok" id="linkOk">OK</button>
         </div>
       </form>
     </dialog>

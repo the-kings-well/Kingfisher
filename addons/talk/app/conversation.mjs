@@ -1,5 +1,6 @@
 /*
- * The conversation of the Talk page: the messages in the view (app/view.html) and the input card. The view has the
+ * The conversation of the Talk page: the messages in the view (app/view.html) and the input card
+ * (app/composer.mjs). The view has the
  * elements and classes of the message view of the Chat tab, so that msgstyle/main.css applies:
  *
  * - A message: <div class="msg message incoming|outgoing delayed nick" data-remote-id>, with .av (the avatar) and
@@ -21,7 +22,8 @@ const TICKS = {
   read: ["✓✓", "Read"],
   failed: ["!", "Not sent. Right-click the line below the message to retry."],
 };
-const MENU_KINDS = new Set(["retry", "copy", "more"]);
+const MENU_KINDS = new Set(["retry", "reply", "edit", "delete", "copy", "more"]);
+const LINE_PX = 40; // ArrowUp and ArrowDown in the empty input box scroll the messages this far
 const OPEN_EXTERNAL = /^(https?|ftp):/i;
 
 const pad = n => String(n).padStart(2, "0");
@@ -83,7 +85,7 @@ export class ConversationView {
   #session;
   #menu;
   #confirm;
-  #input;
+  #composer;
   #onEscape;
   #conv = null;
   #offs = [];
@@ -91,21 +93,17 @@ export class ConversationView {
   #roots = new Map(); // rid -> root element (.msg, .bubble.next or .status)
   #last = null; // {entry, block}: the last entry and the .msg block of the last message
   #lastDay = null; // {key, entry}: the day of the last message with a separator
-  #drafts = new Map(); // conversation key -> the text in the input box
   #today = "";
+  #atEnd = true; // the view shows the newest message: it stays there when the view gets smaller
 
-  /** confirm(title, body): Promise<boolean>. onEscape(): close the conversation. */
-  constructor({ frame, session, menu, confirm, input, sendButton, onEscape }) {
+  /** confirm(title, body): Promise<boolean>. composer: the input card. onEscape(): close the conversation. */
+  constructor({ frame, session, menu, confirm, composer, onEscape }) {
     this.#frame = frame;
     this.#session = session;
     this.#menu = menu;
     this.#confirm = confirm;
-    this.#input = input;
+    this.#composer = composer;
     this.#onEscape = onEscape;
-    input.addEventListener("keydown", e => this.#key(e));
-    input.addEventListener("input", () => this.#grow());
-    input.addEventListener("contextmenu", () => this.#menu.hide());
-    sendButton.addEventListener("click", () => this.#send());
     document.addEventListener("visibilitychange", () => this.#displayed());
   }
 
@@ -116,6 +114,7 @@ export class ConversationView {
       await new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
     }
     this.#doc = frame.contentDocument;
+    this.#composer.acceptDrops(this.#doc);
     this.#doc.addEventListener("contextmenu", e => this.#contextMenu(e));
     this.#doc.addEventListener("click", e => this.#click(e));
     this.#doc.addEventListener("keydown", e => {
@@ -123,6 +122,10 @@ export class ConversationView {
         this.#onEscape();
       }
     });
+    // The input card grows (more lines, the format row, files, the reply): the newest message stays in view.
+    const win = this.#doc.defaultView;
+    win.addEventListener("scroll", () => (this.#atEnd = this.#atBottom()));
+    win.addEventListener("resize", () => this.#atEnd && this.#scrollToBottom());
   }
 
   get conversation() {
@@ -143,8 +146,7 @@ export class ConversationView {
     on("remove", rid => this.#remove(rid));
     on("ticks", () => this.#ticks());
     this.#renderAll();
-    this.#input.value = this.#drafts.get(conv.key) || "";
-    this.#grow();
+    this.#composer.show(conv);
   }
 
   /** No conversation in the view. The text in the input box stays for the next show. */
@@ -154,14 +156,26 @@ export class ConversationView {
       return;
     }
     this.#offs.splice(0).forEach(off => off());
-    this.#drafts.set(conv.key, this.#input.value);
+    this.#composer.hide();
     conv.close();
     this.#conv = null;
     this.#clear();
   }
 
   focusInput() {
-    this.#input.focus();
+    this.#composer.focus();
+  }
+
+  /** A scroll key of the empty input box: the messages scroll. */
+  scrollKey(key) {
+    const s = this.#scroller;
+    const page = Math.max(s.clientHeight - LINE_PX, LINE_PX);
+    const by = { PageUp: -page, PageDown: page, ArrowUp: -LINE_PX, ArrowDown: LINE_PX }[key];
+    if (by) {
+      s.scrollBy({ top: by });
+    } else {
+      s.scrollTop = key === "Home" ? 0 : s.scrollHeight;
+    }
   }
 
   // --- drawing ---
@@ -199,6 +213,7 @@ export class ConversationView {
   #scrollToBottom() {
     const s = this.#scroller;
     s.scrollTop = s.scrollHeight;
+    this.#atEnd = true;
   }
 
   #add(entry) {
@@ -448,7 +463,7 @@ export class ConversationView {
     const root = e.target.closest?.("[data-remote-id]");
     const entry = root ? conv.entry(root.dataset.remoteId) : null;
     const items = conv
-      .actionsFor(entry)
+      .actionsFor(entry, { confirm: this.#confirm })
       .filter(a => MENU_KINDS.has(a.kind))
       .map(a => ({
         id: a.kind,
@@ -468,35 +483,5 @@ export class ConversationView {
     }
     e.preventDefault();
     browser.windows.openDefaultBrowser(a.href).catch(() => {});
-  }
-
-  // --- the input card ---
-
-  #grow() {
-    const input = this.#input;
-    input.style.height = "auto";
-    input.style.height = `${input.scrollHeight}px`;
-  }
-
-  #key(e) {
-    if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
-      e.preventDefault();
-      this.#send();
-    } else if (e.key === "Escape" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      e.preventDefault();
-      this.#onEscape();
-    }
-  }
-
-  #send() {
-    const conv = this.#conv;
-    const text = this.#input.value.replace(/\s+$/, "");
-    if (!conv || !text.trim()) {
-      return;
-    }
-    this.#input.value = "";
-    this.#drafts.delete(conv.key);
-    this.#grow();
-    conv.send(text, { confirm: this.#confirm }).catch(e => this.#session.log.error("send", e));
   }
 }

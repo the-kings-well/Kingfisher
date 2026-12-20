@@ -1,6 +1,7 @@
 /*
  * Your files on the server: attachments (private folder, privacy check, no overwrite), the shares into a room, the
- * pictures that you sent (kept in memory), and the sticker/GIF library.
+ * pictures that you sent (kept in memory), and the sticker/GIF library. The names and checks of the files that you
+ * paste or drop into the input card.
  * FileService: one for each connection of an account (TalkAccount.files).
  */
 import { TalkError, davPath } from "./talkApi.mjs";
@@ -59,6 +60,59 @@ export function numbered(name, n) {
   }
   const dot = name.lastIndexOf(".");
   return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`;
+}
+
+/** The extension of a picture type that the input card shows as a picture. */
+export const PICTURE_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
+
+/** A name for a pasted picture: the clipboard calls each one "image.png". */
+export function pastedName(type, now = new Date()) {
+  const p = n => String(n).padStart(2, "0");
+  const day = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+  return `Pasted image ${day} ${p(now.getHours())}.${p(now.getMinutes())}.${p(now.getSeconds())}.${PICTURE_EXT[type] || "png"}`;
+}
+
+/** The name of a pasted or dropped file: a picture with the clipboard's name gets a name with the time. */
+export function attachName(file, now = new Date()) {
+  const generic = !file.name || /^image\.(png|jpe?g|gif|webp)$/i.test(file.name);
+  return generic && PICTURE_EXT[file.type] ? pastedName(file.type, now) : file.name || "file";
+}
+
+/** "12 kB", "3.4 MB". */
+export function sizeLabel(n) {
+  return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} kB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** True when text is only the paths or file:// addresses of the files (a file manager copies them with the files). */
+export function onlyPathsOf(text, files) {
+  const name = line => {
+    const last = line.replace(/\/+$/, "").split("/").pop();
+    try {
+      return decodeURIComponent(last);
+    } catch {
+      return last;
+    }
+  };
+  const lines = String(text)
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean);
+  return lines.every(
+    l => /^(file:\/\/|\/|[A-Za-z]:\\)/.test(l) && files.some(f => f.name === name(l.replace(/\\/g, "/"))),
+  );
+}
+
+/**
+ * True when the text of a paste only names the pasted files: nothing, their paths, or the addresses and <img> tags
+ * that a browser or an image viewer copies with a picture. Then the paste gives the files, else the text.
+ */
+export function onlyNamesFiles(text, files) {
+  const words = String(text)
+    .replace(/<(img|meta)\b[^>]*>/gi, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const address = w => /^(https?:|file:|data:|\/[^/\s])/i.test(w);
+  return words.every(address) || onlyPathsOf(text, files);
 }
 
 export const LIBRARY_TTL = 2 * 60 * 1000;

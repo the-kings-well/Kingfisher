@@ -389,7 +389,7 @@ function chatRoutes(talk) {
           return json(404, null);
         }
         m.message = req.body?.message;
-        m.lastEditTime = Math.floor(Date.now() / 1000);
+        m.lastEditTimestamp = Math.floor(Date.now() / 1000);
         return json(200, { ...clone(m), parent: clone(m) });
       },
     ],

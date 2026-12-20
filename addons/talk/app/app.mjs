@@ -3,6 +3,7 @@
  * Kingfisher when no conversation is open, and the "New conversation" dialog (app/join.mjs). Escape closes the
  * conversation. A notification click opens its conversation (data-chat on the body: the open conversation).
  */
+import { Composer } from "./composer.mjs";
 import { ConversationView } from "./conversation.mjs";
 import { backgroundApp } from "./dom.mjs";
 import { JoinDialog } from "./join.mjs";
@@ -24,13 +25,31 @@ const list = new ConversationList({
   menu,
   onOpen: (token, click) => openChat(token, { focus: click }),
 });
+const composer = new Composer({
+  root: $("composer"),
+  els: {
+    banner: $("replyBanner"),
+    format: $("format"),
+    input: $("input"),
+    chips: $("chips"),
+    formatButton: $("formatButton"),
+    attachButton: $("attach"),
+    sendButton: $("send"),
+    picker: $("filePicker"),
+    mentionList: $("mentionList"),
+  },
+  session,
+  confirm,
+  askLink,
+  menu,
+  onScrollKey: key => view.scrollKey(key),
+});
 const view = new ConversationView({
   frame: $("view"),
   session,
   menu,
   confirm,
-  input: $("input"),
-  sendButton: $("send"),
+  composer,
   onEscape: () => closeChat(),
 });
 await view.ready();
@@ -46,17 +65,39 @@ const join = new JoinDialog({
   },
 });
 
-/** The question before a send: true for "Send". */
+/** The question before a send, an edit or a delete: true for the button with the first word of the title. */
 function confirm(title, body) {
   const dialog = $("confirm");
   $("confirmTitle").textContent = title;
   $("confirmBody").textContent = body;
+  $("confirmOk").textContent = title.split(" ")[0];
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise(resolve =>
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true }),
   );
 }
+
+/** The address of a link of the format row: the text of the field after OK, else "". */
+function askLink(value) {
+  const dialog = $("link");
+  const input = $("linkInput");
+  input.value = value;
+  dialog.returnValue = "";
+  dialog.showModal();
+  input.select();
+  return new Promise(resolve =>
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok" ? input.value : ""), { once: true }),
+  );
+}
+
+// Enter in the address field: OK (the first button of the form is Cancel).
+$("linkInput").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    $("link").close("ok");
+  }
+});
 
 // --- the empty screen ---
 
@@ -193,7 +234,8 @@ function setupSplitter() {
 // Escape that nothing else used closes the conversation; the focus goes to the list.
 document.addEventListener("keydown", e => {
   const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
-  if (e.key === "Escape" && plain && !e.defaultPrevented && !$("confirm").open && e.target.closest?.("#panel")) {
+  const dialog = document.querySelector("dialog[open]");
+  if (e.key === "Escape" && plain && !e.defaultPrevented && !dialog && e.target.closest?.("#panel")) {
     closeChat();
   }
 });

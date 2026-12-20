@@ -259,6 +259,7 @@ SPACE_KEYS = {
     "call-bar": ("page", ".nctalk-call-bar"),
     "composer": ("page", "#composer > .card-box"),
     "composer-tools": ("page", "#composer > .nctalk-card-tools"),
+    "format-row": ("page", "#composer > .nctalk-format"),
     "list-splitter": ("page", "#listSplitter"),
     "day": ("view", ".nctalk-day"),
     "message": ("view", "#Chat .msg"),
@@ -295,7 +296,8 @@ for (const [name, [where, sel]] of Object.entries(keys)) {
 return layout;
 """
 
-# name -> page script. Each starts from the state that the last one left.
+# name -> page script, and the element that gets a real click before it (the focus of the page), or None. Each
+# starts from the state that the last one left.
 SPACE_STATES = [
     (
         "empty",
@@ -324,6 +326,7 @@ await w.document.fonts.ready;
 await sleep(300);
 return !$("#noConvScreen").hidden;
 """,
+        None,
     ),
     (
         "list",
@@ -332,6 +335,7 @@ $("#list").scrollTop = 1e9;
 await sleep(300);
 return true;
 """,
+        None,
     ),
     (
         "chat",
@@ -348,6 +352,17 @@ view.scrollingElement.scrollTop = 1e9;
 await sleep(300);
 return w.document.body.dataset.chat === args[0];
 """,
+        None,
+    ),
+    (
+        "composer",
+        """
+w.document.execCommand("insertText", false, "A draft with the format row");
+if (!$("#formatButton").hasAttribute("selected")) $("#formatButton").click();
+await sleep(400);
+return !$("#format").hidden && w.document.activeElement.id === "input";
+""",
+        "#input",
     ),
 ]
 
@@ -627,7 +642,9 @@ def record_space(ref):
         sp.close_tab(OPTIONS)
         sp.chrome(f"win.resizeTo({WIDTH}, {HEIGHT}); await sleep(800); resolve(true);")
         sp.open_space()
-        for name, script in SPACE_STATES:
+        for name, script, click in SPACE_STATES:
+            if click:
+                sp.click(APP, click)
             if not sp.page(APP, script, BENCH_ROOM, timeout=60000):
                 raise RuntimeError(f"state {name}: the setup did not reach the state")
             st = sp.chrome(CAPTURE, "main", {}, SPACE_MASKS, [])

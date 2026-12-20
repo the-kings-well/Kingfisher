@@ -3,7 +3,7 @@
  * box (a DOM tree) as Markdown. parseMarkdown() makes a tree from Markdown, which the box shows (talkUiRichBox).
  * Both use the same subset: bold, italic, strikethrough, code, code blocks (with a language), quotes, lists, links
  * and mentions. inlineShortcut(), blockShortcut() and fenceOf() find the Markdown that you type, so that the box
- * can format it at once.
+ * can format it at once. FORMATS and shortcutOf() are the formats of the format row and their shortcuts.
  * The module has no DOM, so that the unit tests can run it without Thunderbird.
  */
 
@@ -334,4 +334,33 @@ export function blockShortcut(lineBefore) {
 export function fenceOf(line) {
   const m = /^```(.*)$/.exec(cleanText(line).trim());
   return m && (!m[1] || CODE_LANGUAGE.test(m[1])) ? m[1] : null;
+}
+
+/**
+ * The formats of the format row: [title, kind, shortcut]. The kind is the command of the input box and the icon
+ * (ui/icons/fmt-<kind>.svg). The shortcuts are the ones of Teams; Ctrl+K stays Thunderbird's search.
+ */
+export const FORMATS = [
+  ["Bold", "bold", "Ctrl+B"],
+  ["Italic", "italic", "Ctrl+I"],
+  ["Strikethrough", "strike", "Ctrl+Shift+X"],
+  ["Code", "code"],
+  ["Code block", "codeblock"],
+  ["Quote", "quote"],
+  ["Bulleted list", "ul"],
+  ["Numbered list", "ol"],
+  ["Link", "link"],
+];
+
+/** The shortcut of a key event, in the form of FORMATS ("Ctrl+Shift+X"), or "". mac: Cmd is Ctrl. */
+export function shortcutOf(event, mac = false) {
+  if (!(mac ? event.metaKey : event.ctrlKey) || event.altKey || !/^[a-z]$/i.test(event.key || "")) {
+    return "";
+  }
+  return `Ctrl+${event.shiftKey ? "Shift+" : ""}${event.key.toUpperCase()}`;
+}
+
+/** The text of a shortcut for the computer: "Cmd+B" on macOS. */
+export function shortcutLabel(shortcut, mac = false) {
+  return mac ? shortcut.replace(/^Ctrl\+/, "Cmd+") : shortcut;
 }

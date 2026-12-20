@@ -40,6 +40,7 @@ import { MentionService, editDraft, mentionText } from "../core/talkMentions.mjs
 import { PushService } from "../core/talkPush.mjs";
 import { CallService } from "./talkCall.sys.mjs";
 import { EventService } from "../core/talkEvents.mjs";
+import { EDIT_MAX_AGE_S, editRefusal } from "../core/talkConversation.mjs";
 import { TalkSync, isHidden, isOneToOne, isThreadReply, lastIdOf, sameId, threadOf } from "../core/talkSync.mjs";
 export { folderPrivacy, safeFileName } from "../core/talkFiles.mjs";
 import * as fmt from "../core/talkFormat.mjs";
@@ -61,23 +62,7 @@ const HISTORY_MAX = 1000;
 const SYSTEM_WHO = "Talk";
 const ACTIVE_MS = 10 * 60 * 1000; // a conversation stays "active" (long-polled) this long after use
 const ACTIVE_NOTE_MS = 30 * 1000;
-const EDIT_MAX_AGE_S = 24 * 3600; // Talk refuses edits of older messages
 const PENDING_PICTURE_MS = 60 * 1000; // a picture on its way: its local copy goes when the server's copy is not seen
-
-/** The reason why Talk refused an edit, from its answer ({error: "age"} and others). */
-export function editRefusal(e) {
-  const reasons = {
-    age: "Talk allows edits only for 24 hours.",
-    message: "Talk cannot edit this message.",
-  };
-  if (e?.status === 403) {
-    return "you can edit only your own messages.";
-  }
-  if (e?.status === 413) {
-    return "the text is too long.";
-  }
-  return reasons[e?.data?.error] || e?.message || "unknown error.";
-}
 
 const typeName = type =>
   ({ 1: "one-to-one", 2: "group", 3: "public", 4: "Talk updates", 5: "former one-to-one", 6: "note to self" })[type] ||

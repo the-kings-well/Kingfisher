@@ -53,6 +53,7 @@ NOTIF_IDS = itertools.count(1)  # ids only grow, also when notifications are rem
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MENTIONS_SENT = []  # messages with mentions that the add-on sent (e2e: /_test/mentions)
 EDITS = []  # edits that the add-on saved (e2e: /_test/edits)
+DELETES = []  # messages that the add-on deleted (e2e: /_test/deletes)
 EVENTS = []  # calendar events of "me", as the DAV app lists them (e2e: /_test/events)
 FAILS = []  # requests that fail (e2e: /_test/fail): {method, path, status, count}
 BIG_ROOM = 1200  # messages in "Big Room"
@@ -816,6 +817,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, raw=json.dumps(MENTIONS_SENT[-20:]).encode())
         if p == "/_test/edits":
             return self.send(200, raw=json.dumps(EDITS[-20:]).encode())
+        if p == "/_test/deletes":
+            return self.send(200, raw=json.dumps(DELETES[-20:]).encode())
         if p == "/_test/fail" and m == "POST":
             b = self.body()
             FAILS.append(
@@ -832,6 +835,7 @@ class H(BaseHTTPRequestHandler):
             REQLOG.clear()
             MENTIONS_SENT.clear()
             EDITS.clear()
+            DELETES.clear()
             return self.send(200, {"ok": True})
         if p == "/_test/log":
             return self.send(200, raw=json.dumps(REQLOG[-int(q.get("n", 500)) :]).encode())
@@ -1003,6 +1007,8 @@ class H(BaseHTTPRequestHandler):
             return self.mentions(parts[-2], q)
         if p.startswith(SP1 + "/chat/") and len(parts) == 10 and m == "PUT":
             return self.edit(parts[-2], parts[-1])
+        if p.startswith(SP1 + "/chat/") and len(parts) == 10 and m == "DELETE":
+            return self.delete(parts[-2], parts[-1])
         if p.startswith(SP1 + "/chat/") and len(parts) == 9:
             tok = parts[-1]
             if tok not in S.msgs:
@@ -1101,6 +1107,19 @@ class H(BaseHTTPRequestHandler):
         msg.update(message=text, messageParameters=params or [], lastEditTimestamp=NOW(), lastEditActorId="me")
         EDITS.append({"token": tok, "id": msg["id"], "message": text, "params": params})
         S.post(tok, "me", "You edited a message", reply_to=msg["id"], system="message_edited")
+        return self.send(200, S.message(tok, S.msgs[tok][-1]))
+
+    def delete(self, tok, mid):
+        """Talk's delete: only your own message. The answer is the "message_deleted" system message with the
+        deleted message as its parent."""
+        msg = next((x for x in S.msgs.get(tok, []) if str(x["id"]) == mid), None)
+        if msg is None:
+            return self.send(404, None)
+        if msg["actorId"] != "me" or msg["systemMessage"]:
+            return self.send(403, None)
+        msg.update(message="Message deleted by you", messageType="comment_deleted", messageParameters=[])
+        DELETES.append({"token": tok, "id": msg["id"]})
+        S.post(tok, "me", "You deleted a message", reply_to=msg["id"], system="message_deleted")
         return self.send(200, S.message(tok, S.msgs[tok][-1]))
 
     def mentions(self, tok, q):

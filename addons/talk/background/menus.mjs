@@ -9,6 +9,9 @@ export const MENU_ITEMS = [
   ["sort-name", "Sort by name", "radio"],
   ["sort-custom", "Custom order", "radio"],
   ["retry", "Retry sending"],
+  ["reply", "Reply"],
+  ["edit", "Edit message"],
+  ["delete", "Delete message…"],
   ["copy", "Copy text"],
   ["more", "Load older messages"],
 ];

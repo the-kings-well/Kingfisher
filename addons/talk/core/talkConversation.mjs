@@ -12,13 +12,14 @@
  * - Your message on its way: a message entry with pending: "sending" or "failed" (rid "p<referenceId>").
  * - The start mark: a line with rid "nctalk-start" (msgstyle/main.css shows the Kingfisher on it).
  *
- * Events (on(type, fn)): reset (), add (entry), update (entry), remove (rid), ticks (), title ().
- * Nothing here logs message text.
+ * Events (on(type, fn)): reset (), add (entry), update (entry), remove (rid), ticks (), title (), reply (), edit ().
+ * Nothing here logs message text or file names.
  */
 import { ROOM_TYPE as T, TOKEN_RE, randomReferenceId } from "./talkApi.mjs";
 import { Emitter } from "./talkEmitter.mjs";
 import * as fmt from "./talkFormat.mjs";
-import { mentionText } from "./talkMentions.mjs";
+import { ATTACH_MAX, safeFileName } from "./talkFiles.mjs";
+import { editDraft, mentionText } from "./talkMentions.mjs";
 import { messageTree, roomName } from "./talkMessageTree.mjs";
 import { isHidden, isOneToOne, isThreadReply, sameId, threadOf } from "./talkSync.mjs";
 
@@ -28,6 +29,7 @@ const CACHE_MAX = 500;
 const SEEN_MAX = 3000;
 const READ_DELAY_MS = 1500;
 const DELAYED_MS = 120000; // a message older than this when it arrives is history (class "delayed")
+export const EDIT_MAX_AGE_S = 24 * 3600; // Talk refuses edits of older messages
 
 let localIds = 0;
 
@@ -43,6 +45,21 @@ function aliasOf(m) {
     return `${alias} (guest)`;
   }
   return m.actorType === "federated_users" ? `${alias} (federated)` : alias;
+}
+
+/** The reason why Talk refused an edit, from its answer ({error: "age"} and others). */
+export function editRefusal(e) {
+  const reasons = {
+    age: "Talk allows edits only for 24 hours.",
+    message: "Talk cannot edit this message.",
+  };
+  if (e?.status === 403) {
+    return "you can edit only your own messages.";
+  }
+  if (e?.status === 413) {
+    return "the text is too long.";
+  }
+  return reasons[e?.data?.error] || e?.message || "unknown error.";
 }
 
 /** Keep at most max entries in a map: the oldest go first. */
@@ -71,6 +88,8 @@ export class Conversation extends Emitter {
   replyTo = null;
   /** The people you picked in the @ list for the next message. */
   pickedMentions = [];
+  /** The edit of your message in the input box: {id, text, mentions} (editDraft), or null. */
+  editing = null;
 
   #session;
   #byRid = new Map();
@@ -83,6 +102,7 @@ export class Conversation extends Emitter {
   #loading = null;
   #displayedMax = 0;
   #readTimer = null;
+  #posting = Promise.resolve(); // Talk numbers the messages in the order they arrive: one post after the other
 
   constructor(session, room, threadId = 0, threadTitle = "") {
     super((type, e) => session.log.error(`${type} handler`, e));
@@ -546,7 +566,13 @@ export class Conversation extends Emitter {
   }
 
   /** @returns {Promise<boolean>} true when Talk accepted the message */
-  async #post(text, referenceId, replyTo = 0) {
+  #post(text, referenceId, replyTo = 0) {
+    const result = this.#posting.then(() => this.#postNow(text, referenceId, replyTo));
+    this.#posting = result.catch(() => {});
+    return result;
+  }
+
+  async #postNow(text, referenceId, replyTo) {
     const session = this.#session;
     try {
       const posted = await session.sync.post(this.token, {
@@ -614,9 +640,9 @@ export class Conversation extends Emitter {
 
   /**
    * The actions of the context menu of an entry: [{kind, label, run}]. Only the kinds that the page offers are
-   * shown there.
+   * shown there. confirm(title, body): the page asks you (delete).
    */
-  actionsFor(entry) {
+  actionsFor(entry, { confirm } = {}) {
     if (!this.#session.connected) {
       return [];
     }
@@ -628,11 +654,192 @@ export class Conversation extends Emitter {
     if (!message || message.deleted) {
       return more;
     }
-    const actions = [];
+    const id = message.id;
+    const actions = [{ kind: "reply", label: "Reply", run: () => this.setReply(id) }];
+    if (message.own) {
+      if (this.canEdit(message)) {
+        actions.push({ kind: "edit", label: "Edit message", run: () => this.startEdit(id) });
+      }
+      actions.push({ kind: "delete", label: "Delete message…", run: () => this.deleteMessage(id, { confirm }) });
+    }
     if (message.plain) {
       actions.push({ kind: "copy", label: "Copy text", text: message.plain });
     }
     return actions.concat(more);
+  }
+
+  // --- the edit of your own message: in the input box, Enter saves, Escape cancels ---
+
+  /**
+   * Talk's rules for an edit: your own message with a text that the input box can show, at most 24 hours old
+   * (Note to self: any age, if the server has the feature).
+   */
+  canEdit(message) {
+    const features = this.#session.features;
+    const room = this.#session.rooms.get(this.token) || this.room;
+    const age = Date.now() / 1000 - (message?.time || 0);
+    const noLimit = room?.type === T.NOTE_TO_SELF && features.has("edit-messages-note-to-self");
+    return (
+      !!message?.own &&
+      !message.deleted &&
+      features.has("edit-messages") &&
+      (age < EDIT_MAX_AGE_S || noLimit) &&
+      editDraft(message.raw, message.params) !== null
+    );
+  }
+
+  /** Start the edit of message `id`: the input box shows its text (editing). */
+  startEdit(id) {
+    const message = this.#cache.get(id);
+    const draft = message && this.canEdit(message) ? editDraft(message.raw, message.params) : null;
+    if (!draft) {
+      return false;
+    }
+    this.clearReply();
+    this.editing = { id, ...draft };
+    this.emit("edit");
+    return true;
+  }
+
+  endEdit() {
+    if (this.editing) {
+      this.editing = null;
+      this.emit("edit");
+    }
+  }
+
+  /**
+   * Save the edit with the text of the input box. mentions: the people in the text (the @ list and editDraft).
+   * confirm(title, body): the page asks you (a secret, text from another conversation).
+   *
+   * @returns {Promise<boolean>} true when the edit is done (saved, or no change): the edit ends
+   */
+  async saveEdit(newText, mentions, { confirm }) {
+    const id = this.editing?.id;
+    const session = this.#session;
+    const blocked = session.guard(this) || (Number.isSafeInteger(id) && id > 0 ? null : "invalid message id.");
+    if (blocked) {
+      this.systemLine(`Not edited: ${blocked}`, { error: true });
+      return false;
+    }
+    const message = this.#cache.get(id);
+    const typed = String(newText ?? "").trim();
+    if (!message || !typed) {
+      return false;
+    }
+    if (typed === editDraft(message.raw, message.params)?.text.trim()) {
+      this.endEdit();
+      return true;
+    }
+    const text = mentionText(typed, mentions);
+    if (!(await session.checkEdit(this, text, confirm))) {
+      return false;
+    }
+    try {
+      await session.sync.edit(this.token, id, text);
+    } catch (e) {
+      session.log.warn(`edit ${this.token}/${id}`, e);
+      this.systemLine(`Not edited: ${editRefusal(e)}`, { error: true });
+      return false;
+    }
+    if (this.editing?.id === id) {
+      this.endEdit();
+    }
+    return true;
+  }
+
+  /** Delete your message `id` for everyone, after the question. */
+  async deleteMessage(id, { confirm }) {
+    const session = this.#session;
+    const blocked = session.guard(this) || (Number.isSafeInteger(id) && id > 0 ? null : "invalid message id.");
+    if (blocked) {
+      this.systemLine(`Not deleted: ${blocked}`, { error: true });
+      return;
+    }
+    const room = session.rooms.get(this.token) || this.room;
+    const title = "Delete this message for everyone?";
+    if (!(await confirm(title, this.confirmBody(room, ["This cannot be undone."], "")))) {
+      return;
+    }
+    try {
+      await session.sync.deleteMessage(this.token, id);
+      if (this.editing?.id === id) {
+        this.endEdit();
+      }
+    } catch (e) {
+      session.log.warn(`delete ${this.token}/${id}`, e);
+      this.systemLine(`Delete failed (${e.message}).`, { error: true });
+    }
+  }
+
+  // --- files: upload into your private attachment folder (FileService), then the share into this conversation ---
+
+  /**
+   * Send files into this conversation: the checks, the private folder, the upload and the share (Talk shows each
+   * file as a message). files: [{name, size, read: async () => Uint8Array}]. The caption (the text of the input
+   * box, with the people you picked) and the reply go with the first file.
+   *
+   * @returns {Promise<boolean>} true when all files were shared
+   */
+  async sendFiles(files, caption, { confirm }) {
+    const session = this.#session;
+    const refuse = why => {
+      this.systemLine(`Not sent: ${why}`, { error: true });
+      return false;
+    };
+    const blocked = session.guard(this);
+    if (blocked) {
+      return refuse(blocked);
+    }
+    if (!files?.length) {
+      return false;
+    }
+    if (files.some(f => !(f.size >= 0) || f.size > ATTACH_MAX)) {
+      return refuse("a file is larger than 100 MB.");
+    }
+    caption = fmt.expandShortcodes(String(caption || "").trim(), session.shortcodes);
+    const room = session.rooms.get(this.token) || this.room;
+    const list = files.map(f => `«${safeFileName(f.name)}» (${Math.ceil((f.size || 0) / 1024)} kB)`).join(", ");
+    const extra = room.type === T.PUBLIC ? [`Files: ${list}`] : [];
+    const title = files.length > 1 ? "Send these files?" : "Send this file?";
+    if (!(await session.checkOutgoing(this, caption, title, confirm, extra))) {
+      return refuse("cancelled.");
+    }
+    const service = session.files;
+    let target;
+    try {
+      target = service.attachRoot();
+      await service.ensurePrivateFolder(target.root);
+    } catch (e) {
+      return refuse(e.message.replace(/^Not sent: /, ""));
+    }
+    session.setActive(this.token);
+    const replyTo = this.#replyId();
+    const mentions = this.pickedMentions;
+    this.pickedMentions = [];
+    for (let i = 0; i < files.length; i++) {
+      const meta = {};
+      if (this.threadId) {
+        meta.threadId = this.threadId;
+      }
+      if (i === 0 && caption) {
+        meta.caption = mentionText(caption, mentions);
+      }
+      if (i === 0 && replyTo) {
+        meta.replyTo = replyTo;
+      }
+      try {
+        const { path } = await service.uploadFile(target, files[i]);
+        await service.shareIntoRoom(this.token, path, meta);
+      } catch (e) {
+        session.log.warn(`file ${this.token}`, e);
+        return refuse(`${i ? `${i} of ${files.length} files were sent. ` : ""}${e.message}`);
+      }
+    }
+    if (replyTo) {
+      this.clearReply(replyTo);
+    }
+    return true;
   }
 
   /** The text of the confirmation of an outgoing text. */

@@ -3,6 +3,7 @@
  * drop on the input card or on the messages, go into the card as chips (the same as 📎 Attach files). Send then
  * sends them, with the text as the caption.
  */
+import { onlyNamesFiles } from "../core/talkFiles.mjs";
 import { signalOf, talkConvOf } from "./talkUiCommon.sys.mjs";
 
 const hasFiles = dt => [...(dt?.types || [])].includes("Files");
@@ -47,38 +48,6 @@ function dropTarget(target, view, signal) {
     },
     { signal },
   );
-}
-
-/** True when text is only the paths or file:// addresses of the files (a file manager copies them with the files). */
-export function onlyPathsOf(text, files) {
-  const name = line => {
-    const last = line.replace(/\/+$/, "").split("/").pop();
-    try {
-      return decodeURIComponent(last);
-    } catch (e) {
-      return last;
-    }
-  };
-  const lines = String(text)
-    .split(/\r?\n/)
-    .map(l => l.trim())
-    .filter(Boolean);
-  return lines.every(
-    l => /^(file:\/\/|\/|[A-Za-z]:\\)/.test(l) && files.some(f => f.name === name(l.replace(/\\/g, "/"))),
-  );
-}
-
-/**
- * True when the text of a paste only names the pasted files: nothing, their paths, or the addresses and <img> tags
- * that a browser or an image viewer copies with a picture.
- */
-export function onlyNamesFiles(text, files) {
-  const words = String(text)
-    .replace(/<(img|meta)\b[^>]*>/gi, " ")
-    .split(/\s+/)
-    .filter(Boolean);
-  const address = w => /^(https?:|file:|data:|\/[^/\s])/i.test(w);
-  return words.every(address) || onlyPathsOf(text, files);
 }
 
 /**

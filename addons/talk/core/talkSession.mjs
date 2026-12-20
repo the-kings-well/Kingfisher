@@ -419,14 +419,15 @@ export class TalkSession extends Emitter {
   }
 
   /**
-   * The checks of each outgoing text: long text, secrets, a public room, text from another conversation. If one
-   * applies, confirm(title, body) asks you (Cancel is the default). Call guard() first.
+   * The checks of each outgoing text: long text, secrets, a public room, text from another conversation. extra:
+   * more reasons (the files of a send). If one applies, confirm(title, body) asks you (Cancel is the default). Call
+   * guard() first.
    *
    * @returns {Promise<boolean>} true: go ahead
    */
-  async checkOutgoing(conv, text, title, confirm) {
+  async checkOutgoing(conv, text, title, confirm, extra = []) {
     const room = this.rooms.get(conv.token) || conv.room;
-    const reasons = [];
+    const reasons = [...extra];
     if (fmt.isLong(text)) {
       reasons.push(`The message is long (${text.split("\n").length} lines, ${text.length} characters).`);
     }
@@ -447,6 +448,22 @@ export class TalkSession extends Emitter {
       this.#confirmedRooms.add(conv.token);
     }
     return true;
+  }
+
+  /** The checks of the new text of an edit: secrets, text from another conversation. As checkOutgoing. */
+  async checkEdit(conv, text, confirm) {
+    const room = this.rooms.get(conv.token) || conv.room;
+    const reasons = [];
+    if (fmt.looksSecret(text)) {
+      reasons.push("The new text looks like it contains a password, key or token.");
+    }
+    const source = this.#foreignSource(conv, text);
+    if (source) {
+      reasons.push(
+        `The new text contains a message from «${source.title}». Check that it belongs in this conversation.`,
+      );
+    }
+    return !reasons.length || !!(await confirm("Save this edit?", conv.confirmBody(room, reasons, text)));
   }
 
   /** The other conversation whose message is part of `text`, or null. A room and its threads count as one. */
