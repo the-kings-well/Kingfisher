@@ -115,7 +115,7 @@ return {
   pwned: d.defaultView.nctalkPwned || w.nctalkPwned || null,
   handlers: handlers.slice(0, 5),
   badLinks: [...d.querySelectorAll("a[href]")].map(a => a.getAttribute("href")).filter(h => !/^(https?:|#)/i.test(h)),
-  injected: d.querySelectorAll('img[src="x"], svg, #Chat script').length,
+  injected: [...d.querySelectorAll('img[src="x"], svg, #Chat script')].filter(e => !e.closest("#nctalk-hoverbar")).length,
   literal: text.includes("<script>window.nctalkPwned=1</script> hi") && text.includes('<img src=x onerror="window.nctalkPwned=1"> hi'),
   bidi: /[\\u202a-\\u202e\\u2066-\\u2069]/.test(text + $('#list').textContent),
 };

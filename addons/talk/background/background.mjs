@@ -102,6 +102,8 @@ async function start() {
 
     openSpace: () => space.open(),
     openOptions: () => browser.runtime.openOptionsPage(),
+    /** Open a link (http or https) in the web browser. */
+    openLink: url => browser.windows.openDefaultBrowser(url).catch(e => log.warn("open link", e)),
   };
 
   const chime = new Chime(globalThis.AudioContext);

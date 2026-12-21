@@ -16,6 +16,7 @@ export const MENU_ITEMS = [
   ["edit", "Edit message"],
   ["delete", "Delete message…"],
   ["thread", "Open thread"],
+  ["calendar", "Open in Calendar"],
   ["copy", "Copy text"],
   ["more", "Load older messages"],
 ];

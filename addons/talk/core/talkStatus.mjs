@@ -1,7 +1,8 @@
 /*
  * Your Nextcloud user status: read it, change it, and the heartbeat (online / away) that tells Nextcloud you are
  * active, as the Nextcloud web page and the Talk apps do. StatusService: one for each connection of an account
- * (TalkAccount.userStatus). The status bar at the top of the Chat tab is talkUiStatus.sys.mjs.
+ * (TalkAccount.userStatus). Also the texts of the status button and the status menu, for both versions: the status
+ * bar of the Chat tab (modules/talkUiStatus.sys.mjs) and the status button of the Talk page (app/status.mjs).
  *
  * Nextcloud user_status API (server apps/user_status):
  * - GET  user_status                 your status {status, statusIsUserDefined, message, messageId, icon, clearAt}
@@ -29,6 +30,18 @@ export const STATUS_LABELS = {
   invisible: "Invisible",
   offline: "Offline",
 };
+
+/** The statuses in the status menu, with a coloured symbol (Nextcloud's colours). */
+export const STATUS_MENU = {
+  online: ["🟢", "Online"],
+  away: ["🟡", "Away"],
+  busy: ["🔴", "Busy"],
+  dnd: ["⛔", "Do not disturb (mute notifications)"],
+  invisible: ["⚪", "Invisible (appear offline)"],
+};
+
+/** Emoji for a custom message, for a quick choice. Any other emoji can be typed into the field. */
+export const QUICK_EMOJI = ["📅", "🚌", "⏳", "🏡", "🤒", "🌴", "🍽️", "☕", "🎧", "✈️", "🤝", "💬"];
 
 export const MESSAGE_MAX = 80; // Nextcloud's limit for a custom message
 
@@ -84,6 +97,44 @@ export function clearAtLabel(spec) {
     return s === 3600 ? "1 hour" : `${s / 3600} hours`;
   }
   return `${Math.round(s / 60)} minutes`;
+}
+
+/** "Busy · 📅 In a meeting": the tooltip of a status dot. */
+export function presenceTitle(presence, icon, message) {
+  const msg = [icon, message].filter(Boolean).join(" ");
+  return [STATUS_LABELS[presence] || presence, msg].filter(Boolean).join(" · ");
+}
+
+function untilText(clearAt) {
+  if (!clearAt) {
+    return "";
+  }
+  const d = new Date(clearAt * 1000);
+  const today = new Date().toDateString() === d.toDateString();
+  const fmt = new Intl.DateTimeFormat(
+    undefined,
+    today ? { timeStyle: "short" } : { weekday: "short", timeStyle: "short" },
+  );
+  return `until ${fmt.format(d)}`;
+}
+
+/** The text of the status button: the message (with its emoji), else the status name. st: StatusService.own. */
+export function statusText(st) {
+  if (!st) {
+    return { label: "…", title: "" };
+  }
+  const name = STATUS_LABELS[st.status] || st.status;
+  const msg = [st.icon, st.message].filter(Boolean).join(" ");
+  const until = untilText(st.clearAt);
+  return {
+    label: msg ? `${msg}${until ? ` · ${until}` : ""}` : name,
+    title: [name, msg, until].filter(Boolean).join(" · "),
+  };
+}
+
+/** "Back to: 🏡 Working remotely": the status from before a call, meeting or out-of-office. */
+export function backupText(backup) {
+  return [backup.icon, backup.message].filter(Boolean).join(" ") || STATUS_LABELS[backup.status] || backup.status;
 }
 
 /** Exactly one emoji (Nextcloud refuses anything else), or "" for none. */

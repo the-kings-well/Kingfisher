@@ -1703,3 +1703,458 @@ body {
   background: transparent;
   text-decoration: underline;
 }
+
+/* Your Nextcloud status in the toolbar (app/status.mjs), at its place in the Chat tab: after the space of
+   Thunderbird's two chat buttons, 2 px under the top. */
+.status-button {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 420px;
+  margin-block: 2px 0;
+  margin-inline: 241px 0;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: light-dark(rgb(24, 24, 27), #fbfbfe);
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.status-button > .nctalk-presence {
+  position: static;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: none;
+}
+
+.status-button > .label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--nctalk-font);
+}
+
+.status-button.error > .label {
+  color: #c62828;
+}
+
+/* A menu of the page with the look of Thunderbird's menus: the status menu. */
+.page-menu {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  padding: 4px 0;
+  border: 1px solid light-dark(rgb(161, 161, 170), #5b5b66);
+  background: light-dark(rgb(239, 239, 241), #2b2a33);
+  color: light-dark(rgb(24, 24, 27), #fbfbfe);
+  font: menu;
+  outline: none;
+  user-select: none;
+}
+
+.page-menu .menu-item {
+  display: flex;
+  align-items: center;
+  height: 31px;
+  padding-inline-end: 13px;
+  outline: none;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.page-menu .menu-item:focus {
+  background: light-dark(rgb(224, 224, 230), #52525e);
+}
+
+.page-menu .menu-item[aria-disabled] {
+  color: light-dark(rgb(153, 153, 155), #8f8f9d);
+}
+
+.page-menu .menu-check {
+  flex: none;
+  width: 37px;
+  text-align: center;
+}
+
+.page-menu .menu-item[aria-checked="true"] > .menu-check::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 7.5l4 4 6-8' fill='none' stroke='black' stroke-width='1.2'/%3E%3C/svg%3E");
+}
+
+.page-menu .menu-label {
+  flex: 1;
+}
+
+.page-menu .menu-accel:not(:empty) {
+  margin-inline-start: 24px;
+  color: light-dark(rgb(113, 113, 122), #bfbfc9);
+}
+
+.page-menu .menu-separator {
+  height: 1px;
+  margin: 4px 8px;
+  background: light-dark(rgb(217, 217, 222), #52525e);
+}
+
+/* "Set a custom message" (app/status.mjs). */
+#statusPanel {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 340px;
+  padding: 10px 12px;
+  border: 1px solid light-dark(rgb(161, 161, 170), #5b5b66);
+  border-radius: 6px;
+  background: light-dark(rgb(239, 239, 241), #2b2a33);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+  font: menu;
+  font-family: var(--nctalk-font);
+}
+
+#statusPanel .sp-title {
+  font-weight: 600;
+}
+
+#statusPanel .sp-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#statusPanel .sp-icon {
+  width: 2.6em;
+  text-align: center;
+  font-size: 1.1em;
+}
+
+#statusPanel .sp-text {
+  flex: 1;
+  min-width: 0;
+}
+
+#statusPanel .sp-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+#statusPanel .sp-emoji {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 17px;
+}
+
+#statusPanel .sp-emoji:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+#statusPanel .sp-label {
+  color: color-mix(in srgb, currentColor 70%, transparent);
+}
+
+#statusPanel .sp-count {
+  margin-inline-start: auto;
+  font-size: 0.85em;
+  color: color-mix(in srgb, currentColor 60%, transparent);
+}
+
+#statusPanel .sp-error {
+  color: #c62828;
+  font-size: 0.9em;
+}
+
+#statusPanel .sp-error:empty {
+  display: none;
+}
+
+#statusPanel .sp-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* The participants pane of a group (app/pane.mjs), as Thunderbird's pane: the group name, the next meeting, the
+   people. The splitter is a 5 px grip at its edge. */
+#paneSplitter {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 5px;
+  margin-inline-start: -5px;
+  box-shadow: inset -1px 0 var(--border);
+  cursor: ew-resize;
+}
+
+#pane {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--pane-width, 250px);
+  min-width: 0;
+  background: light-dark(rgb(240, 240, 240), #232327);
+  font-family: var(--nctalk-font);
+}
+
+/* The group name: two lines at most. */
+#paneTitle {
+  display: -webkit-box;
+  flex: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  padding: 14px 14px 6px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+#paneBody {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding-inline: 14px;
+}
+
+/* The next meeting: no buttons. */
+#meeting {
+  --now: light-dark(#2e9e5b, #4cc17c);
+  flex: none;
+  margin: 6px 1px 10px;
+  outline: none;
+}
+
+#meeting .meeting-head {
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+#meeting .meeting-card {
+  padding: 6px 8px;
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+#meeting:focus-visible .meeting-card {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+#meeting .meeting-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#meeting .meeting-when {
+  margin-top: 2px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+#meeting.now .meeting-card {
+  border-inline-start-color: var(--now);
+  background: color-mix(in srgb, var(--now) 10%, transparent);
+}
+
+#meeting.now .meeting-when {
+  color: var(--now);
+  font-weight: 600;
+  opacity: 1;
+}
+
+#meeting.now .meeting-when::before {
+  content: "● ";
+}
+
+/* "Participants: 5" */
+.participants-head {
+  display: flex;
+  flex: none;
+  column-gap: 4px;
+  padding-block: 4px;
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.participants-head > .label {
+  font-weight: 700;
+}
+
+/* The people: a click does nothing, so a row has no highlight. */
+#participants {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1px;
+}
+
+.participant {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-block: 2px;
+  cursor: default;
+}
+
+.participant > .nctalk-avatar {
+  flex: none;
+  margin-inline-end: 10px;
+}
+
+.participant > .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+
+.participant > .nctalk-presence {
+  right: auto;
+  bottom: 1px;
+  left: 16px;
+  width: 7px;
+  height: 7px;
+  border-color: light-dark(rgb(240, 240, 240), #232327);
+}
+
+/* The chat card of a row of the list (app/chatCard.mjs), with the look of Thunderbird's chat tooltip. */
+#chatCard {
+  position: fixed;
+  z-index: 30;
+  max-width: calc(100vw - 4px);
+  box-sizing: border-box;
+  padding: 0 9px 3px;
+  border: 1px solid light-dark(#000, #fbfbfe);
+  border-radius: 2px;
+  background: var(--field);
+  color: var(--fg);
+  font: menu;
+  pointer-events: none;
+}
+
+#chatCard .card-head {
+  display: flex;
+  gap: 6px;
+  padding-block: 6px;
+}
+
+/* 48 px and a frame outside it, as Thunderbird's user icon. */
+
+#chatCard .card-icons {
+  display: grid;
+  flex: none;
+  align-self: start;
+}
+
+#chatCard .card-icons > * {
+  grid-area: 1 / 1;
+}
+
+#chatCard .card-user-icon {
+  width: 48px;
+  height: 48px;
+  border: 2px solid rgba(0, 0, 0, 0.15);
+  border-radius: 5px;
+  object-fit: contain;
+}
+
+#chatCard .card-user-icon:not([src]) {
+  visibility: hidden;
+}
+
+#chatCard .card-status {
+  width: 16px;
+  height: 16px;
+  margin: auto 0 0 auto;
+}
+
+#chatCard .card-names {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px;
+}
+
+#chatCard .card-names > * {
+  margin: 0;
+}
+
+#chatCard .card-names > :is(hr, .card-message) {
+  grid-column: 1 / 3;
+}
+
+#chatCard .card-names > hr {
+  height: 0;
+  border: none;
+  border-top: 1px solid hsla(0, 0%, 50%, 0.5);
+}
+
+#chatCard .card-name {
+  font-size: larger;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#chatCard .card-protocol {
+  width: 16px;
+  height: 16px;
+}
+
+#chatCard .card-message {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#chatCard .card-rows {
+  border-spacing: 0;
+}
+
+#chatCard .card-rows th {
+  text-align: start;
+  white-space: nowrap;
+}
+
+#chatCard .card-rows :is(th, td) {
+  line-height: 1.5em;
+}

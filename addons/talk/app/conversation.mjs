@@ -93,6 +93,7 @@ export class ConversationView {
   #composer;
   #onEscape;
   #showConv;
+  #openLink;
   #bar = null;
   #conv = null;
   #offs = [];
@@ -105,10 +106,11 @@ export class ConversationView {
 
   /**
    * confirm(title, body): Promise<boolean>. composer: the input card. onEscape(): close the conversation.
-   * show(conv): show another conversation (a thread).
+   * show(conv): show another conversation (a thread). openLink(url): opens a link in the web browser.
    */
-  constructor({ frame, session, menu, confirm, composer, onEscape, show }) {
+  constructor({ frame, session, menu, confirm, composer, onEscape, show, openLink }) {
     this.#frame = frame;
+    this.#openLink = openLink;
     this.#session = session;
     this.#menu = menu;
     this.#confirm = confirm;
@@ -532,6 +534,6 @@ export class ConversationView {
       return;
     }
     e.preventDefault();
-    browser.windows.openDefaultBrowser(a.href).catch(() => {});
+    this.#openLink(a.href);
   }
 }

@@ -263,6 +263,15 @@ SPACE_KEYS = {
     "list-splitter": ("page", "#listSplitter"),
     "emoji-panel": ("page", "#nctalk-emoji-panel"),
     "picker-tab-selected": ("page", "#nctalk-emoji-panel .nctalk-mode[selected]"),
+    "status-button": ("page", "#status"),
+    "status-menu": ("page", "#statusMenu"),
+    "chat-card": ("page", "#chatCard"),
+    "participants-pane": ("page", "#pane"),
+    "pane-title": ("page", "#paneTitle"),
+    "participants": ("page", "#participants"),
+    "participant": ("page", "#participants .participant"),
+    "meeting-card": ("page", "#meeting"),
+    "pane-splitter": ("page", "#paneSplitter"),
     "day": ("view", ".nctalk-day"),
     "message": ("view", "#Chat .msg"),
     "bubble": ("view", "#Chat .bubble"),
@@ -276,6 +285,8 @@ SPACE_KEYS = {
     "tick": ("view", "#Chat .nctalk-tick"),
 }
 SPACE_MASKS = [("main", "#tabmail-tabs .tabmail-tab[selected]"), ("main", "#spacesToolbar button.has-badge")]
+# Areas of the Talk page that change by themselves, as MASKS.
+SPACE_PAGE_MASKS = ["#meeting .meeting-when"]
 
 # Runs in the Talk page (space.Space.page). args: the keys. Positions are in the page; record() adds the place of
 # the page in the window.
@@ -297,6 +308,14 @@ for (const [name, [where, sel]] of Object.entries(keys)) {
     radius: cs.borderTopLeftRadius };
 }
 return layout;
+"""
+
+# The boxes of the elements of the Talk page that match the selectors (args[0]), in the page.
+SPACE_PAGE_BOXES = """
+return args[0].flatMap(sel => [...w.document.querySelectorAll(sel)].map(el => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, w: r.width, h: r.height };
+}));
 """
 
 # The picker of the input card on a tab (MODE), as 1.x PICKER.
@@ -380,6 +399,61 @@ return !$("#format").hidden && w.document.activeElement.id === "input";
         "#input",
     ),
     *((f"picker-{m.lower()}", SPACE_PICKER.replace("MODE", m), None) for m in ("All", "Emoji", "GIFs", "Stickers")),
+    (
+        "status-menu",
+        """
+if (!$("#nctalk-emoji-panel")?.hidden) $("#emojiButton").click();
+if ($("#formatButton").hasAttribute("selected")) $("#formatButton").click();
+$("#input").textContent = "";
+$("#input").dispatchEvent(new w.InputEvent("input", { bubbles: true }));
+await poll(() => !$("#status").hidden);
+$("#status").click();
+await poll(() => $("#statusMenu"));
+await sleep(300);
+return !!$("#statusMenu");
+""",
+        None,
+    ),
+    (
+        "chat-card",
+        """
+$("#list").dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true })); // closes the status menu
+const row = $('.item[data-token="GroupTeam1"]');
+row.scrollIntoView({ block: "center" });
+await sleep(100);
+// The mouse rests on the row: the card comes under the pointer, at the place of the 1.x card (under the row).
+const r = row.getBoundingClientRect();
+row.dispatchEvent(new w.MouseEvent("mousemove", { bubbles: true, clientX: r.left, clientY: r.bottom - 20 }));
+await poll(() => !$("#chatCard").hidden, 3000);
+for (const img of $("#chatCard").querySelectorAll("img")) if (!img.complete) await new Promise(res => { img.onload = img.onerror = res; });
+await sleep(500);
+return !$("#chatCard").hidden;
+""",
+        None,
+    ),
+    (
+        "participants",
+        """
+$("#list").dispatchEvent(new w.MouseEvent("mouseleave"));
+const s = app.session;
+// The meeting of this state is new: no cached events.
+s.events = new s.events.constructor({ client: s.client, signal: new w.AbortController().signal, live: () => true, log: s.log });
+$("#list").scrollTop = 0;
+for (const token of ["GroupTeam1", args[0]]) {
+  const row = $(`.item[data-token="${token}"]`);
+  row.scrollIntoView({ block: "nearest" });
+  row.click();
+  await poll(() => w.document.body.dataset.chat === token);
+}
+$("#list").scrollTop = 0;
+await poll(() => !$("#meeting").hidden, 10000);
+const view = $("#view").contentDocument;
+view.scrollingElement.scrollTop = 1e9;
+await sleep(600);
+return !$("#meeting").hidden;
+""",
+        None,
+    ),
 ]
 
 
@@ -659,6 +733,9 @@ def record_space(ref):
         sp.chrome(f"win.resizeTo({WIDTH}, {HEIGHT}); await sleep(800); resolve(true);")
         sp.open_space()
         for name, script, click in SPACE_STATES:
+            if name == "participants":  # the next meeting of Bench Room, as in record()
+                event = {"start": int(time.time()) + 25 * 60, "summary": "Sprint review"}
+                sp.session.server("/_test/events", [{**event, "location": f"{lab.SERVER}/call/{BENCH_ROOM}"}])
             if click:
                 sp.click(APP, click)
             if not sp.page(APP, script, BENCH_ROOM, timeout=60000):
@@ -668,6 +745,8 @@ def record_space(ref):
             for key, box in sp.page(APP, SPACE_LAYOUT, SPACE_KEYS).items():
                 box["x"], box["y"] = round(box["x"] + page[0], 1), round(box["y"] + page[1], 1)
                 st["layout"][key] = box
+            for box in sp.page(APP, SPACE_PAGE_BOXES, SPACE_PAGE_MASKS):
+                st["masks"].append({**box, "x": box["x"] + page[0], "y": box["y"] + page[1]})
             states[name] = st
             print(name, flush=True)
         version = sp.m.js("resolve(Services.appinfo.version);")

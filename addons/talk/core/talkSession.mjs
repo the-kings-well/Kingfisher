@@ -19,10 +19,11 @@
  * - alert (alert): a new message for you (core/talkAlerts.mjs newMessageAlert).
  * - notifications (list): the Nextcloud notifications of a push.
  * - own-status (): your Nextcloud status changed.
+ * - participants (token): the participant list of a group room changed (participantsOf).
  */
 import { ROOM_TYPE as T, TOKEN_RE, TalkError, normalizeServer } from "./talkApi.mjs";
 import { TalkClient } from "./talkClient.mjs";
-import { TalkSync, isOneToOne, isThreadReply, lastIdOf } from "./talkSync.mjs";
+import { TalkSync, isOneToOne, isThreadReply, lastIdOf, sameId } from "./talkSync.mjs";
 import { Conversation } from "./talkConversation.mjs";
 import { Emitter } from "./talkEmitter.mjs";
 import { MIN_CHARS, directRoomOf, suggestions } from "./talkJoin.mjs";
@@ -86,6 +87,7 @@ export class TalkSession extends Emitter {
   #audience = new Map(); // token -> {count, guests, federated}, from the participants of a group
   #msgTimes = new Map(); // token -> time (s) of the newest message seen in this session
   #confirmedRooms = new Set(); // public rooms that you confirmed a send to
+  #kept = new Set(); // one-to-one rooms that the participants pane added to your favourites: listed
 
   constructor({ settings, store, platform, log, emojiData = null }) {
     super((type, e) => log.error(`${type} handler`, e));
@@ -298,7 +300,8 @@ export class TalkSession extends Emitter {
         (room.type === T.ONE_TO_ONE && this.#settings.get("allDirect") !== false) ||
         Number(room.unreadMessages) > 0 ||
         (room.lastActivity || 0) > Date.now() / 1000 - days * 86400 ||
-        this.#convs.has(room.token))
+        this.#convs.has(room.token) ||
+        this.#kept.has(room.token))
     );
   }
 
@@ -351,7 +354,13 @@ export class TalkSession extends Emitter {
       guests: list.some(p => p.actorType === "guests" || p.actorType === "emails"),
       federated: list.some(p => p.actorType === "federated_users"),
     });
+    this.emit("participants", token);
     this.#roomsSoon();
+  }
+
+  /** The people of a group room (Talk's participant data), or undefined (not loaded yet). */
+  participantsOf(token) {
+    return this.sync.participantsOf(token);
   }
 
   /** Talk has your read marker of a room at id: the list shows no unread messages up to it. */
@@ -397,6 +406,36 @@ export class TalkSession extends Emitter {
       this.#convs.get(token)?.systemLine(`${what}: ${e?.message || "error"}.`, { error: true });
       return false;
     }
+  }
+
+  /** Your one-to-one room with a person, or undefined. */
+  directRoomOf(userId) {
+    return directRoomOf(this.rooms.values(), userId);
+  }
+
+  /**
+   * The participants pane: add your one-to-one room with a person to your favourites, or remove it. A missing room is
+   * made first (not in the "Note to self only" mode) and listed. conv: the conversation of the pane, which tells why
+   * nothing was done.
+   */
+  async favoritePerson(userId, label, on, conv) {
+    if (!userId || sameId(userId, this.myId) || !this.canFavorite()) {
+      return false;
+    }
+    let token = this.directRoomOf(userId)?.token;
+    if (!token && on) {
+      try {
+        token = await this.roomOfPick({ userId, label });
+      } catch (e) {
+        conv?.systemLine(`Not added to favourites: ${e.message}`, { error: true });
+        return false;
+      }
+    }
+    if (!token) {
+      return false;
+    }
+    this.#kept.add(token);
+    return this.setFavorite(token, on);
   }
 
   // --- new conversations ---

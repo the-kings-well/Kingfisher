@@ -6,6 +6,7 @@
 import { countAvatar } from "./talkDiag.sys.mjs";
 import { talkAccountOf } from "./talkAccount.sys.mjs";
 import { cleanRoomName } from "../core/talkFormat.mjs";
+import { presenceTitle } from "../core/talkStatus.mjs";
 import { HTML, PRPL, fillAvatar, initials, setAttr, talkConvOf, windows } from "./talkUiCommon.sys.mjs";
 import { log } from "./platformChrome.sys.mjs";
 
@@ -238,7 +239,6 @@ export function resort(group) {
 // --- avatars in the conversation list ---
 // Nextcloud's statuses. Invisible people are shown as offline by Nextcloud itself.
 const PRESENCE = { online: "online", away: "away", busy: "busy", dnd: "dnd" };
-const PRESENCE_LABELS = { online: "Online", away: "Away", busy: "Busy", dnd: "Do not disturb", offline: "Offline" };
 
 /** "Busy · 📅 In a meeting": the tooltip of a presence dot. */
 /**
@@ -308,11 +308,6 @@ export function widenList(win) {
   pane.setAttribute("width", String(LIST_WIDTH));
   pane.style.width = LIST_WIDTH + "px";
   Services.xulStore.persist(pane, "width");
-}
-
-export function presenceTitle(presence, icon, message) {
-  const msg = [icon, message].filter(Boolean).join(" ");
-  return [PRESENCE_LABELS[presence] || presence, msg].filter(Boolean).join(" · ");
 }
 
 /**

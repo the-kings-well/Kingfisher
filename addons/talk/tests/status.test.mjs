@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { office } from "./lib/office.mjs";
 import { settle } from "./lib/clock.mjs";
 import { idle } from "./lib/globals.mjs";
-import { clearAtFor, clearAtLabel, oneEmoji } from "../core/talkStatus.mjs";
-import { mutedMessage, statusText } from "../modules/talkUiStatus.sys.mjs";
+import { clearAtFor, clearAtLabel, oneEmoji, statusText } from "../core/talkStatus.mjs";
+import { mutedMessage } from "../modules/talkUiStatus.sys.mjs";
 
 const US = "/ocs/v2.php/apps/user_status/api/v1";
 const withStatus = options => office({ userStatus: true, options });

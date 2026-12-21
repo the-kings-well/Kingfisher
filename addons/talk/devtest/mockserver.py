@@ -847,6 +847,13 @@ class H(BaseHTTPRequestHandler):
                 "thread_title": b.get("threadTitle", ""),
             }
             return self.send(201, S.post(b["token"], b.get("actor", "alex"), b["text"], **reply))
+        if p == "/_test/rename" and m == "POST":
+            # {token, name}: a new name of the room, as after a rename in Talk (the next room list has it).
+            b = self.body()
+            room = S.rooms[b["token"]]
+            room["displayName"] = b["name"]
+            room["lastActivity"] = NOW()
+            return self.send(200, {"ok": True})
         if p == "/_test/status" and m == "POST":
             # {uid, status, icon, message} sets a status. {"uid": "me", "auto": "meeting"}: the calendar sets yours
             # (busy, "In a meeting") and keeps the old one as a backup.

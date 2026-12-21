@@ -14,10 +14,10 @@
 import { ROOM_TYPE as T } from "../core/talkApi.mjs";
 import { SORT_MODES, dropBefore, dropKind, rankOf, sectionLabel } from "../core/talkRoomList.mjs";
 import { roomName } from "../core/talkMessageTree.mjs";
+import { presenceTitle } from "../core/talkStatus.mjs";
 import { h } from "./dom.mjs";
 
 const PRESENCE = { online: "online", away: "away", busy: "busy", dnd: "dnd" };
-const PRESENCE_LABELS = { online: "Online", away: "Away", busy: "Busy", dnd: "Do not disturb", offline: "Offline" };
 const DIRECT = new Set([T.ONE_TO_ONE, T.FORMER_ONE_TO_ONE]);
 const MIME = "application/x-kingfisher-room";
 
@@ -30,12 +30,6 @@ export function initials(name) {
     .filter(Boolean);
   const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2);
   return letters.toUpperCase();
-}
-
-/** "Busy · 📅 In a meeting": the tooltip of a presence dot. */
-export function presenceTitle(presence, icon, message) {
-  const msg = [icon, message].filter(Boolean).join(" ");
-  return [PRESENCE_LABELS[presence] || presence, msg].filter(Boolean).join(" · ");
 }
 
 const kindOf = room => (room.type === T.NOTE_TO_SELF ? "note" : DIRECT.has(room.type) ? "direct" : "group");

@@ -1,12 +1,11 @@
-// The next meeting of a room (talkEvents, talkUiMeeting) and the chat card of the list (talkUiTooltip).
+// The next meeting of a room (talkEvents) and the texts of the meeting card and the chat card (talkCard).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EVENTS_TTL, nextEvent } from "../core/talkEvents.mjs";
 import { TEAM, office } from "./lib/office.mjs";
 import { clock, settle } from "./lib/clock.mjs";
 import { ocs } from "./lib/talk.mjs";
-import { meetingWhen } from "../modules/talkUiMeeting.sys.mjs";
-import { cardFor, whenLabel } from "../modules/talkUiTooltip.sys.mjs";
+import { cardFor, meetingWhen, whenLabel } from "../core/talkCard.mjs";
 
 const SERVER = "https://cloud.example";
 const NOW = new Date(2026, 11, 18, 13, 35).getTime();

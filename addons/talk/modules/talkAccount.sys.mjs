@@ -40,6 +40,7 @@ import { MentionService, editDraft, mentionText } from "../core/talkMentions.mjs
 import { PushService } from "../core/talkPush.mjs";
 import { CallService } from "./talkCall.sys.mjs";
 import { EventService } from "../core/talkEvents.mjs";
+import { participantAlias, participantName, participantStatus } from "../core/talkPeople.mjs";
 import { EDIT_MAX_AGE_S, editRefusal } from "../core/talkConversation.mjs";
 import { TalkSync, isHidden, isOneToOne, isThreadReply, lastIdOf, sameId, threadOf } from "../core/talkSync.mjs";
 export { folderPrivacy, safeFileName } from "../core/talkFiles.mjs";
@@ -106,17 +107,6 @@ TalkMessage.prototype = {
 // Participant (right side panel of a group conversation)
 
 // Talk participantType: 1 owner, 2 moderator, 3 user, 4 guest, 5 user via public link, 6 guest moderator.
-const participantName = p => (p.actorType === "users" ? p.actorId : `${p.actorType}/${p.actorId}`);
-function participantAlias(p) {
-  let a = fmt.stripBidi(p.displayName || p.actorId || "?");
-  if (p.actorType === "guests" || p.actorType === "emails") {
-    a += " (guest)";
-  } else if (p.actorType === "federated_users") {
-    a += " (federated)";
-  }
-  return a;
-}
-
 function TalkParticipant(p) {
   this._name = participantName(p);
   this._apply(p);
@@ -137,10 +127,7 @@ TalkParticipant.prototype = {
     this.alias = participantAlias(p);
     this.founder = p.participantType === 1;
     this.moderator = p.participantType === 1 || p.participantType === 2 || p.participantType === 6;
-    // Nextcloud user status (includeStatus): only for users, and only below the server's limit of participants.
-    this.status = p.actorType === "users" && typeof p.status === "string" ? p.status : "";
-    this.statusIcon = this.status ? p.statusIcon || "" : "";
-    this.statusMessage = this.status ? p.statusMessage || "" : "";
+    Object.assign(this, participantStatus(p));
     return before !== key();
   },
 };

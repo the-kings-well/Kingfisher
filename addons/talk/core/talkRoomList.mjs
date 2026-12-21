@@ -8,7 +8,8 @@
  *   its section.
  * - A drag moves a room in its section (the section then uses the custom order), into ★ Favourites (adds the
  *   favourite), or out of it into the room's own section (removes the favourite).
- * - The state (collapsed sections, sort orders, custom orders) is saved with store.save(state).
+ * - The state (collapsed sections, sort orders, custom orders, the widths of the list and of the participants pane)
+ *   is saved with store.save(state).
  */
 import { ROOM_TYPE as T } from "./talkApi.mjs";
 import { roomName } from "./talkMessageTree.mjs";
@@ -79,7 +80,8 @@ function cleanState(raw) {
     }
   }
   const width = Number.isFinite(s.width) ? s.width : 0;
-  return { collapsed, sort, order, width };
+  const paneWidth = Number.isFinite(s.paneWidth) ? s.paneWidth : 0;
+  return { collapsed, sort, order, width, paneWidth };
 }
 
 export class RoomList {
@@ -104,6 +106,16 @@ export class RoomList {
 
   set width(px) {
     this.#state.width = Math.round(px);
+    this.#save();
+  }
+
+  /** The width of the participants pane (px) that you set with its splitter, or 0. */
+  get paneWidth() {
+    return this.#state.paneWidth;
+  }
+
+  set paneWidth(px) {
+    this.#state.paneWidth = Math.round(px);
     this.#save();
   }
 

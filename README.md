@@ -33,5 +33,5 @@ Claude writes all of the code and _I read the code only when I feel like I need 
 ## Licence
 
 Copyright (c) 2026 Michael King (KingsWell). Code: [MPL-2.0](LICENSE). Names and logos:
-[TRADEMARKS.md](TRADEMARKS.md). Third-party files have their own licences: gemoji data (MIT) and the Fluent Emoji
-fonts (MIT).
+[TRADEMARKS.md](TRADEMARKS.md). Third-party files have their own licences: see
+[addons/talk/VENDOR.md](addons/talk/VENDOR.md).

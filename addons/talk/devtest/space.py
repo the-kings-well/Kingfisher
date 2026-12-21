@@ -196,6 +196,16 @@ resolve(button?.classList.contains("has-badge") && badge ? badge.textContent : "
     def click(self, path, selector, button=0, frame=None):
         """A real mouse click on the element of the page (the tab is selected first). button 2: a right-click.
         frame: the selector of the iframe of the page that has the element."""
+        self._pointer(
+            path, selector, frame, [{"type": "pointerDown", "button": button}, {"type": "pointerUp", "button": button}]
+        )
+
+    def hover(self, path, selector, frame=None):
+        """A real mouse move onto the element of the page (as click(), without the click)."""
+        self._pointer(path, selector, frame, [])
+
+    def _pointer(self, path, selector, frame, then):
+        """Move the mouse onto the element, then do the pointer actions `then`."""
         box = self.page(
             path,
             """
@@ -222,11 +232,7 @@ resolve({ x: r.left, y: r.top });
         )
         x, y = int(origin["x"] + box["x"]), int(origin["y"] + box["y"])
         self.m.cmd("Marionette:SetContext", {"value": "chrome"})
-        mouse = [
-            {"type": "pointerMove", "x": x, "y": y, "origin": "viewport"},
-            {"type": "pointerDown", "button": button},
-            {"type": "pointerUp", "button": button},
-        ]
+        mouse = [{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, *then]
         actions = [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": mouse}]
         self.m.cmd("WebDriver:PerformActions", {"actions": actions})
         self.m.cmd("WebDriver:ReleaseActions", {})

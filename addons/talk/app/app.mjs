@@ -1,15 +1,19 @@
 /*
- * The Talk page in the Kingfisher Space: the conversation list, the open conversation, the empty screen with the
- * Kingfisher when no conversation is open, and the "New conversation" dialog (app/join.mjs). Escape closes the
- * conversation. A notification click opens its conversation (data-chat on the body: the open conversation).
+ * The Talk page in the Kingfisher Space: the conversation list with the chat card, the open conversation with the
+ * participants pane, the empty screen with the Kingfisher when no conversation is open, your status in the toolbar,
+ * and the "New conversation" dialog (app/join.mjs). Escape closes the conversation. A notification click opens its
+ * conversation (data-chat on the body: the open conversation).
  */
+import { ChatCard } from "./chatCard.mjs";
 import { Composer } from "./composer.mjs";
 import { ConversationView } from "./conversation.mjs";
 import { backgroundApp } from "./dom.mjs";
 import { JoinDialog } from "./join.mjs";
 import { ConversationList } from "./list.mjs";
 import { PageMenu } from "./menu.mjs";
+import { ParticipantsPane } from "./pane.mjs";
 import { setupRecent } from "./recent.mjs";
+import { StatusButton } from "./status.mjs";
 
 const LIST_MIN = 125;
 const LIST_MAX_PART = 0.6; // of the page width
@@ -57,8 +61,26 @@ const view = new ConversationView({
   composer,
   onEscape: () => closeChat(),
   show: conv => openChat(conv.key, { focus: true }),
+  openLink: url => app.openLink(url),
 });
 await view.ready();
+const pane = new ParticipantsPane({
+  els: {
+    pane: $("pane"),
+    splitter: $("paneSplitter"),
+    title: $("paneTitle"),
+    meeting: $("meeting"),
+    count: $("participantCount"),
+    list: $("participants"),
+  },
+  session,
+  roomList: app.roomList,
+  menu,
+  openLink: url => app.openLink(url),
+  track,
+});
+new ChatCard({ list: $("list"), session });
+new StatusButton({ button: $("status"), session, track });
 const join = new JoinDialog({
   dialog: $("join"),
   input: $("joinInput"),
@@ -164,6 +186,7 @@ function openChat(key, { focus = false } = {}) {
   }
   list.select(key);
   view.show(conv);
+  pane.show(conv);
   $("noConvScreen").hidden = true;
   $("chat").hidden = false;
   document.body.dataset.chat = key;
@@ -180,6 +203,7 @@ function closeChat() {
   session.unwatch(open.key);
   open = null;
   view.hide();
+  pane.hide();
   list.select(null);
   $("chat").hidden = true;
   $("noConvScreen").hidden = false;

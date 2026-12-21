@@ -10,24 +10,15 @@ import {
   CLEAR_AFTER,
   MESSAGE_MAX,
   OWN_STATUS_TOPIC,
-  STATUS_LABELS,
+  QUICK_EMOJI,
+  STATUS_MENU,
   STATUS_TYPES,
+  backupText,
   clearAtLabel,
+  statusText,
 } from "../core/talkStatus.mjs";
 import { PRPL, h, setAttr, signalOf } from "./talkUiCommon.sys.mjs";
 import { log } from "./platformChrome.sys.mjs";
-
-/** Status names in the menu, with a coloured symbol (Nextcloud's colours). */
-const MENU_ITEMS = {
-  online: ["🟢", "Online"],
-  away: ["🟡", "Away"],
-  busy: ["🔴", "Busy"],
-  dnd: ["⛔", "Do not disturb (mute notifications)"],
-  invisible: ["⚪", "Invisible (appear offline)"],
-};
-
-/** Emoji for a custom message, for a quick choice. Any other emoji can be typed into the field. */
-const QUICK_EMOJI = ["📅", "🚌", "⏳", "🏡", "🤒", "🌴", "🍽️", "☕", "🎧", "✈️", "🤝", "💬"];
 
 /** Connected Talk accounts with Nextcloud's user status app. */
 function statusAccounts() {
@@ -46,33 +37,6 @@ function statusAccounts() {
     }
   }
   return out;
-}
-
-function untilText(clearAt) {
-  if (!clearAt) {
-    return "";
-  }
-  const d = new Date(clearAt * 1000);
-  const today = new Date().toDateString() === d.toDateString();
-  const fmt = new Intl.DateTimeFormat(
-    undefined,
-    today ? { timeStyle: "short" } : { weekday: "short", timeStyle: "short" },
-  );
-  return `until ${fmt.format(d)}`;
-}
-
-/** The text of the button: the message (with its emoji), else the status name. */
-export function statusText(st) {
-  if (!st) {
-    return { label: "…", title: "" };
-  }
-  const name = STATUS_LABELS[st.status] || st.status;
-  const msg = [st.icon, st.message].filter(Boolean).join(" ");
-  const until = untilText(st.clearAt);
-  return {
-    label: msg ? `${msg}${until ? ` · ${until}` : ""}` : name,
-    title: [name, msg, until].filter(Boolean).join(" · "),
-  };
 }
 
 // --- the bar at the top of the Chat tab ---
@@ -167,7 +131,7 @@ function openStatusMenu(win, acc, button) {
     if (type === "busy" && !acc.userStatus?.supportsBusy) {
       continue;
     }
-    const [sym, text] = MENU_ITEMS[type];
+    const [sym, text] = STATUS_MENU[type];
     const mi = menuitem(
       doc,
       `${sym}  ${text}`,
@@ -180,12 +144,10 @@ function openStatusMenu(win, acc, button) {
   }
   items.push(doc.createXULElement("menuseparator"));
   if (st.backup) {
-    const b = st.backup;
-    const what = [b.icon, b.message].filter(Boolean).join(" ") || STATUS_LABELS[b.status] || b.status;
     items.push(
       menuitem(
         doc,
-        `↩  Back to: ${what}`,
+        `↩  Back to: ${backupText(st.backup)}`,
         run(() => acc.userStatus.revert()),
         { "nctalk-item": "revert" },
       ),

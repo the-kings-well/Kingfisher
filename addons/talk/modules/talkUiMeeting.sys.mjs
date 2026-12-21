@@ -1,15 +1,14 @@
 /*
  * The next meeting of a Talk group, at the top of the participants pane: its title and when it starts. No
  * buttons: a right-click on the card gives "Open in Calendar". After the start the card shows "Now" (the call bar
- * above the chat has Join). The data comes from EventService (core/talkEvents.mjs). Part of the window integration, see
- * talkUi.sys.mjs.
+ * above the chat has Join). The data comes from EventService (core/talkEvents.mjs), the texts from core/talkCard.mjs.
+ * Part of the window integration, see talkUi.sys.mjs.
  */
+import { hasMeetings, meetingTitle, meetingWhen } from "../core/talkCard.mjs";
 import { h, signalOf, talkConvOf, windows } from "./talkUiCommon.sys.mjs";
 import { log } from "./platformChrome.sys.mjs";
 
-const GROUP_TYPES = new Set([2, 3]); // group and public rooms
 const TICK_MS = 30 * 1000; // the relative time ("in 25 min") and a new request after the TTL
-const SOON_S = 60 * 60; // "in n min" for a start within this time
 
 /** Opens a link in the browser. An object, so the e2e tests can replace open(). */
 export const meetingLinks = {
@@ -18,47 +17,6 @@ export const meetingLinks = {
     openLinkExternally(url);
   },
 };
-
-function sameDay(a, b) {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-}
-
-/** "Today", "Tomorrow" or "Mon 22 Dec" (the date in your locale). */
-function dayLabel(date, now) {
-  if (sameDay(date, now)) {
-    return "Today";
-  }
-  const tomorrow = new Date(now);
-  tomorrow.setDate(now.getDate() + 1);
-  if (sameDay(date, tomorrow)) {
-    return "Tomorrow";
-  }
-  return new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" }).format(date);
-}
-
-function timeLabel(date) {
-  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date);
-}
-
-/**
- * The text under the title: "Today · 14:00 · in 25 min", or "Now · started 5 min ago" after the start.
- * start: Unix time (s). Returns {now: started, text}.
- */
-export function meetingWhen(start, nowMs = Date.now()) {
-  const date = new Date(start * 1000);
-  const now = new Date(nowMs);
-  const diff = Math.round(start - nowMs / 1000); // s, negative after the start
-  if (diff <= 0) {
-    const min = Math.floor(-diff / 60);
-    const since = min < 1 ? "started just now" : min < 60 ? `started ${min} min ago` : `started at ${timeLabel(date)}`;
-    return { now: true, text: `Now · ${since}` };
-  }
-  let text = `${dayLabel(date, now)} · ${timeLabel(date)}`;
-  if (diff < SOON_S) {
-    text += ` · in ${Math.max(1, Math.round(diff / 60))} min`;
-  }
-  return { now: false, text };
-}
 
 function cardOf(win) {
   const doc = win.document;
@@ -132,7 +90,7 @@ export function updateMeeting(win) {
   const c = talkConvOf(st.list?.selectedItem?.conv);
   const room = c && (c.talkAccount.rooms?.get(c.token) || c.room);
   const existing = win.document.getElementById("nctalk-meeting");
-  if (!room || !GROUP_TYPES.has(room.type)) {
+  if (!hasMeetings(room)) {
     existing?.setAttribute("hidden", "hidden");
     return;
   }
@@ -148,9 +106,6 @@ export function updateMeeting(win) {
   }
   const when = meetingWhen(event.start);
   const title = event.summary || "Meeting";
-  const full = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" }).format(
-    new Date(event.start * 1000),
-  );
   const titleEl = box.querySelector(".nctalk-meeting-title");
   const whenEl = box.querySelector(".nctalk-meeting-when");
   if (titleEl.textContent !== title) {
@@ -159,7 +114,7 @@ export function updateMeeting(win) {
   if (whenEl.textContent !== when.text) {
     whenEl.textContent = when.text;
   }
-  box.title = `${title}\n${full}`;
+  box.title = meetingTitle(event);
   box._nctalkLink = event.link || "";
   box.toggleAttribute("nctalk-now", when.now);
   box.removeAttribute("hidden");

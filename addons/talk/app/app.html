@@ -9,6 +9,9 @@
   </head>
   <body>
     <header id="toolbar">
+      <button type="button" id="status" class="status-button" aria-haspopup="menu" aria-expanded="false" hidden>
+        <span class="nctalk-presence"></span><span class="label"></span>
+      </button>
       <span class="spacer"></span>
       <button type="button" id="newConv" class="toolbar-button">New conversation</button>
       <button type="button" id="settings" class="toolbar-button">Settings</button>
@@ -95,6 +98,24 @@
           <div id="noConvButtons"><button type="button" id="noConvButton" hidden></button></div>
         </div>
       </section>
+      <div id="paneSplitter" role="separator" aria-orientation="vertical" hidden></div>
+      <aside id="pane" aria-label="Participants" hidden>
+        <div id="paneTitle" dir="auto"></div>
+        <div id="paneBody">
+          <div id="meeting" tabindex="0" hidden>
+            <div class="meeting-head">Next meeting</div>
+            <div class="meeting-card">
+              <div class="meeting-title" dir="auto"></div>
+              <div class="meeting-when"></div>
+            </div>
+          </div>
+          <div class="participants-head">
+            <span class="label">Participants:</span>
+            <span id="participantCount"></span>
+          </div>
+          <div id="participants" role="list" aria-label="Participants"></div>
+        </div>
+      </aside>
     </div>
     <dialog id="join" aria-labelledby="joinTitle">
       <form method="dialog">
