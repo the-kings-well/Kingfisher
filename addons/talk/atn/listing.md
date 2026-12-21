@@ -1,7 +1,6 @@
 # The ATN listing
 
-The texts for the page of Kingfisher Talk on addons.thunderbird.net (ATN). ATN does not allow external links in the
-description.
+The texts for the page of Kingfisher Talk on addons.thunderbird.net (ATN).
 
 | Field          | Value                                                                     |
 | -------------- | ------------------------------------------------------------------------- |
@@ -12,7 +11,7 @@ description.
 | Support site   | `https://github.com/the-kings-well/Kingfisher/issues`                     |
 | Payment        | Not required                                                              |
 | Screenshots    | `python3 -I addons/talk/devtest/demo.py` makes them (`devtest/run/demo/`) |
-| Privacy policy | The full text of [privacy-policy.md](privacy-policy.md), not a link       |
+| Privacy policy | The full text of [privacy-policy.md](privacy-policy.md)                   |
 
 ## Description
 
@@ -56,8 +55,7 @@ Kingfisher Talk is not a product of Nextcloud GmbH or of the Thunderbird project
 
 ## Notes to reviewers
 
-Test account: put the server, the login name and the app password only into the Whiteboard field of ATN, never into
-this repository.
+Test account: put the server, the login name and the app password only into the Whiteboard field of ATN.
 
 **Source.** The XPI contains the source files. The build copies them: it does not minify, bundle or compile code. The
 emoji fonts are smaller copies of a published release. `VENDOR.md` in the add-on lists each third-party file, with its
