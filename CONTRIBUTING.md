@@ -81,6 +81,7 @@ to find new CVEs.
 | ESLint `no-unsanitized`                            | HTML from strings into the DOM                                                          |
 | Hostile content (`addons/talk/tests/hostile.json`) | Scripts, bad links, HTML and direction overrides in messages, names and reactions       |
 | Privacy (e2e `test_zz_…`)                          | Requests to a host other than the Talk server                                           |
+| addons-linter (`tools/addons_lint.py`)             | Findings of the ATN validator in the Space version                                      |
 
 ### Exceptions
 
@@ -118,6 +119,20 @@ Verify the signature of each new Trivy version before you pin it (advisory GHSA-
 ### Signing
 
 Sign commits and tags on your local computer. Never put a private key into CI.
+
+## The ATN package
+
+`addons/talk/atn/` has the texts for addons.thunderbird.net (ATN): the listing with the notes to reviewers
+(`listing.md`) and the privacy policy (`privacy-policy.md`). They describe the Space version.
+
+- Change these texts together with each change of the features, the permissions, the hosts or the stored data.
+- ATN reviews the files in the XPI. Do not add a build step that changes code.
+- `addons/talk/VENDOR.md` is in the XPI. It has the version, the exact file address and the changes of each third-party
+  file.
+- The settings page lists the data that goes to the server (`options/options.html`).
+- The linter checks for Firefox. `ACCEPTED` in `tools/addons_lint.py` has the findings that do not apply to
+  Thunderbird, each with its reason.
+- The Space version supports the current Thunderbird ESR (`strict_min_version` in `manifest.space.json`).
 
 ## Release
 

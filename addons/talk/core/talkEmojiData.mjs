@@ -1,28 +1,42 @@
 /*
- * Emoji data for the picker and for :shortcodes: (data/emoji.json, built from github/gemoji, MIT).
+ * Emoji data for the picker and for :shortcodes: (vendor/gemoji/emoji.json: github/gemoji, MIT, unchanged).
  * Loaded once from inside the add-on. No network.
  */
-const DATA_URL = new URL("../data/emoji.json", import.meta.url);
+const DATA_URL = new URL("../vendor/gemoji/emoji.json", import.meta.url);
+// The categories of the picker, in its order. Emoji of other categories are left out.
+const CATEGORIES = [
+  "Smileys & Emotion",
+  "People & Body",
+  "Animals & Nature",
+  "Food & Drink",
+  "Travel & Places",
+  "Activities",
+  "Objects",
+  "Symbols",
+  "Flags",
+];
 let dataPromise = null;
 
 export function loadEmoji() {
   dataPromise ||= fetch(DATA_URL)
     .then(r => r.json())
-    .then(d => {
-      const list = d.emoji.map(([emoji, name, cat, aliases, tags]) => ({
-        emoji,
-        name,
-        cat,
-        aliases: aliases ? aliases.split(" ") : [],
-        search: `${name} ${aliases} ${tags}`.toLowerCase(),
-      }));
+    .then(entries => {
+      const list = entries
+        .filter(e => CATEGORIES.includes(e.category))
+        .map(({ emoji, description: name = "", category, aliases = [], tags = [] }) => ({
+          emoji,
+          name,
+          cat: CATEGORIES.indexOf(category),
+          aliases,
+          search: `${name} ${aliases.join(" ")} ${tags.join(" ")}`.toLowerCase(),
+        }));
       const shortcodes = new Map();
       for (const e of list) {
         for (const a of e.aliases) {
           shortcodes.set(a.toLowerCase(), e.emoji);
         }
       }
-      return { categories: d.categories, list, shortcodes };
+      return { categories: CATEGORIES, list, shortcodes };
     })
     .catch(e => {
       dataPromise = null;

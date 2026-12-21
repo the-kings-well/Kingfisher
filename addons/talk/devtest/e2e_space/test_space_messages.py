@@ -709,6 +709,11 @@ def test_stickers_from_google_only_after_consent(tb):
     assert "Google sees your IP address" in before["text"] and before["glyphs"] == 0, before
     assert not any("/_test/noto/" in x["p"] for x in tb.session.requests()), "nothing from Google before the consent"
     tb.click(APP, "#nctalk-emoji-panel .nctalk-consent-ok")
+    # The host is the fake server, which the add-on may use already: the prompt is for sensitiveDataUpload. The answer
+    # is also valid for GIPHY in the next test.
+    assert not tb.page(APP, "return app.session.stickers.on;"), "off until the user allows it"
+    tb.answer_permission()
+    assert tb.page(APP, "return w.browser.permissions.contains({ permissions: ['sensitiveDataUpload'] });")
     r = tb.page(
         APP,
         """

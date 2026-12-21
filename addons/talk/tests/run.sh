@@ -5,8 +5,6 @@
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 cd "$HERE"
-# data/emoji.json is a build output (not in git). Make it here, so that the tests do not need a build first.
-python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import build; build.build_emoji()' "$HERE" > /dev/null
 if [ "$#" -eq 0 ]; then
   set -- tests/*.test.mjs
 fi

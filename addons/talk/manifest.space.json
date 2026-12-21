@@ -12,12 +12,12 @@
     "128": "icons/kingfisher-128.png"
   },
   "browser_specific_settings": {
-    "gecko": { "id": "talk@kingfisher", "strict_min_version": "162.0" }
+    "gecko": { "id": "talk@kingfisher", "strict_min_version": "153.0" }
   },
   "background": { "page": "background/background.html", "persistent": true },
   "options_ui": { "page": "options/options.html", "open_in_tab": true },
   "permissions": ["storage", "notifications", "idle", "menus", "menus.overrideContext"],
-  "optional_permissions": ["https://*/*"],
+  "optional_permissions": ["https://*/*", "sensitiveDataUpload"],
   "experiment_apis": {
     "kingfisherSpace": {
       "schema": "experiments/space/schema.json",

@@ -1,7 +1,7 @@
 {
   "name": "kingfisher",
   "private": true,
-  "description": "Development tools only (lint, format). Nothing here goes into an add-on.",
+  "description": "Development tools only (lint, format, add-on check). Nothing here goes into an add-on.",
   "type": "module",
   "scripts": {
     "lint": "eslint . && prettier --check .",
@@ -9,6 +9,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "addons-linter": "10.18.0",
     "eslint": "10.17.0",
     "eslint-plugin-no-unsanitized": "4.1.5",
     "globals": "17.15.0",

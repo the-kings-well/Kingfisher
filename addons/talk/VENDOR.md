@@ -1,24 +1,59 @@
 # Third-party files
 
-Kingfisher Talk contains these files from other projects. Each file keeps the licence of its project.
+Kingfisher Talk contains no third-party code. It contains these data, font and image files from other projects. Each
+file keeps the licence of its project. The paths are the paths in the add-on.
 
-| Files                                                                                   | Source                                                                                                                               | Version                         | Licence   |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- | --------- |
-| `ui/icons/status-online.svg`, `ui/icons/status-away.svg`, `ui/icons/status-offline.svg` | Thunderbird, `omni.ja`: `chrome/classic/skin/classic/messenger/icons/new/status-online.svg`, `status-away.svg`, `status-offline.svg` | Thunderbird 162.0               | MPL-2.0   |
-| `ui/icons/status-chat.svg`                                                              | Thunderbird, `omni.ja`: `chrome/classic/skin/classic/messenger/icons/new/compact/chat.svg`                                           | Thunderbird 162.0               | MPL-2.0   |
-| `vendor/gemoji/emoji.json`, `vendor/gemoji/LICENSE`                                     | [github/gemoji](https://github.com/github/gemoji), `db/emoji.json`                                                                   | Not recorded                    | MIT       |
-| `msgstyle/fonts/*.woff2`                                                                | Fluent Emoji (Microsoft), as web fonts from [tetunori/fluent-emoji-webfont](https://github.com/tetunori/fluent-emoji-webfont)        | `v0.8.5`                        | MIT       |
-| `data/noto-stickers.json`                                                               | The list of the [Noto animated emoji](https://googlefonts.github.io/noto-emoji-animation/) (Google)                                  | The list on the date of the run | CC BY 4.0 |
+## Unchanged files
 
-## How to make the files again
+vendor/gemoji/emoji.json:
 
-- **Thunderbird status icons:** copy the files from `omni.ja` of Thunderbird (a zip file). Then:
-  - In each file, remove `fill-opacity="context-fill-opacity"` from the `svg` element. A web page cannot use the
-    context properties.
-  - In `status-chat.svg`, set `fill="#6e6f9b"` on the first path, and `fill="#6e6f9b" fill-opacity="0.2"` on the
-    second path.
-- **gemoji:** copy `db/emoji.json` and `LICENSE` from the gemoji repository. `build.py` makes `data/emoji.json`
-  from it.
-- **Fluent Emoji fonts:** `tools/prepare.sh` runs `tools/fetch_fluent.py`. The script downloads the fonts, checks
-  them against `tools/fluent.sha256` and keeps only the colour glyphs.
-- **Noto sticker list:** `python3 -I tools/fetch_noto.py`. The animations are not in the add-on.
+- Version: 4.1.0
+- URL: https://raw.githubusercontent.com/github/gemoji/v4.1.0/db/emoji.json
+- Licence: MIT
+
+vendor/gemoji/LICENSE:
+
+- Version: 4.1.0
+- URL: https://raw.githubusercontent.com/github/gemoji/v4.1.0/LICENSE
+
+## Changed files
+
+msgstyle/fonts/ (`FluentEmojiColor*.woff2`):
+
+- Version: 0.8.5
+- URL: https://raw.githubusercontent.com/tetunori/fluent-emoji-webfont/v0.8.5/dist/ (the same file names)
+- Licence: MIT (`msgstyle/fonts/LICENSE-fluent-emoji-webfont`), glyphs: Microsoft Fluent Emoji, MIT
+  (`msgstyle/fonts/LICENSE-fluentui-emoji`)
+- Change: the font tables `SVG `, `CBDT` and `CBLC` are removed. The colour glyphs (`COLR`) are unchanged.
+  Thunderbird draws the `SVG ` glyphs first, and they are slow.
+
+msgstyle/emoji-font.css:
+
+- Version: 0.8.5
+- URL: https://raw.githubusercontent.com/tetunori/fluent-emoji-webfont/v0.8.5/dist/FluentEmojiColor.css
+- Licence: MIT
+- Change: the font family name, and local font files in place of web addresses.
+
+ui/icons/status-online.svg, ui/icons/status-away.svg, ui/icons/status-offline.svg, ui/icons/status-chat.svg:
+
+- Version: Thunderbird 162.0
+- Source: `omni.ja` of Thunderbird, `chrome/classic/skin/classic/messenger/icons/new/`: `status-online.svg`,
+  `status-away.svg`, `status-offline.svg` and `compact/chat.svg`
+- Licence: MPL-2.0
+- Change: `fill-opacity="context-fill-opacity"` is removed from the `svg` element, because a web page cannot use the
+  context properties. `status-chat.svg` has `fill="#6e6f9b"` on the first path, and
+  `fill="#6e6f9b" fill-opacity="0.2"` on the second path.
+
+data/noto-stickers.json:
+
+- Source: https://googlefonts.github.io/noto-emoji-animation/data/api.json (no versions)
+- Licence: CC BY 4.0 (Google)
+- Change: only the code points and the tags, in the order of popularity. The animations are not in the add-on.
+
+## Make the files again
+
+The scripts are in the source repository, in `addons/talk/`:
+
+- **Fonts and font CSS:** `tools/prepare.sh` runs `tools/fetch_fluent.py`. The script checks the downloads against
+  `tools/fluent.sha256`.
+- **Noto sticker list:** `python3 -I tools/fetch_noto.py`.

@@ -1,0 +1,75 @@
+# Privacy policy of KingsWell Kingfisher Talk
+
+This policy applies only to the Thunderbird add-on KingsWell Kingfisher Talk (version 2).
+
+## Summary
+
+Kingfisher Talk connects Thunderbird to the Nextcloud server that you set. Your data goes to this server. The
+developer gets no data. The add-on has no telemetry, no analytics, no crash reports and no advertising. Google and
+GIPHY get data only after you enable their services.
+
+## Data that goes to your Nextcloud server
+
+The add-on sends this data to the server address in the settings, only with HTTPS or secure WebSockets (WSS):
+
+| Data                                                                  | Purpose                                                   |
+| --------------------------------------------------------------------- | --------------------------------------------------------- |
+| Your login name and your app password                                 | To log in                                                 |
+| Messages, edits, deletions and reactions                              | To take part in conversations                             |
+| Files and pictures that you attach                                    | To share them. They go into a folder of your Nextcloud    |
+| The last message that you read in a conversation                      | To show unread messages, and to show others what you read |
+| Your status and your status message                                   | To show your status to others, when you set it            |
+| "Online" or "away", from the time since the last use of your computer | To show if you are available. You can turn this off       |
+| Search words for people, mentions and GIFs                            | To show the results                                       |
+| Favourite conversations and new conversations                         | To manage your conversations                              |
+| Custom emoji that you add                                             | To share them with the users of the emoji folder          |
+
+The add-on reads from the server: your conversations, messages, participants, their status, pictures, files, and the
+next meeting of a conversation.
+
+The operator of your Nextcloud server decides how the server uses this data. If the operator installed the GIPHY app
+of Nextcloud, the server sends your GIF search words to GIPHY. Ask the operator for the privacy policy of the server.
+
+## Data that goes to other services
+
+These services are off. The add-on contacts a service only after you enable it in the picker and Thunderbird asks you
+for the permission.
+
+| Service                                     | You enable it with                                 | Data                                                                | Purpose            |
+| ------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------- | ------------------ |
+| Google (`fonts.gstatic.com`)                | "Enable stickers"                                  | Your IP address, and which stickers you look at or send             | To load stickers   |
+| GIPHY (`api.giphy.com`, `media*.giphy.com`) | Your own GIPHY API key, then "Enable GIPHY search" | Your IP address, your API key, your search words, the GIFs you view | To search for GIFs |
+
+The add-on sends no cookies and no login to these services. "Turn off" in the picker stops the requests. A sticker or
+GIF that you send goes to your Nextcloud first: the other people load it from there.
+
+Links in messages open in your web browser, only when you click them.
+
+## Data on your computer
+
+The add-on keeps this data in your Thunderbird profile:
+
+- the settings, with your login name, your app password and your GIPHY API key. They are not encrypted. Use an app
+  password, not your main password: you can revoke it in Nextcloud;
+- the numbers and times of the last messages, to find new messages. It keeps no message text;
+- the order, the sections and the width of the conversation list;
+- the emoji and stickers that you used last, and the services that you enabled;
+- profile pictures and conversation pictures, for at most 30 days.
+
+Messages and other pictures are only in memory. The option "Debug log" writes counts and times to the Error Console of
+Thunderbird, not message text, file names or passwords.
+
+## Cookies
+
+The add-on stores no cookies.
+
+## Your control
+
+- **Stop the connection:** select "Disconnect" in the settings.
+- **Delete the data on your computer:** remove the add-on. Thunderbird then deletes its data.
+- **Delete the data on the server:** use Nextcloud, or ask the operator of the server.
+- **Stop the access:** revoke the app password in Nextcloud, and the permissions in the Add-ons Manager.
+
+## Contact
+
+Use the support address on the page of the add-on on addons.thunderbird.net.

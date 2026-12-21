@@ -30,52 +30,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = "kingfisher-talk"
 # The XPI has every file in FOLDERS and the files in EXTRA, without EXCLUDE and without hidden or backup files.
 FOLDERS = ["api", "call", "core", "data", "icons", "modules", "msgstyle", "ui"]
-EXTRA = ["vendor/gemoji/LICENSE"]
+EXTRA = ["VENDOR.md", "vendor/gemoji/LICENSE", "vendor/gemoji/emoji.json"]
 EXCLUDE = ["msgstyle/fonts/"]  # emoji_fonts() adds the fonts
 # The Space version (--space).
 SPACE_MANIFEST = "manifest.space.json"
 SPACE_FOLDERS = ["app", "background", "core", "data", "experiments", "icons", "msgstyle", "options", "ui/icons"]
-SPACE_EXTRA = ["vendor/gemoji/LICENSE"]
-# Generated files (not in git): data/emoji.json from build_emoji(), msgstyle/emoji-font.css from
-# tools/fetch_fluent.py.
-GENERATED = ["data/emoji.json", "msgstyle/emoji-font.css"]
-
-CATEGORIES = [
-    "Smileys & Emotion",
-    "People & Body",
-    "Animals & Nature",
-    "Food & Drink",
-    "Travel & Places",
-    "Activities",
-    "Objects",
-    "Symbols",
-    "Flags",
-]
+SPACE_EXTRA = EXTRA
+# Generated files (not in git): msgstyle/emoji-font.css from tools/fetch_fluent.py.
+GENERATED = ["msgstyle/emoji-font.css"]
 
 
 def path(*parts):
     return os.path.join(HERE, *parts)
-
-
-def build_emoji():
-    """data/emoji.json: [[emoji, description, category index, "aliases", "tags"], ...] from github/gemoji (MIT)."""
-    with open(path("vendor", "gemoji", "emoji.json"), encoding="utf-8") as f:
-        src = json.load(f)
-    out = [
-        [
-            e["emoji"],
-            e.get("description", ""),
-            CATEGORIES.index(e["category"]),
-            " ".join(e.get("aliases", [])),
-            " ".join(e.get("tags", [])),
-        ]
-        for e in src
-        if e.get("category") in CATEGORIES
-    ]
-    os.makedirs(path("data"), exist_ok=True)
-    with open(path("data", "emoji.json"), "w", encoding="utf-8") as f:
-        json.dump({"categories": CATEGORIES, "emoji": out}, f, ensure_ascii=False, separators=(",", ":"))
-    return len(out)
 
 
 def emoji_fonts():
@@ -183,7 +149,6 @@ def write_xpi(out, data, files, content, fonts_dir=None, fonts=()):
 def build_space(args):
     if args.default_server or args.library_folder or args.emoji_folder:
         raise SystemExit("--space has no build settings: organisations set them with Thunderbird's policies")
-    print(f"emoji data: {build_emoji()} entries")
     data = manifest(args.update_url, SPACE_MANIFEST)
     fonts_dir, fonts = emoji_fonts()
     files = shipped_files(SPACE_FOLDERS, SPACE_EXTRA)
@@ -204,7 +169,6 @@ def main():
         build_space(args)
         return
     config = config_module(args.default_server, args.library_folder, args.emoji_folder)
-    print(f"emoji data: {build_emoji()} entries")
     data = manifest(args.update_url)
     fonts_dir, fonts = emoji_fonts()
     files = shipped_files()

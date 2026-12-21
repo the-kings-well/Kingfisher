@@ -83,8 +83,6 @@ Open work:
 - Move the logic out of the Experiment into WebExtension code. ATN accepts an Experiment only where no WebExtension
   API exists, and each Experiment must have one purpose.
 - Use the standard WebExtension entry points for the UI and the settings.
-- Add a `VENDOR.md` for the third-party files.
-- Write the privacy text for the ATN listing.
 - Find out if chats must use the signaling server (HPB) outside calls, for typing indicators and faster
   messages. First, list the advantages and the disadvantages, and decide if it is useful.
 

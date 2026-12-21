@@ -62,6 +62,10 @@ for addon in addons/*/; do
     python3 -I "$addon/build.py" $opt --out "$repro/b" > /dev/null
     cmp "$repro"/a/*.xpi "$repro"/b/*.xpi
     echo "same XPI: $(sha256sum "$repro"/a/*.xpi | cut -d' ' -f1)"
+    if [ "$variant" = space ]; then
+      step "$name: addons-linter ($variant)"
+      python3 -I tools/addons_lint.py "$repro"/a/*.xpi
+    fi
   done
   if [ "$E2E" = 1 ]; then
     for suite in "$addon"/devtest/e2e "$addon"/devtest/e2e_space; do
