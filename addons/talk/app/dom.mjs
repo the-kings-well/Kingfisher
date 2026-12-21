@@ -4,7 +4,12 @@
 
 /** An element: h("div", {class: "x", onclick: fn}, ["text", child]). */
 export function h(tag, props = {}, children = []) {
-  const el = document.createElement(tag);
+  return hIn(document, tag, props, children);
+}
+
+/** An element of the document doc (the page or the view of the messages), as h(). */
+export function hIn(doc, tag, props = {}, children = []) {
+  const el = doc.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (v === undefined || v === null || v === false) {
       continue;
@@ -18,6 +23,20 @@ export function h(tag, props = {}, children = []) {
     }
   }
   el.append(...children);
+  return el;
+}
+
+/** A grid cell that acts as a button (click, Enter, Space). */
+export function cell(doc, cls, title, onActivate, children) {
+  const el = hIn(doc, "div", { class: cls, title, role: "button", tabindex: "0" }, children);
+  el.addEventListener("click", onActivate);
+  el.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      e.stopPropagation();
+      onActivate(e);
+    }
+  });
   return el;
 }
 

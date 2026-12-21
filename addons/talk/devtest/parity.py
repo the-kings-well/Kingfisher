@@ -261,6 +261,8 @@ SPACE_KEYS = {
     "composer-tools": ("page", "#composer > .nctalk-card-tools"),
     "format-row": ("page", "#composer > .nctalk-format"),
     "list-splitter": ("page", "#listSplitter"),
+    "emoji-panel": ("page", "#nctalk-emoji-panel"),
+    "picker-tab-selected": ("page", "#nctalk-emoji-panel .nctalk-mode[selected]"),
     "day": ("view", ".nctalk-day"),
     "message": ("view", "#Chat .msg"),
     "bubble": ("view", "#Chat .bubble"),
@@ -269,6 +271,7 @@ SPACE_KEYS = {
     "nick": ("view", "#Chat .nick"),
     "quote": ("view", "#Chat .bubble .ib-msg-txt > i:first-child"),
     "code": ("view", "#Chat pre"),
+    "reaction": ("view", "#Chat .nctalk-pill"),
     "thread-title": ("view", "#Chat .bubble .ib-msg-txt > b:first-child"),
     "tick": ("view", "#Chat .nctalk-tick"),
 }
@@ -294,6 +297,18 @@ for (const [name, [where, sel]] of Object.entries(keys)) {
     radius: cs.borderTopLeftRadius };
 }
 return layout;
+"""
+
+# The picker of the input card on a tab (MODE), as 1.x PICKER.
+SPACE_PICKER = """
+const panel = () => $("#nctalk-emoji-panel");
+if (!panel() || panel().hidden) $("#emojiButton").click();
+[...panel().querySelectorAll(".nctalk-mode")].find(b => b.textContent === "MODE").click();
+await sleep(1500);
+await w.document.fonts.ready;
+for (const img of panel().querySelectorAll("img")) if (!img.complete) await new Promise(r => { img.onload = img.onerror = r; });
+await sleep(100);
+return !panel().hidden;
 """
 
 # name -> page script, and the element that gets a real click before it (the focus of the page), or None. Each
@@ -364,6 +379,7 @@ return !$("#format").hidden && w.document.activeElement.id === "input";
 """,
         "#input",
     ),
+    *((f"picker-{m.lower()}", SPACE_PICKER.replace("MODE", m), None) for m in ("All", "Emoji", "GIFs", "Stickers")),
 ]
 
 

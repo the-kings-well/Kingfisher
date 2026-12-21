@@ -9,8 +9,13 @@
  * - A line: <div class="status event error delayed" data-remote-id>, with the time and the text.
  * - Before the first message of each day: <div class="nctalk-day" role="separator"><span>Today</span></div>.
  * - Your messages have a tick: ◌ sending, ✓ sent, ✓✓ read, ! not sent.
+ * - A bubble shows the pictures of its message (app/decorate.mjs), custom emoji as images, and the reactions as
+ *   pills. The hover bar (app/hoverbar.mjs) is above the message under the mouse.
  */
 import { bubbleTree } from "../core/talkMessageTree.mjs";
+import { renderCustomEmoji } from "./customEmoji.mjs";
+import { addPictures, showReactions } from "./decorate.mjs";
+import { hoverBar } from "./hoverbar.mjs";
 import { initials } from "./list.mjs";
 import { renderTree } from "./render.mjs";
 
@@ -22,7 +27,7 @@ const TICKS = {
   read: ["✓✓", "Read"],
   failed: ["!", "Not sent. Right-click the line below the message to retry."],
 };
-const MENU_KINDS = new Set(["retry", "reply", "edit", "delete", "copy", "more"]);
+const MENU_KINDS = new Set(["retry", "react", "reply", "edit", "delete", "thread", "copy", "more"]);
 const LINE_PX = 40; // ArrowUp and ArrowDown in the empty input box scroll the messages this far
 const OPEN_EXTERNAL = /^(https?|ftp):/i;
 
@@ -87,6 +92,8 @@ export class ConversationView {
   #confirm;
   #composer;
   #onEscape;
+  #showConv;
+  #bar = null;
   #conv = null;
   #offs = [];
   #order = []; // the rids of the view, in order
@@ -96,14 +103,18 @@ export class ConversationView {
   #today = "";
   #atEnd = true; // the view shows the newest message: it stays there when the view gets smaller
 
-  /** confirm(title, body): Promise<boolean>. composer: the input card. onEscape(): close the conversation. */
-  constructor({ frame, session, menu, confirm, composer, onEscape }) {
+  /**
+   * confirm(title, body): Promise<boolean>. composer: the input card. onEscape(): close the conversation.
+   * show(conv): show another conversation (a thread).
+   */
+  constructor({ frame, session, menu, confirm, composer, onEscape, show }) {
     this.#frame = frame;
     this.#session = session;
     this.#menu = menu;
     this.#confirm = confirm;
     this.#composer = composer;
     this.#onEscape = onEscape;
+    this.#showConv = show;
     document.addEventListener("visibilitychange", () => this.#displayed());
   }
 
@@ -126,6 +137,13 @@ export class ConversationView {
     const win = this.#doc.defaultView;
     win.addEventListener("scroll", () => (this.#atEnd = this.#atBottom()));
     win.addEventListener("resize", () => this.#atEnd && this.#scrollToBottom());
+    this.#bar = hoverBar({
+      doc: this.#doc,
+      session: this.#session,
+      conversation: () => this.#conv,
+      actionsOf: entry => this.#actions(entry),
+      run: a => this.#run(a)(),
+    });
   }
 
   get conversation() {
@@ -138,6 +156,7 @@ export class ConversationView {
       return;
     }
     this.hide();
+    this.#bar.reset();
     this.#conv = conv;
     const on = (type, fn) => this.#offs.push(conv.on(type, fn));
     on("reset", () => this.#renderAll());
@@ -158,6 +177,7 @@ export class ConversationView {
     this.#offs.splice(0).forEach(off => off());
     this.#composer.hide();
     conv.close();
+    this.#bar.reset();
     this.#conv = null;
     this.#clear();
   }
@@ -299,9 +319,15 @@ export class ConversationView {
     ]);
   }
 
+  /** The text of a bubble: the message, its pictures and its custom emoji. */
   #text(entry) {
     const tree = bubbleTree(entry, !!this.#conv.threadId);
-    return this.#el("div", "text", [this.#el("span", "ib-msg-txt", renderTree(this.#doc, tree))]);
+    const text = this.#el("div", "text", [this.#el("span", "ib-msg-txt", renderTree(this.#doc, tree))]);
+    if (entry.images?.length) {
+      addPictures(text, entry, this.#session, () => this.#atEnd && this.#scrollToBottom());
+    }
+    renderCustomEmoji(text, this.#session);
+    return text;
   }
 
   #bubble(entry, next) {
@@ -309,7 +335,20 @@ export class ConversationView {
       this.#text(entry),
     ]);
     this.#tick(b, entry);
+    this.#reactions(b, entry);
     return b;
+  }
+
+  /** The reaction pills. A click reacts, or removes your reaction. */
+  #reactions(bubble, entry) {
+    if (entry.kind !== "msg" || !entry.id) {
+      return;
+    }
+    const conv = this.#conv;
+    showReactions(bubble, entry, this.#session, (id, emoji, mine) => {
+      this.#bar.mute(id);
+      conv.react(id, emoji, mine);
+    });
   }
 
   #block(entry) {
@@ -381,7 +420,7 @@ export class ConversationView {
     }
   }
 
-  /** A changed message (edit, delete, thread replies): its text and tick, in place. */
+  /** A changed message (edit, delete, thread replies, reactions): its text, tick and pills, in place. */
   #update(entry) {
     if (entry.kind === "system") {
       const root = this.#roots.get(entry.rid);
@@ -392,8 +431,13 @@ export class ConversationView {
     if (!bubble) {
       return;
     }
+    const bottom = this.#atBottom();
     bubble.querySelector(":scope > .text").replaceWith(this.#text(entry));
     this.#tick(bubble, entry);
+    this.#reactions(bubble, entry);
+    if (bottom) {
+      this.#scrollToBottom(); // new pills make the last message higher
+    }
   }
 
   /** An entry left the view: its block is drawn again from its first message on. */
@@ -462,17 +506,23 @@ export class ConversationView {
     }
     const root = e.target.closest?.("[data-remote-id]");
     const entry = root ? conv.entry(root.dataset.remoteId) : null;
-    const items = conv
-      .actionsFor(entry, { confirm: this.#confirm })
+    let react = 0;
+    const items = this.#actions(entry)
       .filter(a => MENU_KINDS.has(a.kind))
-      .map(a => ({
-        id: a.kind,
-        title: a.label,
-        run: a.kind === "copy" ? () => navigator.clipboard.writeText(a.text) : a.run,
-      }));
+      .map(a => ({ id: a.kind === "react" ? `react-${react++}` : a.kind, title: a.label, run: this.#run(a) }));
     const selection = !!this.#doc.getSelection()?.toString();
     const special = !!e.target.closest?.("a[href], img");
     this.#menu.open(e, items, { defaults: selection || special });
+  }
+
+  /** The actions of an entry in this view. */
+  #actions(entry) {
+    return this.#conv?.actionsFor(entry, { confirm: this.#confirm, show: c => c && this.#showConv(c) }) ?? [];
+  }
+
+  /** The function of an action: Copy text puts the text on the clipboard. */
+  #run(a) {
+    return a.kind === "copy" ? () => navigator.clipboard.writeText(a.text) : a.run;
   }
 
   /** A link opens in the web browser. */

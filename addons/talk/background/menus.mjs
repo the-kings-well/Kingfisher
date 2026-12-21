@@ -1,7 +1,9 @@
 /*
  * The context menu items of the Talk page (app/menu.mjs shows them). They are hidden until the page shows the ones
- * that apply to the place of the right-click. The sort items are radio items: one group.
+ * that apply to the place of the right-click, with their titles (the reactions: the quick reactions of the settings).
+ * The sort items are radio items: one group.
  */
+const QUICK_MAX = 10; // TalkSession.quickReactions(): at most 10
 export const MENU_ITEMS = [
   ["fav-add", "Add to favourites"],
   ["fav-remove", "Remove from favourites"],
@@ -9,9 +11,11 @@ export const MENU_ITEMS = [
   ["sort-name", "Sort by name", "radio"],
   ["sort-custom", "Custom order", "radio"],
   ["retry", "Retry sending"],
+  ...Array.from({ length: QUICK_MAX }, (_, i) => [`react-${i}`, "React"]),
   ["reply", "Reply"],
   ["edit", "Edit message"],
   ["delete", "Delete message…"],
+  ["thread", "Open thread"],
   ["copy", "Copy text"],
   ["more", "Load older messages"],
 ];

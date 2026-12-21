@@ -20,6 +20,10 @@ export async function loadPrefs(storage) {
       values[name] = Boolean(value);
       storage.local.set({ [PREFS_KEY]: { ...values } }).catch(() => {});
     },
+    setString(name, value) {
+      values[name] = String(value);
+      storage.local.set({ [PREFS_KEY]: { ...values } }).catch(() => {});
+    },
   };
 }
 

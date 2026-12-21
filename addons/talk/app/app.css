@@ -267,7 +267,23 @@ body {
 /* 📝 and 🧵: the emoji fills the circle, no grey background. */
 .nctalk-avatar:is([data-kind="note"], [data-kind="thread"]) {
   font-size: 18px;
+  font-family: "Talk Emoji", "Noto Color Emoji", sans-serif;
   background: transparent;
+}
+
+/* A thread: under its room, indented, with a small 🧵. */
+.item.thread {
+  padding-inline-start: 1.6em;
+}
+
+.item.thread > .icon,
+.item.thread .nctalk-avatar {
+  width: 18px;
+  height: 18px;
+}
+
+.item.thread .nctalk-avatar {
+  font-size: 14px;
 }
 
 .nctalk-avatar > img {
@@ -569,6 +585,18 @@ body {
   mask-image: url("../ui/icons/attach.svg");
 }
 
+.nctalk-icon.i-emoji {
+  mask-image: url("../ui/icons/emoji.svg");
+}
+
+.nctalk-icon.i-gif {
+  mask-image: url("../ui/icons/gif.svg");
+}
+
+.nctalk-icon.i-sticker {
+  mask-image: url("../ui/icons/sticker.svg");
+}
+
 /* The format row: a format that is on at the cursor is selected. */
 .nctalk-fmt {
   display: inline-flex;
@@ -723,6 +751,30 @@ body {
   line-height: 20px;
   text-align: center;
   opacity: 0.9;
+}
+
+/* A picture from the picker: a line moves while it uploads; a red border when the upload failed. */
+.nctalk-chip-pic[uploading]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--card-accent), transparent) 0 0 / 50% 100% no-repeat;
+  animation: nctalk-upload 1s linear infinite;
+}
+
+@keyframes nctalk-upload {
+  from {
+    background-position: -100% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+.nctalk-chip-pic[failed] {
+  border-color: #d93025;
 }
 
 /* The reply or the edit, above the input card. */
@@ -1142,4 +1194,512 @@ body {
 #join button {
   min-width: 80px;
   font: inherit;
+}
+
+/* The emoji, GIF and sticker picker (app/picker.mjs), laid out as in Teams: underlined tabs, a filled search box,
+   rows with "See all" on the All tab, square tiles, a bottom bar with the credits. A panel as Thunderbird's. */
+#nctalk-emoji-panel {
+  --nctalk-accent: var(--card-accent);
+  --nctalk-tile: color-mix(in srgb, currentColor 7%, transparent);
+  --nctalk-line: color-mix(in srgb, currentColor 12%, transparent);
+  position: fixed;
+  z-index: 20;
+  padding: 4px 0;
+  border: 1px solid light-dark(rgb(161, 161, 170), #52525e);
+  border-radius: 8px;
+  color: var(--fg);
+  background: light-dark(rgb(239, 239, 241), #42414d);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.2);
+}
+
+#nctalk-emoji-panel .nctalk-emoji-box {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 300px;
+  height: 400px;
+  font-family: var(--nctalk-font);
+  font-size: 13px;
+}
+
+#nctalk-emoji-panel [hidden] {
+  display: none !important;
+}
+
+#nctalk-emoji-panel .nctalk-emoji-box > :not(.nctalk-emoji-grid, .nctalk-sticker-grid, .nctalk-all-grid) {
+  flex: none;
+}
+
+#nctalk-emoji-panel button {
+  appearance: none;
+  box-sizing: border-box;
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+#nctalk-emoji-panel button:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+#nctalk-emoji-panel button:focus-visible {
+  outline: 2px solid var(--nctalk-accent);
+  outline-offset: -2px;
+}
+
+/* The tabs All, Emoji, GIFs, Stickers: text with an accent line under the selected one. */
+#nctalk-emoji-panel .nctalk-modes {
+  display: flex;
+  gap: 2px;
+  padding: 2px 6px 0;
+  border-bottom: 1px solid var(--nctalk-line);
+}
+
+#nctalk-emoji-panel .nctalk-mode {
+  position: relative;
+  height: 34px;
+  padding: 0 9px;
+  font-size: 13px;
+  border: none;
+  border-radius: 4px 4px 0 0;
+  opacity: 0.8;
+}
+
+#nctalk-emoji-panel .nctalk-mode:hover {
+  background: transparent;
+  opacity: 1;
+}
+
+#nctalk-emoji-panel .nctalk-mode[selected] {
+  font-weight: 600;
+  opacity: 1;
+}
+
+#nctalk-emoji-panel .nctalk-mode[selected]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 9px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--nctalk-accent);
+}
+
+/* The search box: filled, a magnifier at the end, an accent line under it while it has the focus. */
+#nctalk-emoji-panel .nctalk-search-box {
+  position: relative;
+  margin: 8px 10px 4px;
+}
+
+#nctalk-emoji-panel .nctalk-search-box:has(.nctalk-emoji-search:placeholder-shown)::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 7px;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  opacity: 0.7;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='6.5' cy='6.5' r='4.75' fill='none' stroke='black' stroke-width='1.5'/%3E%3Cpath d='m10 10 4.5 4.5' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  pointer-events: none;
+}
+
+#nctalk-emoji-panel .nctalk-emoji-search {
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  padding: 0 28px 0 8px;
+  font: inherit;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 4px;
+  outline: none;
+}
+
+#nctalk-emoji-panel .nctalk-emoji-search:focus {
+  border-bottom-color: var(--nctalk-accent);
+}
+
+/* The emoji categories (Emoji tab). */
+#nctalk-emoji-panel .nctalk-emoji-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0;
+  margin: 0 10px;
+  border-bottom: 1px solid var(--nctalk-line);
+}
+
+#nctalk-emoji-panel .nctalk-emoji-tab {
+  height: 28px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+  font-family: "Talk Emoji", "Noto Color Emoji", sans-serif;
+  border: none;
+  border-radius: 4px 4px 0 0;
+  opacity: 0.75;
+}
+
+#nctalk-emoji-panel .nctalk-emoji-tab[selected] {
+  opacity: 1;
+  box-shadow: inset 0 -3px 0 var(--nctalk-accent);
+}
+
+/* The scrolling part. */
+#nctalk-emoji-panel :is(.nctalk-emoji-grid, .nctalk-sticker-grid, .nctalk-all-grid) {
+  flex: 1;
+  min-height: 0;
+  position: relative; /* the reference of offsetTop: the category bar follows the scrolling */
+  overflow-y: auto;
+  padding: 0 10px 8px;
+}
+
+#nctalk-emoji-panel :is(.nctalk-emoji-grid, .nctalk-sticker-grid) {
+  display: grid;
+  align-content: start;
+}
+
+#nctalk-emoji-panel .nctalk-emoji-grid {
+  grid-template-columns: repeat(auto-fill, 32px);
+  justify-content: space-between;
+  gap: 2px;
+}
+
+#nctalk-emoji-panel .nctalk-emoji-grid > .nctalk-emoji {
+  height: 32px;
+}
+
+/* The full emoji list: one section for each category. A section off screen is not laid out or painted; its
+   estimated height (style, from talkUiPickerEmoji) keeps the scroll bar and the category jumps right. */
+#nctalk-emoji-panel .nctalk-emoji-grid.nctalk-emoji-list {
+  display: block;
+}
+
+#nctalk-emoji-panel .nctalk-emoji-section {
+  content-visibility: auto;
+}
+
+#nctalk-emoji-panel .nctalk-emoji-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 32px);
+  justify-content: space-between;
+  gap: 2px;
+}
+
+#nctalk-emoji-panel .nctalk-emoji-cells > .nctalk-emoji {
+  height: 32px;
+}
+
+#nctalk-emoji-panel .nctalk-emoji-cells > .nctalk-emoji-hint {
+  grid-column: 1 / -1;
+  padding-bottom: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Tiles: 3 GIFs or 4 stickers in a row. */
+#nctalk-emoji-panel :is(.nctalk-sticker-grid.nctalk-gifs, .nctalk-all-gifs) {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+#nctalk-emoji-panel :is(.nctalk-sticker-grid.nctalk-stickers, .nctalk-all-stickers) {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+#nctalk-emoji-panel .nctalk-grid-label {
+  grid-column: 1 / -1;
+  padding: 10px 0 4px;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+/* The All tab: a heading with "See all", then one row of each kind. */
+#nctalk-emoji-panel .nctalk-all-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0 4px;
+  font-weight: 600;
+}
+
+#nctalk-emoji-panel .nctalk-see-all {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 8px;
+  font-size: 13px;
+  font-weight: normal;
+  border: none;
+}
+
+#nctalk-emoji-panel .nctalk-see-all::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m4.5 2 4 4-4 4' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+#nctalk-emoji-panel .nctalk-all-row {
+  display: grid;
+  gap: 6px;
+}
+
+#nctalk-emoji-panel .nctalk-all-emoji {
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+}
+
+#nctalk-emoji-panel .nctalk-all-emoji > .nctalk-emoji {
+  height: 32px;
+}
+
+#nctalk-emoji-panel .nctalk-all-row > :is(.nctalk-emoji-hint, .nctalk-chips) {
+  grid-column: 1 / -1;
+}
+
+/* Cells and tiles */
+#nctalk-emoji-panel .nctalk-emoji,
+#nctalk-emoji-panel .nctalk-sticker-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+#nctalk-emoji-panel .nctalk-emoji {
+  font-size: 22px;
+  line-height: 1;
+  font-family: "Talk Emoji", "Noto Color Emoji", sans-serif;
+}
+
+#nctalk-emoji-panel .nctalk-emoji:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  outline: none;
+}
+
+/* Fixed heights: aspect-ratio tiles collapse in a long scrolling grid. */
+#nctalk-emoji-panel .nctalk-sticker-btn {
+  min-width: 0;
+  height: 64px;
+  background: var(--nctalk-tile);
+}
+
+#nctalk-emoji-panel .nctalk-tile-gif {
+  height: 84px;
+}
+
+#nctalk-emoji-panel .nctalk-sticker-btn:is(:hover, :focus-visible) {
+  outline: 2px solid var(--nctalk-accent);
+  outline-offset: -2px;
+}
+
+#nctalk-emoji-panel .nctalk-sticker {
+  width: 84%;
+  height: 84%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+#nctalk-emoji-panel .nctalk-tile-gif .nctalk-sticker {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#nctalk-emoji-panel .nctalk-sticker.failed {
+  opacity: 0.2;
+}
+
+#nctalk-emoji-panel :is(.nctalk-emoji-grid, .nctalk-sticker-grid) > .nctalk-emoji-hint {
+  grid-column: 1 / -1;
+  padding-top: 8px;
+}
+
+#nctalk-emoji-panel .nctalk-emoji-hint {
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+/* Quick searches and links to a tab: small round buttons. */
+#nctalk-emoji-panel .nctalk-chips {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#nctalk-emoji-panel .nctalk-chip {
+  padding: 4px 12px;
+  font-size: 13px;
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 999px;
+}
+
+/* Custom emoji, the Add form, sticker glyphs, consent notices, footer */
+#nctalk-emoji-panel .nctalk-custom-emoji {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+#nctalk-emoji-panel .nctalk-add {
+  font-size: 22px;
+  opacity: 0.7;
+}
+
+#nctalk-emoji-panel .nctalk-add-form {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px;
+}
+
+#nctalk-emoji-panel .nctalk-add-preview {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+}
+
+#nctalk-emoji-panel .nctalk-add-preview:not([src]) {
+  display: none;
+}
+
+#nctalk-emoji-panel .nctalk-add-name {
+  height: 28px;
+  padding: 2px 8px;
+  font-size: 13px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 6px;
+}
+
+#nctalk-emoji-panel .nctalk-add-error {
+  min-height: 1.2em;
+  font-size: 12px;
+  color: var(--color-red-60, #c50e2e);
+}
+
+#nctalk-emoji-panel .nctalk-add-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+#nctalk-emoji-panel :is(.nctalk-add-form, .nctalk-consent) button {
+  padding: 4px 12px;
+  font-size: 13px;
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+}
+
+#nctalk-emoji-panel .nctalk-add-ok:not([disabled]),
+#nctalk-emoji-panel .nctalk-consent-ok {
+  font-weight: 600;
+}
+
+#nctalk-emoji-panel .nctalk-glyph {
+  font-size: 38px;
+  line-height: 1;
+  font-family: "Talk Emoji", "Noto Color Emoji", sans-serif;
+}
+
+#nctalk-emoji-panel .nctalk-consent {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 8px;
+}
+
+/* The end of a GIF list: the next page loads when it scrolls near the view. */
+#nctalk-emoji-panel .nctalk-more {
+  grid-column: 1 / -1;
+  height: 1px;
+}
+
+/* The bottom bar: the conversation that a GIF or sticker goes to, and the credits of the sources. */
+#nctalk-emoji-panel .nctalk-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 11px;
+  border-top: 1px solid var(--nctalk-line);
+}
+
+#nctalk-emoji-panel .nctalk-picker-bar:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+#nctalk-emoji-panel .nctalk-target {
+  flex: 0 1 auto;
+  max-width: 40%;
+  min-width: 0;
+  opacity: 0.75;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#nctalk-emoji-panel .nctalk-picker-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: 1 1 0;
+  min-width: 0;
+  margin-inline-start: auto;
+  text-align: end;
+}
+
+#nctalk-emoji-panel .nctalk-credit {
+  display: flex;
+  gap: 6px;
+  max-width: 100%;
+}
+
+#nctalk-emoji-panel .nctalk-credit > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#nctalk-emoji-panel .nctalk-credit > .nctalk-link {
+  flex: none;
+}
+
+#nctalk-emoji-panel .nctalk-link {
+  padding: 0;
+  font-size: inherit;
+  color: var(--nctalk-accent);
+  border: none;
+}
+
+#nctalk-emoji-panel .nctalk-link:hover {
+  background: transparent;
+  text-decoration: underline;
 }

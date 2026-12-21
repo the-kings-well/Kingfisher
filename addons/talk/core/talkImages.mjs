@@ -10,6 +10,24 @@ export const MEDIA_MAX = 8 * 1024 * 1024;
 const AVATAR_MAX = 1024 * 1024;
 const USER_AVATAR_AGE = 86400 * 1000; // a user can change the picture at any time (no version in Talk)
 
+/** The picture files of a message (rich-object parameters of type "file"), for the view. */
+export function imagesOf(m) {
+  const params = m?.messageParameters && !Array.isArray(m.messageParameters) ? m.messageParameters : {};
+  return Object.values(params)
+    .filter(p => p && p.type === "file" && IMAGE_TYPES.has(p.mimetype)) // big ones: the preview only (ImageService)
+    .map(p => ({
+      id: String(p.id),
+      name: String(p.name || ""),
+      path: String(p.path || ""),
+      link: String(p.link || ""),
+      etag: String(p.etag || ""),
+      mimetype: p.mimetype,
+      size: Number(p.size || 0),
+      width: Number(p.width || 0),
+      height: Number(p.height || 0),
+    }));
+}
+
 export class ImageService {
   #client;
   #myId;

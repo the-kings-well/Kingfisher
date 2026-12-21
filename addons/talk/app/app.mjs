@@ -9,6 +9,7 @@ import { backgroundApp } from "./dom.mjs";
 import { JoinDialog } from "./join.mjs";
 import { ConversationList } from "./list.mjs";
 import { PageMenu } from "./menu.mjs";
+import { setupRecent } from "./recent.mjs";
 
 const LIST_MIN = 125;
 const LIST_MAX_PART = 0.6; // of the page width
@@ -16,6 +17,7 @@ const LIST_MAX_PART = 0.6; // of the page width
 const { app, track } = await backgroundApp();
 const { session } = app;
 const $ = id => document.getElementById(id);
+await setupRecent(browser.storage);
 
 const menu = new PageMenu(browser.menus, app.menuIds, session.log, track);
 const list = new ConversationList({
@@ -23,7 +25,7 @@ const list = new ConversationList({
   session,
   roomList: app.roomList,
   menu,
-  onOpen: (token, click) => openChat(token, { focus: click }),
+  onOpen: (key, click) => openChat(key, { focus: click }),
 });
 const composer = new Composer({
   root: $("composer"),
@@ -33,6 +35,9 @@ const composer = new Composer({
     input: $("input"),
     chips: $("chips"),
     formatButton: $("formatButton"),
+    emojiButton: $("emojiButton"),
+    gifButton: $("gifButton"),
+    stickerButton: $("stickerButton"),
     attachButton: $("attach"),
     sendButton: $("send"),
     picker: $("filePicker"),
@@ -51,6 +56,7 @@ const view = new ConversationView({
   confirm,
   composer,
   onEscape: () => closeChat(),
+  show: conv => openChat(conv.key, { focus: true }),
 });
 await view.ready();
 const join = new JoinDialog({
@@ -127,34 +133,40 @@ function showEmpty() {
 
 // --- the open conversation ---
 
-let open = null; // the token of the open conversation
+let open = null; // the open conversation
 let pending = null; // the conversation of a notification click that the list does not have yet
 
-/** Open a conversation. focus: the input box gets the focus (a click in the list, as in the Chat tab). */
-function openChat(token, { focus = false } = {}) {
-  if (!token) {
+/**
+ * Open a conversation (key: a room token, or "token/threadId" of a thread). focus: the input box gets the focus (a
+ * click in the list, as in the Chat tab).
+ */
+function openChat(key, { focus = false } = {}) {
+  if (!key) {
     return false;
   }
-  if (token === open) {
-    list.select(token);
+  if (key === open?.key) {
+    list.select(key);
     if (focus) {
       view.focusInput();
     }
     return true;
   }
-  const conv = session.open(token);
+  const conv = session.open(key);
   if (!conv) {
     return false;
   }
-  if (open) {
-    session.unwatch(open);
+  if (open && open.token !== conv.token) {
+    session.unwatch(open.key); // a thread and its room have one watch
   }
-  open = token;
-  list.select(token);
+  open = conv;
+  if (conv.threadId) {
+    list.update(); // a new thread has its row at once
+  }
+  list.select(key);
   view.show(conv);
   $("noConvScreen").hidden = true;
   $("chat").hidden = false;
-  document.body.dataset.chat = token;
+  document.body.dataset.chat = key;
   if (focus) {
     view.focusInput();
   }
@@ -165,7 +177,7 @@ function closeChat() {
   if (!open) {
     return;
   }
-  session.unwatch(open);
+  session.unwatch(open.key);
   open = null;
   view.hide();
   list.select(null);
@@ -187,7 +199,7 @@ function update() {
   if (pending && openChat(pending)) {
     pending = null;
   }
-  if (open && !session.rooms.has(open)) {
+  if (open && !session.rooms.has(open.token)) {
     closeChat();
   }
   showEmpty();
@@ -255,7 +267,7 @@ track(session.on("open-chat", () => wantChat(app.takeWantedChat())));
 track(app.settings.onChange(update));
 window.addEventListener("pagehide", () => {
   if (open) {
-    session.unwatch(open);
+    session.unwatch(open.key);
   }
   view.hide();
 });

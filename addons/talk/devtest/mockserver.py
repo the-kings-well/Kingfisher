@@ -4,8 +4,8 @@ HTTPS on 127.0.0.1:8443 (devtest/run/cert.pem). Accepts any login. Implements th
 with the answer formats of Talk 22+ (spreed lib/Chat/... Message::toArray): rooms, chat (history, long poll,
 threads, replies), read marker, reactions, participants, avatars (PNG), autocomplete, new one-to-one rooms.
 
-Control (for tests): POST /_test/say {"token", "text", "actor", "threadId", "replyTo"} writes a message as another
-person.
+Control (for tests): POST /_test/say {"token", "text", "actor", "threadId", "replyTo", "threadTitle"} writes a message
+as another person (threadTitle: the message starts a thread).
 GET /_test/log returns the request log (method, path, query, ms, request and answer bytes). POST /_test/reset clears
 the request log and the recorded mentions and edits (the e2e tests do it before each test). POST /_test/fail
 {"method", "path", "status", "count"} answers the next `count` requests of that method and path with the status.
@@ -841,7 +841,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, raw=json.dumps(REQLOG[-int(q.get("n", 500)) :]).encode())
         if p == "/_test/say" and m == "POST":
             b = self.body()
-            reply = {"thread_id": int(b.get("threadId", 0)), "reply_to": int(b.get("replyTo", 0))}
+            reply = {
+                "thread_id": int(b.get("threadId", 0)),
+                "reply_to": int(b.get("replyTo", 0)),
+                "thread_title": b.get("threadTitle", ""),
+            }
             return self.send(201, S.post(b["token"], b.get("actor", "alex"), b["text"], **reply))
         if p == "/_test/status" and m == "POST":
             # {uid, status, icon, message} sets a status. {"uid": "me", "auto": "meeting"}: the calendar sets yours

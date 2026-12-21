@@ -414,11 +414,25 @@ function chatRoutes(talk) {
           return json(404, null);
         }
         const emoji = req.body?.reaction || req.query.reaction;
+        // The people of each emoji: Bob for the reactions that the test data has, then yours.
+        m._reactors ||= Object.fromEntries(
+          Object.entries(m.reactions).map(([e, n]) => [
+            e,
+            Array.from({ length: n }, () => ({ actorType: "users", actorId: "bob", actorDisplayName: "Bob" })),
+          ]),
+        );
         if (req.method === "GET") {
-          return json(200, { [emoji]: [{ actorType: "users", actorId: "bob", actorDisplayName: "Bob" }] });
+          return json(200, { [emoji]: clone(m._reactors[emoji] || []) });
         }
-        m.reactions = { ...m.reactions, [emoji]: (m.reactions[emoji] || 0) + (req.method === "POST" ? 1 : -1) };
-        return json(200, m.reactions);
+        const others = (m._reactors[emoji] || []).filter(a => a.actorId !== talk.me);
+        const mine =
+          req.method === "POST" ? [{ actorType: "users", actorId: talk.me, actorDisplayName: "Test User" }] : [];
+        m._reactors[emoji] = [...mine, ...others];
+        if (!m._reactors[emoji].length) {
+          delete m._reactors[emoji];
+        }
+        m.reactions = Object.fromEntries(Object.entries(m._reactors).map(([e, list]) => [e, list.length]));
+        return json(200, clone(m._reactors));
       },
     ],
     [

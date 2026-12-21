@@ -5,20 +5,24 @@
  *
  * Entries (conv.entries, in display order). rid: the id of the entry in the view.
  * - A message: {kind: "msg", rid: "<id>", id, who, actorType, alias, own, incoming, time, delayed, mention, deleted,
- *   edited, text, params, markdown, quote, reactions, reactionsSelf, threadTitle, threadReplies, raw, plain, snippet}.
- *   incoming: a message of another person that you have not read. quote: {name, snippet} or {deleted: true}.
+ *   edited, text, params, markdown, quote, reactions, reactionsSelf, threadTitle, threadReplies, images, raw, plain,
+ *   snippet}. incoming: a message of another person that you have not read. quote: {name, snippet} or
+ *   {deleted: true}. images: the picture files (core/talkImages.mjs imagesOf).
  * - A line: {kind: "system", rid, time, text | tree, error, retry}. A Talk system message has its tree (rid "s<id>");
  *   a line of the add-on has its text. retry: the send that the line can try again.
- * - Your message on its way: a message entry with pending: "sending" or "failed" (rid "p<referenceId>").
+ * - Your message on its way: a message entry with pending: "sending" or "failed" (rid "p<referenceId>"). A GIF or
+ *   a sticker on its way has its picture (images, shown from the local copy).
  * - The start mark: a line with rid "nctalk-start" (msgstyle/main.css shows the Kingfisher on it).
  *
- * Events (on(type, fn)): reset (), add (entry), update (entry), remove (rid), ticks (), title (), reply (), edit ().
+ * Events (on(type, fn)): reset (), add (entry), update (entry), remove (rid), ticks (), title (), reply (), edit (),
+ * unseen () (the count of new messages that the page did not show yet changed).
  * Nothing here logs message text or file names.
  */
 import { ROOM_TYPE as T, TOKEN_RE, randomReferenceId } from "./talkApi.mjs";
 import { Emitter } from "./talkEmitter.mjs";
 import * as fmt from "./talkFormat.mjs";
 import { ATTACH_MAX, safeFileName } from "./talkFiles.mjs";
+import { imagesOf } from "./talkImages.mjs";
 import { editDraft, mentionText } from "./talkMentions.mjs";
 import { messageTree, roomName } from "./talkMessageTree.mjs";
 import { isHidden, isOneToOne, isThreadReply, sameId, threadOf } from "./talkSync.mjs";
@@ -30,6 +34,7 @@ const SEEN_MAX = 3000;
 const READ_DELAY_MS = 1500;
 const DELAYED_MS = 120000; // a message older than this when it arrives is history (class "delayed")
 export const EDIT_MAX_AGE_S = 24 * 3600; // Talk refuses edits of older messages
+const PENDING_PICTURE_MS = 60 * 1000; // a picture on its way: its local copy goes when the server's copy is not seen
 
 let localIds = 0;
 
@@ -90,6 +95,8 @@ export class Conversation extends Emitter {
   pickedMentions = [];
   /** The edit of your message in the input box: {id, text, mentions} (editDraft), or null. */
   editing = null;
+  /** New messages of other people since the page showed this conversation the last time. */
+  unseen = 0;
 
   #session;
   #byRid = new Map();
@@ -113,6 +120,11 @@ export class Conversation extends Emitter {
     this.key = convKey(room.token, threadId);
     this.room = room;
     this.readByAll = Number(room.lastCommonReadMessage) || 0;
+  }
+
+  /** The newest id of the loaded history. */
+  get loadedUpTo() {
+    return this.#loadedUpTo;
   }
 
   get isChat() {
@@ -308,6 +320,7 @@ export class Conversation extends Emitter {
       reactionsSelf: m.reactionsSelf || [],
       threadTitle: threadOf(m) === m.id ? m.threadTitle || "Thread" : "",
       threadReplies: m.threadReplies || 0,
+      images: deleted ? [] : imagesOf(m),
       raw: typeof m.message === "string" ? m.message : "",
       plain: deleted ? "" : fmt.plainText(m.message, m.messageParameters),
       snippet: deleted ? "" : fmt.replySnippet(m),
@@ -330,6 +343,9 @@ export class Conversation extends Emitter {
   handle(m, extra = {}) {
     if (m?.referenceId && this.pending.size) {
       this.dropPending(m.referenceId); // the server's copy of a message you sent from here takes its place
+    }
+    if (this.pending.size && m?.actorType === "users" && sameId(m.actorId, this.#session.myId)) {
+      this.#dropPendingPicture(m);
     }
     if (!m?.id || this.#seen.has(m.id) || isHidden(m)) {
       return;
@@ -354,6 +370,10 @@ export class Conversation extends Emitter {
     bounded(this.#cache, m.id, entry, CACHE_MAX);
     this.#remember(m);
     this.#session.noteActivity(this.token, m.timestamp);
+    if (!this.#filling && entry.incoming) {
+      this.unseen++;
+      this.emit("unseen");
+    }
     this.#add(entry);
   }
 
@@ -374,6 +394,7 @@ export class Conversation extends Emitter {
         snippet: "",
         reactions: {},
         reactionsSelf: [],
+        images: [],
       };
     } else {
       fresh = this.#entryOf(parent, { delayed: old.delayed });
@@ -401,6 +422,27 @@ export class Conversation extends Emitter {
     fresh.threadReplies = (entry.threadTitle ? entry.threadReplies : 0) + 1;
     bounded(this.#cache, entry.id, fresh, CACHE_MAX);
     this.#replace(fresh);
+  }
+
+  /** The reactions of message id now (the answer to your reaction). */
+  setReactions(id, reactions, self) {
+    const entry = this.#cache.get(id);
+    if (!entry) {
+      return;
+    }
+    const fresh = { ...entry, reactions, reactionsSelf: self };
+    bounded(this.#cache, id, fresh, CACHE_MAX);
+    this.#replace(fresh);
+  }
+
+  /** Add your reaction to message id, or remove it (remove: true). */
+  react(id, emoji, remove) {
+    return this.#session.react(this, id, emoji, remove);
+  }
+
+  /** The people who reacted to message id with emoji (n: the count that the page shows). */
+  reactorsOf(id, emoji, n) {
+    return this.#session.reactorsOf(this, id, emoji, n);
   }
 
   /** Does the message belong into this conversation? A room shows no thread replies. */
@@ -431,6 +473,10 @@ export class Conversation extends Emitter {
 
   /** The page shows the messages up to the newest: Talk gets the read marker 1.5 s later. */
   displayed() {
+    if (this.unseen) {
+      this.unseen = 0;
+      this.emit("unseen");
+    }
     const newest = [...this.#cache.keys()].reduce((a, b) => Math.max(a, b), 0);
     if (!newest || newest <= this.#displayedMax) {
       return;
@@ -458,11 +504,15 @@ export class Conversation extends Emitter {
 
   // --- sending: every write goes through session.guard() ---
 
-  /** Show a message you send before the server has it (only here, never logged). */
-  #showPending(text, referenceId, replyTo) {
+  /**
+   * Show a message you send before the server has it (only here, never logged). picture: a GIF or a sticker that you
+   * send ({path, size, type, name}), shown from its local copy.
+   */
+  #showPending(text, referenceId, replyTo, picture = null) {
     const rid = `p${referenceId}`;
     const parent = replyTo ? this.#cache.get(replyTo) : null;
-    this.pending.set(rid, { state: "sending" });
+    const path = picture ? String(picture.path).replace(/^\/+/, "") : "";
+    this.pending.set(rid, { state: "sending", path });
     this.#add({
       kind: "msg",
       rid,
@@ -486,6 +536,9 @@ export class Conversation extends Emitter {
       reactionsSelf: [],
       threadTitle: "",
       threadReplies: 0,
+      images: picture
+        ? [{ id: rid, name: picture.name, path, link: "", etag: "local", mimetype: picture.type, size: picture.size }]
+        : [],
       raw: text,
       plain: text,
       snippet: "",
@@ -497,6 +550,16 @@ export class Conversation extends Emitter {
     const rid = `p${referenceId}`;
     if (this.pending.delete(rid)) {
       this.#remove(rid);
+    }
+  }
+
+  /** A picture of yours arrived without its referenceId (an older Talk): its file path finds the local copy. */
+  #dropPendingPicture(m) {
+    const paths = new Set(imagesOf(m).map(f => f.path.replace(/^\/+/, "")));
+    for (const [rid, p] of this.pending) {
+      if (p.path && paths.has(p.path)) {
+        this.dropPending(rid.slice(1));
+      }
     }
   }
 
@@ -639,10 +702,10 @@ export class Conversation extends Emitter {
   }
 
   /**
-   * The actions of the context menu of an entry: [{kind, label, run}]. Only the kinds that the page offers are
-   * shown there. confirm(title, body): the page asks you (delete).
+   * The actions of the context menu of an entry: [{kind, label, run}]. confirm(title, body): the page asks you
+   * (delete). show(conv): the page shows a conversation (Open thread).
    */
-  actionsFor(entry, { confirm } = {}) {
+  actionsFor(entry, { confirm, show } = {}) {
     if (!this.#session.connected) {
       return [];
     }
@@ -655,12 +718,27 @@ export class Conversation extends Emitter {
       return more;
     }
     const id = message.id;
-    const actions = [{ kind: "reply", label: "Reply", run: () => this.setReply(id) }];
+    const self = new Set(message.reactionsSelf || []);
+    const actions = this.#session.quickReactions().map(emoji => ({
+      kind: "react",
+      label: (self.has(emoji) ? "Remove my " : "React ") + emoji,
+      emoji,
+      run: () => this.react(id, emoji, self.has(emoji)),
+    }));
+    actions.push({ kind: "reply", label: "Reply", run: () => this.setReply(id) });
     if (message.own) {
       if (this.canEdit(message)) {
         actions.push({ kind: "edit", label: "Edit message", run: () => this.startEdit(id) });
       }
       actions.push({ kind: "delete", label: "Delete message…", run: () => this.deleteMessage(id, { confirm }) });
+    }
+    if (message.threadTitle && !this.threadId) {
+      const title = message.threadTitle;
+      actions.push({
+        kind: "thread",
+        label: "Open thread",
+        run: () => show?.(this.#session.thread(this.token, id, title)),
+      });
     }
     if (message.plain) {
       actions.push({ kind: "copy", label: "Copy text", text: message.plain });
@@ -776,8 +854,9 @@ export class Conversation extends Emitter {
 
   /**
    * Send files into this conversation: the checks, the private folder, the upload and the share (Talk shows each
-   * file as a message). files: [{name, size, read: async () => Uint8Array}]. The caption (the text of the input
-   * box, with the people you picked) and the reply go with the first file.
+   * file as a message). files: [{name, size, read: async () => Uint8Array}], or a picture from the picker that is in
+   * your files already: [{name, ready: async () => ({path, size})}]. The caption (the text of the input box, with
+   * the people you picked) and the reply go with the first file.
    *
    * @returns {Promise<boolean>} true when all files were shared
    */
@@ -794,7 +873,7 @@ export class Conversation extends Emitter {
     if (!files?.length) {
       return false;
     }
-    if (files.some(f => !(f.size >= 0) || f.size > ATTACH_MAX)) {
+    if (files.some(f => !f.ready && (!(f.size >= 0) || f.size > ATTACH_MAX))) {
       return refuse("a file is larger than 100 MB.");
     }
     caption = fmt.expandShortcodes(String(caption || "").trim(), session.shortcodes);
@@ -806,10 +885,12 @@ export class Conversation extends Emitter {
       return refuse("cancelled.");
     }
     const service = session.files;
-    let target;
+    let target = null;
     try {
-      target = service.attachRoot();
-      await service.ensurePrivateFolder(target.root);
+      if (files.some(f => !f.ready)) {
+        target = service.attachRoot();
+        await service.ensurePrivateFolder(target.root);
+      }
     } catch (e) {
       return refuse(e.message.replace(/^Not sent: /, ""));
     }
@@ -818,19 +899,13 @@ export class Conversation extends Emitter {
     const mentions = this.pickedMentions;
     this.pickedMentions = [];
     for (let i = 0; i < files.length; i++) {
-      const meta = {};
-      if (this.threadId) {
-        meta.threadId = this.threadId;
-      }
-      if (i === 0 && caption) {
-        meta.caption = mentionText(caption, mentions);
-      }
-      if (i === 0 && replyTo) {
-        meta.replyTo = replyTo;
-      }
+      const first = i === 0;
       try {
-        const { path } = await service.uploadFile(target, files[i]);
-        await service.shareIntoRoom(this.token, path, meta);
+        await this.#sendFile(files[i], target, {
+          caption: first ? caption : "",
+          mentions: first ? mentions : [],
+          replyTo: first ? replyTo : 0,
+        });
       } catch (e) {
         session.log.warn(`file ${this.token}`, e);
         return refuse(`${i ? `${i} of ${files.length} files were sent. ` : ""}${e.message}`);
@@ -840,6 +915,54 @@ export class Conversation extends Emitter {
       this.clearReply(replyTo);
     }
     return true;
+  }
+
+  /** One file of sendFiles: the upload (a picture from the picker: uploaded already), then the share. */
+  async #sendFile(file, target, { caption, mentions, replyTo }) {
+    const session = this.#session;
+    const service = session.files;
+    const { path, referenceId } = file.ready
+      ? await this.#pictureOnItsWay(file, caption, replyTo)
+      : { ...(await service.uploadFile(target, file)), referenceId: "" };
+    const meta = {};
+    if (this.threadId) {
+      meta.threadId = this.threadId;
+    }
+    if (caption) {
+      meta.caption = mentionText(caption, mentions);
+    }
+    if (replyTo) {
+      meta.replyTo = replyTo;
+    }
+    try {
+      await service.shareIntoRoom(this.token, path, meta, referenceId);
+    } catch (e) {
+      if (referenceId) {
+        this.dropPending(referenceId);
+      }
+      throw e;
+    }
+    if (referenceId) {
+      // The server's copy replaces the local one (its referenceId, or its path). Not seen in time: it goes.
+      session.platform.setTimeout(() => this.dropPending(referenceId), PENDING_PICTURE_MS);
+    }
+  }
+
+  /**
+   * A picture from the picker (in your files already): shown in the conversation at once, as a text is. The
+   * server's copy replaces it (referenceId).
+   *
+   * @returns {Promise<{path: string, referenceId: string}>}
+   */
+  async #pictureOnItsWay(file, caption, replyTo) {
+    const r = await file.ready();
+    const referenceId = randomReferenceId();
+    const local = this.#session.files.localImage({ path: r.path, size: r.size });
+    if (local) {
+      const picture = { path: r.path, size: r.size, type: local.type, name: r.path.split("/").pop() };
+      this.#showPending(caption, referenceId, replyTo, picture);
+    }
+    return { path: r.path, referenceId };
   }
 
   /** The text of the confirmation of an outgoing text. */

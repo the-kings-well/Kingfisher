@@ -8,6 +8,8 @@
  * - A click on a header collapses or expands its section. Its menu sets the sort order of the section.
  * - Drag a row to a new place in its section, into ★ Favourites, or out of it into the room's own section. Without
  *   favourites, a drop zone above the list adds the first one.
+ * - The open threads of a room are rows under it (🧵 and the thread title, the count of new replies). They move with
+ *   their room and are not dragged.
  */
 import { ROOM_TYPE as T } from "../core/talkApi.mjs";
 import { SORT_MODES, dropBefore, dropKind, rankOf, sectionLabel } from "../core/talkRoomList.mjs";
@@ -44,13 +46,16 @@ export class ConversationList {
   #rooms; // core RoomList
   #menu;
   #onOpen;
-  #rows = new Map(); // token -> row element
+  #rows = new Map(); // key (a room token, or "token/threadId") -> row element
   #heads = new Map(); // rank -> header element
   #sections = []; // the last result of RoomList.sections()
   #selected = null;
   #drag = null; // {token, room, fromRank}
 
-  /** el: the #list element. onOpen(token, click): open the conversation; click: with the mouse (not the keyboard). */
+  /**
+   * el: the #list element. onOpen(key, click): open the conversation (a room token, or the key of a thread); click:
+   * with the mouse (not the keyboard).
+   */
   constructor({ el, session, roomList, menu, onOpen }) {
     this.#el = el;
     this.#session = session;
@@ -70,7 +75,7 @@ export class ConversationList {
     return this.#selected;
   }
 
-  /** The tokens of a section as the list shows them. */
+  /** The room tokens of a section as the list shows them. */
   #shown(rank) {
     return this.#sections.find(s => s.rank === rank)?.rooms.map(r => r.token) || [];
   }
@@ -88,12 +93,18 @@ export class ConversationList {
         row.hidden = section.collapsed;
         keep.add(room.token);
         nodes.push(row);
+        for (const conv of session.threadsOf(room.token)) {
+          const t = this.#threadRow(conv, rankOf(room));
+          t.hidden = section.collapsed;
+          keep.add(conv.key);
+          nodes.push(t);
+        }
       }
     }
-    for (const [token, row] of this.#rows) {
-      if (!keep.has(token)) {
+    for (const [key, row] of this.#rows) {
+      if (!keep.has(key)) {
         row.remove();
-        this.#rows.delete(token);
+        this.#rows.delete(key);
       }
     }
     for (const [rank, head] of this.#heads) {
@@ -140,6 +151,7 @@ export class ConversationList {
         h("span", { class: "names" }, [h("span", { class: "name" })]),
       ]);
       row.dataset.token = room.token;
+      row.dataset.key = room.token;
       this.#rows.set(room.token, row);
     }
     const unread = Number(room.unreadMessages) || 0;
@@ -153,10 +165,40 @@ export class ConversationList {
     return row;
   }
 
+  /** The row of a thread conversation, under its room. */
+  #threadRow(conv, rank) {
+    let row = this.#rows.get(conv.key);
+    if (!row) {
+      const av = h("span", { class: "nctalk-avatar", "data-kind": "thread", "data-label": "🧵" }, ["🧵"]);
+      row = h("div", { class: "item thread", role: "option", id: `thread-${conv.token}-${conv.threadId}` }, [
+        h("span", { class: "box-line" }),
+        h("span", { class: "close-space" }),
+        h("span", { class: "icon" }, [av]),
+        h("span", { class: "names" }, [h("span", { class: "name" })]),
+      ]);
+      row.dataset.token = conv.token;
+      row.dataset.key = conv.key;
+      this.#rows.set(conv.key, row);
+    }
+    const unread = conv.unseen;
+    const selected = conv.key === this.#selected;
+    row.classList.toggle("unread", unread > 0);
+    row.classList.toggle("selected", selected);
+    row.setAttribute("aria-selected", String(selected));
+    row.dataset.rank = rank;
+    this.#setName(row, conv.threadTitle, unread);
+    return row;
+  }
+
   #names(row, room, unread) {
+    const box = this.#setName(row, this.#session.titleOf(room, roomName(room)), unread);
+    this.#statusLine(row, room, box);
+  }
+
+  /** The name and the unread count of a row. Returns the .names element. */
+  #setName(row, title, unread) {
     const box = row.querySelector(".names");
     const name = box.querySelector(".name");
-    const title = this.#session.titleOf(room, roomName(room));
     if (name.textContent !== title) {
       name.textContent = title;
     }
@@ -169,6 +211,10 @@ export class ConversationList {
       count.hidden = !unread;
       count.textContent = String(unread);
     }
+    return box;
+  }
+
+  #statusLine(row, room, box) {
     // Direct messages: the status message of the partner as a second line.
     const line = kindOf(room) === "direct" ? [room.statusIcon, room.statusMessage].filter(Boolean).join(" ") : "";
     let el = box.querySelector(".status-line");
@@ -229,16 +275,16 @@ export class ConversationList {
     }
   }
 
-  /** Select the row of a room (null: none). The section of the row opens. Returns false for an unknown room. */
-  select(token) {
-    if (token && !this.#rows.has(token)) {
+  /** Select the row of a conversation (its key; null: none). The section of the row opens. False: no such row. */
+  select(key) {
+    if (key && !this.#rows.has(key)) {
       return false;
     }
     const old = this.#rows.get(this.#selected);
     old?.classList.remove("selected");
     old?.setAttribute("aria-selected", "false");
-    this.#selected = token;
-    const row = this.#rows.get(token);
+    this.#selected = key;
+    const row = this.#rows.get(key);
     if (!row) {
       this.#el.removeAttribute("aria-activedescendant");
       return true;
@@ -272,7 +318,7 @@ export class ConversationList {
     const row = e.target.closest(".item");
     if (row) {
       this.#el.focus();
-      this.#onOpen(row.dataset.token, true);
+      this.#onOpen(row.dataset.key, true);
     }
   }
 
@@ -281,7 +327,7 @@ export class ConversationList {
       return;
     }
     const rows = [...this.#el.querySelectorAll(".item:not([hidden])")];
-    const at = rows.findIndex(r => r.dataset.token === this.#selected);
+    const at = rows.findIndex(r => r.dataset.key === this.#selected);
     const next = {
       ArrowDown: Math.min(at + 1, rows.length - 1),
       ArrowUp: at < 0 ? rows.length - 1 : Math.max(at - 1, 0),
@@ -293,7 +339,7 @@ export class ConversationList {
     }
     e.preventDefault();
     if (next !== at) {
-      this.#onOpen(rows[next].dataset.token, false);
+      this.#onOpen(rows[next].dataset.key, false);
     }
   }
 
@@ -316,7 +362,7 @@ export class ConversationList {
       this.#menu.open(e, items);
       return;
     }
-    const row = e.target.closest(".item");
+    const row = e.target.closest(".item:not(.thread)");
     const room = row && this.#session.rooms.get(row.dataset.token);
     const items = [];
     if (room && this.#session.canFavorite()) {
@@ -354,7 +400,7 @@ export class ConversationList {
   }
 
   #dragStart(e) {
-    const row = e.target.closest?.(".item");
+    const row = e.target.closest?.(".item:not(.thread)");
     const room = row && this.#session.rooms.get(row.dataset.token);
     if (!room) {
       e.preventDefault();
@@ -405,17 +451,18 @@ export class ConversationList {
       const first = this.#shown(rank)[0];
       return first ? { row: this.#rows.get(first), token: first, rank, after: false } : null;
     }
-    const row = e.target.closest?.(".item");
+    let row = e.target.closest?.(".item");
     if (!row) {
       return null;
     }
+    const token = row.dataset.token;
     const rect = row.getBoundingClientRect();
-    return {
-      row,
-      token: row.dataset.token,
-      rank: Number(row.dataset.rank),
-      after: e.clientY > rect.top + rect.height / 2,
-    };
+    // A room and its threads are one block: "after" is below its last thread. A thread row is always "after".
+    const after = row.classList.contains("thread") || e.clientY > rect.top + rect.height / 2;
+    if (after) {
+      row = [...this.#el.querySelectorAll(".item")].filter(r => r.dataset.token === token).at(-1);
+    }
+    return { row, token, rank: Number(row.dataset.rank), after };
   }
 
   #kind(place) {

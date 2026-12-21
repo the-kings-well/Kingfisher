@@ -1,14 +1,16 @@
 /*
  * The input card of the Talk page, as in Teams: the reply or edit banner, the format row, the input box
- * (app/richbox.mjs) with the @ list (app/mentions.mjs), the files as chips, and the tools (Format, Attach files,
- * Send). Files come from the file picker, a paste or a drop on the card or the messages; Send sends them with the
- * text as the caption. Each conversation keeps its own text, files and format row until you send them.
+ * (app/richbox.mjs) with the @ list (app/mentions.mjs), the files as chips, and the tools (Format, Emoji, GIFs,
+ * Stickers, Attach files, Send). Files come from the file picker, a paste or a drop on the card or the messages;
+ * GIFs and stickers come from the picker (app/picker.mjs). Send sends them with the text as the caption. Each
+ * conversation keeps its own text, files and format row until you send them.
  */
 import { FORMATS, shortcutLabel, shortcutOf } from "../core/talkRichText.mjs";
 import { ATTACH_MAX, PICTURE_EXT, attachName, onlyNamesFiles, sizeLabel } from "../core/talkFiles.mjs";
 import { MEDIA_MAX } from "../core/talkImages.mjs";
 import { h } from "./dom.mjs";
 import { MentionList } from "./mentions.mjs";
+import { Picker } from "./picker.mjs";
 import { RichBox } from "./richbox.mjs";
 
 const MAC = navigator.platform.startsWith("Mac");
@@ -27,10 +29,41 @@ function droppedFiles(dt) {
     .filter(Boolean);
 }
 
-/** One file of the card: {name, size, read}, and the picture of a picture file (a blob: URL). */
+/** One file of the card: {name, size, read}, and the picture of a picture file (a blob: URL of the page). */
 function cardFile(file) {
   const thumb = PICTURE_EXT[file.type] && file.size <= MEDIA_MAX ? URL.createObjectURL(file) : "";
-  return { name: attachName(file), size: file.size, thumb, read: async () => new Uint8Array(await file.arrayBuffer()) };
+  return {
+    name: attachName(file),
+    size: file.size,
+    thumb,
+    ownThumb: !!thumb,
+    read: async () => new Uint8Array(await file.arrayBuffer()),
+  };
+}
+
+/**
+ * A picture from the picker as a file of the card. Its upload starts now, so that Send only shares it. ready()
+ * starts the upload again after a failure. changed(): the chip must show a new state.
+ */
+function pictureFile(att, changed) {
+  let upload = null;
+  const f = { name: att.name, title: att.title, thumb: att.thumb, size: 0, done: false, error: "" };
+  f.ready = () =>
+    (upload ||= att.prepare().then(
+      r => {
+        Object.assign(f, { size: r.size, done: true, error: "" });
+        changed();
+        return r;
+      },
+      e => {
+        upload = null;
+        f.error = String(e?.message || e).replace(/^Not sent: /, "");
+        changed();
+        throw e;
+      },
+    ));
+  f.ready().catch(() => {}); // shown on the chip
+  return f;
 }
 
 export class Composer {
@@ -43,13 +76,14 @@ export class Composer {
   #box;
   #mentions;
   #formatButtons = new Map();
+  #picker;
   #conv = null;
   #offs = [];
   #states = new Map(); // conversation key -> {md, files, saved, format, sending}
 
   /**
-   * root: #composer. els: {banner, format, input, chips, formatButton, attachButton, sendButton, picker,
-   * mentionList}. confirm(title, body): Promise<boolean>. askLink(text): Promise of an address. menu: the page menu.
+   * root: #composer. els: {banner, format, input, chips, formatButton, emojiButton, gifButton, stickerButton,
+   * attachButton, sendButton, picker, mentionList}. confirm(title, body): Promise<boolean>. askLink(text): Promise of an address. menu: the page menu.
    * onScrollKey(key): scroll the messages.
    */
   constructor({ root, els, session, confirm, askLink, menu, onScrollKey }) {
@@ -80,10 +114,25 @@ export class Composer {
     this.#buildFormatRow();
     els.input.addEventListener("keydown", e => this.#key(e));
     els.input.addEventListener("contextmenu", () => this.#menu.hide()); // Thunderbird's menu of a text field
-    for (const button of [els.formatButton, els.attachButton, els.sendButton]) {
+    const tools = [els.formatButton, els.emojiButton, els.gifButton, els.stickerButton, els.attachButton];
+    for (const button of [...tools, els.sendButton]) {
       button.addEventListener("mousedown", e => e.preventDefault()); // the box keeps the focus and the cursor
     }
     els.formatButton.addEventListener("click", () => this.#toggleFormatRow());
+    this.#picker = new Picker({
+      session,
+      ask: confirm,
+      insert: text => this.#box.insertText(text),
+      attach: (conv, att) => this.attach(conv, att),
+    });
+    // As in Teams, the emoji button opens the picker on All (emoji, GIFs and stickers).
+    for (const [button, mode] of [
+      [els.emojiButton, "all"],
+      [els.gifButton, "gifs"],
+      [els.stickerButton, "stickers"],
+    ]) {
+      button.addEventListener("click", () => this.#conv && this.#picker.open(button, this.#conv, mode, this.#box.el));
+    }
     els.attachButton.addEventListener("click", () => els.picker.click());
     els.picker.addEventListener("change", () => {
       this.addFiles([...els.picker.files]);
@@ -137,6 +186,7 @@ export class Composer {
     this.#state(conv).md = this.#box.value;
     this.#offs.splice(0).forEach(off => off());
     this.#mentions.close();
+    this.#picker.close();
     this.#conv = null;
   }
 
@@ -167,18 +217,32 @@ export class Composer {
     }
     const text = this.#box.value.replace(/\s+$/, "");
     const confirm = this.#confirm;
-    if (st.files.length) {
+    if (st.files.length && st.files.every(f => f.ready)) {
+      // Only pictures from the picker: the conversation shows them at once, so the card empties at once, as for a
+      // text. Not sent: they come back into the card (if you did not start a new message meanwhile).
+      const files = st.files.splice(0);
+      const md = this.#box.value;
+      this.#clearBox(conv, st);
+      this.#renderChips();
+      const sent = await conv.sendFiles(files, text, { confirm });
+      const empty = this.#conv === conv ? !this.#box.value : !st.md;
+      if (!sent && !st.files.length && empty) {
+        st.files.push(...files);
+        if (this.#conv === conv) {
+          this.#box.value = md;
+          this.#renderChips();
+        } else {
+          st.md = md;
+        }
+      }
+    } else if (st.files.length) {
       st.sending = true;
       this.#renderChips();
       try {
         const files = st.files.slice();
         if (await conv.sendFiles(files, text, { confirm })) {
           this.#removeFiles(st, files);
-          if (this.#conv === conv) {
-            this.#box.value = "";
-          } else {
-            st.md = "";
-          }
+          this.#clearBox(conv, st);
         }
       } finally {
         st.sending = false;
@@ -190,6 +254,14 @@ export class Composer {
     }
     if (this.#conv === conv) {
       this.#box.focus();
+    }
+  }
+
+  #clearBox(conv, st) {
+    if (this.#conv === conv) {
+      this.#box.value = "";
+    } else {
+      st.md = "";
     }
   }
 
@@ -360,13 +432,24 @@ export class Composer {
     return n;
   }
 
+  /** A GIF or sticker from the picker into the card of conv (only while the card shows conv). */
+  attach(conv, att) {
+    const st = this.#state(conv);
+    if (conv !== this.#conv || st.sending) {
+      return;
+    }
+    st.files.push(pictureFile(att, () => this.#conv === conv && this.#renderChips()));
+    this.#renderChips();
+    this.#box.focus();
+  }
+
   #removeFiles(st, files) {
     for (const f of files) {
       const i = st.files.indexOf(f);
       if (i >= 0) {
         st.files.splice(i, 1);
       }
-      if (f.thumb) {
+      if (f.ownThumb) {
         URL.revokeObjectURL(f.thumb);
       }
     }
@@ -375,7 +458,10 @@ export class Composer {
     }
   }
 
-  /** One chip: a file (name and size), or a picture (the picture itself, as in Teams). */
+  /**
+   * One chip: a file (name and size), or a picture (the picture itself, as in Teams). A picture from the picker
+   * shows its upload and a failed upload.
+   */
   #chip(st, f) {
     const remove = h("span", {
       class: "nctalk-chip-x",
@@ -386,13 +472,20 @@ export class Composer {
     });
     remove.textContent = "✕";
     if (f.thumb) {
-      return h("span", { class: "nctalk-chip nctalk-chip-pic", title: f.name }, [
-        h("img", { src: f.thumb, alt: f.name }),
-        remove,
-      ]);
+      const title = f.error ? `Upload failed: ${f.error} Send tries again.` : f.title || f.name;
+      return h(
+        "span",
+        {
+          class: "nctalk-chip nctalk-chip-pic",
+          title,
+          uploading: !!(f.ready && !f.done && !f.error),
+          failed: !!f.error,
+        },
+        [h("img", { src: f.thumb, alt: f.title || f.name }), remove],
+      );
     }
     return h("span", { class: "nctalk-chip", title: f.name }, [
-      h("span", { class: "nctalk-chip-name" }, [`📄 ${f.name}`]),
+      h("span", { class: "nctalk-chip-name" }, [`${f.ready ? "🖼" : "📄"} ${f.name}`]),
       ...(f.size ? [h("span", { class: "nctalk-chip-size" }, [sizeLabel(f.size)])] : []),
       remove,
     ]);

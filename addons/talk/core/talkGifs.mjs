@@ -165,6 +165,28 @@ export class GifService {
     return String(this.#settings.giphyKey() || "").trim();
   }
 
+  /** The user accepted the direct GIPHY search. */
+  get consent() {
+    return this.#consent();
+  }
+
+  set consent(value) {
+    this.#prefs.setBool(GIPHY_CONSENT_PREF, value);
+  }
+
+  /**
+   * The host patterns of the direct GIPHY search and its images, for the permission of the add-on (a match pattern
+   * has no port).
+   */
+  get giphyOrigins() {
+    const testBase = this.#prefs.string(BASE_PREF, "");
+    if (testBase) {
+      const url = new URL(testBase);
+      return [`${url.protocol}//${url.hostname}/*`];
+    }
+    return ["https://api.giphy.com/*", "https://*.giphy.com/*"];
+  }
+
   /** True when the Nextcloud server offers the GIPHY search (cached 10 minutes). */
   async #serverHasGiphy() {
     if (this.#providers && Date.now() - this.#providers.at < PROVIDERS_TTL) {

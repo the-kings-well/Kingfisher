@@ -171,7 +171,8 @@ def test_format_row_lists_and_code_and_the_edit_shows_them_again(tb):
     assert msg["raw"] == "Agenda **today**\n- first\n- second\ncall `run()`", msg
     assert tb.page(APP, BOX + "return box.hasAttribute('empty') && text() === '';"), "the box is empty after Send"
     items = tb.context_menu(APP, f'[data-remote-id="{msg["id"]}"]', "Edit message", frame="#view")
-    assert [i["label"] for i in items] == ["Reply", "Edit message", "Delete message…", "Copy text"], items
+    labels = [i["label"] for i in items]
+    assert labels[8:] == ["Reply", "Edit message", "Delete message…", "Copy text"], items
     edit = tb.wait(
         APP,
         BOX + "return box.querySelector('b') && { bold: box.querySelector('b').textContent, items: "

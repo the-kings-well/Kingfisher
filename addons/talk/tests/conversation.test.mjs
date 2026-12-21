@@ -426,3 +426,137 @@ test("files are refused: too large, a shared folder, a cancelled question in a p
   assert.ok(!talk.requests.some(r => r.method === "PUT"), "nothing uploaded");
   assert.equal(talk.sent(SHARES).length, 0);
 });
+
+// --- reactions, threads, pictures ---
+
+const REACTION = "/ocs/v2.php/apps/spreed/api/v1/reaction/";
+
+test("a reaction: the menu reacts, the message shows the new counts, and the names come from the answer", async () => {
+  const talk = office();
+  talk.feed[DM][2].reactions = { "👍": 1 };
+  const { session } = await connected({ quickReactions: "👍 🎉" });
+  const conv = await opened(session, DM);
+  const actions = conv.actionsFor(conv.message(12));
+  assert.deepEqual(
+    actions.filter(a => a.kind === "react").map(a => a.label),
+    ["React 👍", "React 🎉"],
+  );
+  await actions[0].run();
+  assert.deepEqual(
+    talk.sent(REACTION).map(r => [r.method, r.body?.reaction]),
+    [["POST", "👍"]],
+  );
+  assert.deepEqual(conv.message(12).reactions, { "👍": 2 });
+  assert.deepEqual(conv.message(12).reactionsSelf, ["👍"]);
+  const names = await conv.reactorsOf(12, "👍", 2);
+  assert.deepEqual(
+    names.map(a => a.actorId),
+    ["me", "bob"],
+  );
+  assert.equal(talk.got(REACTION).length, 0, "the names of the answer: no request");
+  assert.equal(conv.actionsFor(conv.message(12))[0].label, "Remove my 👍");
+  await conv.react(12, "👍", true);
+  assert.deepEqual(talk.sent(REACTION).at(-1).method, "DELETE");
+  assert.deepEqual(conv.message(12).reactions, { "👍": 1 });
+  assert.deepEqual(conv.message(12).reactionsSelf, []);
+});
+
+test("a refused reaction writes a line and changes nothing", async () => {
+  const talk = office();
+  const { session } = await connected();
+  const conv = await opened(session, DM);
+  talk.route("POST", /\/reaction\//, () => ocs(404, null));
+  await conv.react(12, "🎉", false);
+  assert.match(conv.entries.at(-1).text, /^Reaction failed/);
+  assert.deepEqual(conv.message(12).reactions, {});
+});
+
+test("Open thread: the thread conversation has the start and its replies; a send goes into the thread", async () => {
+  const talk = office();
+  const thread = { ...carol, isThread: true, threadId: 20 };
+  talk.addMessage(DM, message(20, "Release plan", { ...thread, threadTitle: "Release", threadReplies: 1 }));
+  talk.addMessage(DM, message(21, "First reply", thread));
+  const { session } = await connected();
+  const conv = await opened(session, DM);
+  assert.ok(!kinds(conv, 12).includes("thread"), "only a thread start opens a thread");
+  let shown = null;
+  conv
+    .actionsFor(conv.message(20), { show: c => (shown = c) })
+    .find(a => a.kind === "thread")
+    .run();
+  assert.equal(shown.key, `${DM}/20`);
+  await shown.load();
+  assert.deepEqual(texts(shown), ["Release plan", "First reply"]);
+  assert.equal(session.open(`${DM}/20`), shown, "the page opens it by its key");
+  assert.deepEqual(session.threadsOf(DM), [shown]);
+  assert.ok(!kinds(shown, 20).includes("thread"), "no Open thread in the thread itself");
+  await shown.send("In the thread", { confirm: always });
+  await settle(5);
+  assert.equal(talk.sent(CHAT).at(-1).body.threadId, 20);
+});
+
+test("a new reply in a room that the page shows opens its thread with one unseen reply", async () => {
+  const talk = office();
+  talk.addMessage(DM, message(20, "Release plan", { ...carol, isThread: true, threadId: 20, threadTitle: "Release" }));
+  const { session } = await connected();
+  await opened(session, DM);
+  assert.equal(session.conversation(`${DM}/20`), undefined, "the history opens no thread");
+  talk.say(DM, "A reply", { ...carol, isThread: true, threadId: 20 });
+  await clock.advance(100);
+  await settle(5);
+  const thread = session.conversation(`${DM}/20`);
+  assert.ok(thread, "the thread opens");
+  assert.equal(thread.threadTitle, "Release");
+  assert.equal(thread.unseen, 1);
+  assert.deepEqual(texts(thread), ["Release plan", "A reply"]);
+  talk.say(DM, "Another reply", { ...carol, isThread: true, threadId: 20 });
+  await clock.advance(100);
+  assert.equal(thread.unseen, 2);
+  thread.displayed();
+  assert.equal(thread.unseen, 0, "the page showed it");
+});
+
+test("a GIF from the picker: shown at once from its local copy, shared without an upload, replaced by the server's copy", async () => {
+  const talk = ownOffice();
+  const { session } = await connected();
+  const dm = await opened(session, DM);
+  const path = "/Chat attachments/GIFs/giphy-a.gif";
+  const gif = await session.files.prepareOwnImage({
+    sub: "GIFs",
+    name: "giphy-a.gif",
+    load: async () => ({ bytes: new Uint8Array(4), type: "image/gif" }),
+  });
+  assert.equal(gif.path, path);
+  const puts = talk.requests.filter(r => r.method === "PUT").length;
+  const sent = dm.sendFiles([{ name: "giphy-a.gif", ready: async () => gif }], "Look", { confirm: always });
+  await settle(2);
+  const shown = dm.entries.find(e => e.pending);
+  assert.deepEqual(
+    shown?.images.map(f => [f.name, f.etag, f.size]),
+    [["giphy-a.gif", "local", 4]],
+  );
+  assert.equal(shown.text, "Look");
+  assert.equal(await sent, true);
+  assert.equal(talk.requests.filter(r => r.method === "PUT").length, puts, "no upload after Send");
+  const share = talk.sent(SHARES).at(-1);
+  assert.equal(share.body.path, path);
+  assert.ok(share.body.referenceId, "the share has the reference id of the local copy");
+  const params = {
+    file: {
+      type: "file",
+      id: "88",
+      name: "giphy-a.gif",
+      path: "Chat attachments/GIFs/giphy-a.gif",
+      mimetype: "image/gif",
+      size: 4,
+    },
+  };
+  talk.say(DM, "Look", { ...mine, messageParameters: params, referenceId: share.body.referenceId });
+  await clock.advance(100);
+  assert.equal(dm.pending.size, 0);
+  assert.deepEqual(
+    dm.entries.filter(e => e.images?.length).map(e => e.images[0].id),
+    ["88"],
+    "one picture: the server's copy",
+  );
+});

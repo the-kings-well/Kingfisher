@@ -35,7 +35,7 @@ import { StatusService } from "../core/talkStatus.mjs";
 import { ATTACH_MAX, FileService, libraryFolderOf, safeFileName } from "../core/talkFiles.mjs";
 import { EmojiService } from "../core/talkCustomEmoji.mjs";
 import { GifService } from "../core/talkGifs.mjs";
-import { IMAGE_TYPES, ImageService } from "../core/talkImages.mjs";
+import { ImageService, imagesOf } from "../core/talkImages.mjs";
 import { MentionService, editDraft, mentionText } from "../core/talkMentions.mjs";
 import { PushService } from "../core/talkPush.mjs";
 import { CallService } from "./talkCall.sys.mjs";
@@ -172,24 +172,6 @@ TalkBuddy.prototype = {
     GenericAccountBuddyPrototype.remove.call(this);
   },
 };
-
-/** Image files in a message (rich-object parameters of type "file"), for inline display. */
-function imagesOf(m) {
-  const params = m?.messageParameters && !Array.isArray(m.messageParameters) ? m.messageParameters : {};
-  return Object.values(params)
-    .filter(p => p && p.type === "file" && IMAGE_TYPES.has(p.mimetype)) // big ones: the preview only (ImageService)
-    .map(p => ({
-      id: String(p.id),
-      name: String(p.name || ""),
-      path: String(p.path || ""),
-      link: String(p.link || ""),
-      etag: String(p.etag || ""),
-      mimetype: p.mimetype,
-      size: Number(p.size || 0),
-      width: Number(p.width || 0),
-      height: Number(p.height || 0),
-    }));
-}
 
 function copyText(text) {
   Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(String(text));

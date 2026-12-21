@@ -9,11 +9,13 @@
  * - emojiData(): the emoji data (core/talkEmojiData.mjs), for the :shortcodes:.
  *
  * The conversations that the Talk page opens (core/talkConversation.mjs) get the messages of their room. Their
- * history loads when you open them; the room list gives the list, the unread counts and the alerts.
+ * history loads when you open them; the room list gives the list, the unread counts and the alerts. A thread has
+ * its own conversation (key "token/threadId"): it opens with "Open thread", or when a new reply comes in a room
+ * that the page opened. The list shows it under its room.
  *
  * Events (on(type, fn), the function that it returns removes the handler):
  * - state (state): "offline", "connecting", "connected" or "error". session.error is {kind, message} then.
- * - rooms (): the room list changed (also a title, a favourite, a read marker or the order).
+ * - rooms (): the room list changed (also a title, a favourite, a read marker, the order or a thread).
  * - alert (alert): a new message for you (core/talkAlerts.mjs newMessageAlert).
  * - notifications (list): the Nextcloud notifications of a push.
  * - own-status (): your Nextcloud status changed.
@@ -30,6 +32,7 @@ import { MentionService } from "./talkMentions.mjs";
 import { FileService, libraryFolderOf } from "./talkFiles.mjs";
 import { EmojiService } from "./talkCustomEmoji.mjs";
 import { GifService } from "./talkGifs.mjs";
+import { StickerService } from "./talkStickers.mjs";
 import { ImageService } from "./talkImages.mjs";
 import { StatusService } from "./talkStatus.mjs";
 import { PushService } from "./talkPush.mjs";
@@ -41,6 +44,9 @@ export const RECONNECT_S = [1, 5, 30, 60, 90, 300, 600, 1200, 3600];
 const RETRY_KINDS = new Set(["network", "server"]);
 const ROOMS_EVENT_MS = 50; // one rooms event for the room-changed events of one answer
 const HISTORY_MAX = 1000;
+
+/** The room token of a conversation key ("token" or "token/threadId"). */
+const tokenOf = key => String(key || "").split("/")[0];
 
 export class TalkSession extends Emitter {
   state = "offline";
@@ -57,6 +63,7 @@ export class TalkSession extends Emitter {
   files;
   emoji;
   gifs;
+  stickers;
   images;
   userStatus;
   push;
@@ -171,7 +178,9 @@ export class TalkSession extends Emitter {
     this.#open.add(token);
   }
 
-  unwatch(token) {
+  /** The page no longer shows the conversation (its key: a room, or a thread of it). */
+  unwatch(key) {
+    const token = tokenOf(key);
     this.#open.delete(token);
     if (this.#active === token) {
       this.setActive(null);
@@ -194,15 +203,20 @@ export class TalkSession extends Emitter {
   }
 
   /**
-   * Open the conversation of a room in the page: it gets the catch-up and the long poll, and its history loads the
-   * first time. Returns the conversation, or null for a room that the list does not have.
+   * Open a conversation in the page (key: a room token, or the key of a thread conversation): it gets the catch-up
+   * and the long poll, and its history loads the first time. Returns the conversation, or null for a room that the
+   * list does not have.
    */
-  open(token) {
+  open(key) {
+    const token = tokenOf(key);
     const room = this.rooms.get(token);
     if (!room || !TOKEN_RE.test(String(token))) {
       return null;
     }
-    let conv = this.#convs.get(token);
+    let conv = this.#convs.get(key);
+    if (!conv && key !== token) {
+      return null; // a thread opens with thread()
+    }
     if (!conv) {
       conv = new Conversation(this, room);
       this.#convs.set(token, conv);
@@ -217,19 +231,54 @@ export class TalkSession extends Emitter {
   }
 
   /**
-   * One message of a room feed (TalkSync event message): to the conversation of the room. A thread reply counts in
-   * its start message.
+   * The conversation of a thread (its start message threadId), made the first time: its history loads, and the list
+   * shows it under its room. unseen: new replies that the page did not show yet.
+   */
+  thread(token, threadId, title, { unseen = 0 } = {}) {
+    const key = `${token}/${threadId}`;
+    let conv = this.#convs.get(key);
+    const room = this.rooms.get(token);
+    if (conv || !room || !Number.isSafeInteger(threadId) || threadId <= 0) {
+      return conv || null;
+    }
+    conv = new Conversation(this, room, threadId, title);
+    conv.unseen = unseen;
+    conv.on("unseen", () => this.#roomsSoon());
+    this.#convs.set(key, conv);
+    if (this.connected) {
+      conv.load().catch(e => this.#log.error("thread history", e));
+    }
+    this.#roomsSoon();
+    return conv;
+  }
+
+  /** The thread conversations of a room, by title. */
+  threadsOf(token) {
+    return [...this.#convs.values()]
+      .filter(c => c.threadId && c.token === token)
+      .sort((a, b) => a.threadTitle.localeCompare(b.threadTitle) || a.threadId - b.threadId);
+  }
+
+  /**
+   * One message of a room feed (TalkSync event message): to the conversation of the room. A thread reply goes to
+   * its thread conversation, and counts in its start message. A new reply in a room that the page opened opens its
+   * thread.
    */
   #route(room, m, extra) {
     const main = this.#convs.get(room.token);
-    if (!main) {
-      return;
-    }
     if (isThreadReply(m)) {
-      main.bumpReplies(m);
+      const thread = this.#convs.get(`${room.token}/${m.threadId}`);
+      if (thread) {
+        if (thread.loaded || thread.pending.size) {
+          thread.handle(m, extra);
+        }
+      } else if (main?.loaded && m.id > main.loadedUpTo) {
+        this.thread(room.token, m.threadId, m.threadTitle || main.message(m.threadId)?.threadTitle, { unseen: 1 });
+      }
+      main?.bumpReplies(m);
       return;
     }
-    if (main.loaded || main.pending.size) {
+    if (main && (main.loaded || main.pending.size)) {
       main.handle(m, extra);
     }
   }
@@ -405,6 +454,54 @@ export class TalkSession extends Emitter {
     return room.token;
   }
 
+  // --- reactions ---
+
+  /** The emoji of the hover bar and the menu of a message. */
+  quickReactions() {
+    return String(this.#settings.get("quickReactions") || "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 10);
+  }
+
+  /** Add your reaction to message id of conv, or remove it. The conversations of the room show the new state. */
+  async react(conv, id, emoji, remove) {
+    const blocked = this.guard(conv) || (Number.isSafeInteger(id) && id > 0 ? null : "invalid message id.");
+    if (blocked) {
+      conv.systemLine(`Reaction not sent: ${blocked}`, { error: true });
+      return;
+    }
+    try {
+      const { counts, self } = await this.sync.react(conv.token, id, emoji, !remove);
+      this.#convsOf(conv.token).forEach(c => c.setReactions(id, counts, self));
+    } catch (e) {
+      this.#log.warn(`reaction ${conv.token}/${id}`, e);
+      conv.systemLine(`Reaction failed (${e.message}).`, { error: true });
+    }
+  }
+
+  /**
+   * The people who reacted to message id with emoji: [{actorType, actorId, actorDisplayName}]. n: the count that the
+   * pill shows. A cached list with this count is used; else the server is asked.
+   */
+  async reactorsOf(conv, id, emoji, n) {
+    const known = this.sync.knownReactors(conv.token, id, emoji, n);
+    if (known) {
+      return known;
+    }
+    if (!this.connected || !(Number.isSafeInteger(id) && id > 0)) {
+      return [];
+    }
+    try {
+      return await this.sync.reactors(conv.token, id, emoji);
+    } catch (e) {
+      if (e?.name !== "AbortError") {
+        this.#log.warn(`reactors ${conv.token}/${id}`, e);
+      }
+      return [];
+    }
+  }
+
   // --- sending ---
 
   /** The reason why nothing can be sent to the conversation now, or null. */
@@ -571,6 +668,7 @@ export class TalkSession extends Emitter {
       media,
       live,
     });
+    this.stickers = new StickerService({ prefs, media, files: this.files });
     this.images = new ImageService({
       client,
       myId,
@@ -615,7 +713,12 @@ export class TalkSession extends Emitter {
     log.info(`connected, talk features: ${this.features.size}`);
     this.#setState("connected");
     for (const conv of this.#convs.values()) {
-      if (!conv.loaded) {
+      if (conv.loaded) {
+        continue;
+      }
+      if (conv.threadId) {
+        conv.load().catch(e => log.error("thread history", e));
+      } else {
         this.open(conv.token); // opened while the session connected
       }
     }
