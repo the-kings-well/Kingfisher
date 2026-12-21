@@ -1,5 +1,5 @@
 /*
- * The participants pane at the right of a group conversation, as in the Chat tab: the group name, the next meeting,
+ * The participants pane at the right of a group conversation: the group name, the next meeting,
  * "Participants: n" and the people with their picture and Nextcloud status. A one-to-one conversation and the note
  * to self have no pane. The splitter at its left sets its width.
  *
@@ -15,7 +15,7 @@ import { paneRows } from "../core/talkPeople.mjs";
 import { presenceTitle } from "../core/talkStatus.mjs";
 import { isOneToOne, sameId } from "../core/talkSync.mjs";
 import { h } from "./dom.mjs";
-import { initials } from "./list.mjs";
+import { initials } from "./avatar.mjs";
 
 const TICK_MS = 30 * 1000;
 const PRESENCE = { online: "online", away: "away", busy: "busy", dnd: "dnd" };

@@ -44,8 +44,8 @@ COPY container/requirements.txt /tmp/requirements.txt
 RUN python3 -m venv /opt/py && /opt/py/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt
 ENV PATH=/opt/py/bin:$PATH
 
-# The e2e tests of the Space version make Thunderbird's distribution folder with a policies.json (organisation
-# settings of the add-on), and remove it after the tests. The 1.x e2e tests run without the folder.
+# The e2e tests make Thunderbird's distribution folder with a policies.json (organisation
+# settings of the add-on), and remove it after the tests.
 RUN chown node:node /opt/thunderbird
 
 # The user "node" (uid 1000) is the host user with podman --userns=keep-id:uid=1000,gid=1000 (tools/dev.sh).

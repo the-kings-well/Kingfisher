@@ -1,4 +1,4 @@
-// The session of the Space version: connect, the unread count, the alerts of new messages, and the new tries after
+// The session: connect, the unread count, the alerts of new messages, and the new tries after
 // an error.
 import { test } from "node:test";
 import assert from "node:assert/strict";

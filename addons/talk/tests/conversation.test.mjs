@@ -1,4 +1,4 @@
-// The conversations of the Talk page (Space version): the history when you open one, the start mark, new
+// The conversations of the Talk page: the history when you open one, the start mark, new
 // messages, your messages on their way with their ticks, a failed send and its retry, the read marker, the send
 // checks, the menu of a message, the edit and the delete of your messages, and files.
 import { test } from "node:test";
@@ -305,7 +305,7 @@ function ownOffice(features) {
 
 test("the menu of a message: Reply for each message, Edit and Delete for your own, Edit only by Talk's rules", async () => {
   ownOffice();
-  const { session } = await connected();
+  const { session } = await connected({ quickReactions: "" });
   const dm = await opened(session, DM);
   assert.deepEqual(kinds(dm, 1001), ["reply", "edit", "delete", "copy"]);
   assert.deepEqual(kinds(dm, 1002), ["reply", "edit", "delete", "copy"], "with a mention");
@@ -316,10 +316,10 @@ test("the menu of a message: Reply for each message, Edit and Delete for your ow
   const note = await opened(session, NOTE);
   assert.ok(!kinds(note, 1007).includes("edit"), "an old note to self only with Talk's feature");
   ownOffice(["note-to-self", "edit-messages", "edit-messages-note-to-self"]);
-  const more = await connected();
+  const more = await connected({ quickReactions: "" });
   assert.ok(kinds(await opened(more.session, NOTE), 1007).includes("edit"), "a note to self of any age");
   ownOffice(["note-to-self"]);
-  const none = await connected();
+  const none = await connected({ quickReactions: "" });
   assert.ok(!kinds(await opened(none.session, DM), 1001).includes("edit"), "not without Talk's feature");
 });
 

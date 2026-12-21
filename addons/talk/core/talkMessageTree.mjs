@@ -5,9 +5,9 @@
  * Nodes: {t: "text", v}, {t: "br"}, {t: "a", href, c}, and {t: TAG, c} for the tags b, i, u, del, code, pre and
  * tag. "u" is an underscore phrase, "tag" is the visible mark of a phrase (*, /, _). c: the child nodes.
  *
- * The result is the same as the message view of the Chat tab: the Talk text with its parameters and the Markdown
- * subset (core/talkFormat.mjs renderText), then Thunderbird's scan of plain text for phrases (*bold*, /italic/,
- * _underline_) and links, and a line break for each new line.
+ * The steps: the Talk text with its parameters and a Markdown subset, then the phrases (*bold*, /italic/,
+ * _underline_) and links of the plain text, as in the plain-text messages of Thunderbird, and a line break for each
+ * new line.
  */
 import { MENTION_TYPES, cleanRoomName, stripBidi } from "./talkFormat.mjs";
 
@@ -84,7 +84,7 @@ function markdown(s, stash, scan) {
   s = s.replace(/`([^`\n]+)`/g, (_, code) => stash.put([el("code", [text(code)])]));
   s = s.replace(/\*\*([^*\n]+)\*\*/g, (_, b) => stash.put([el("b", inner(b))]));
   s = s.replace(/~~([^~\n]+)~~/g, (_, d) => stash.put([el("del", inner(d))]));
-  s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => stash.put(mdLink(label, url, stash)));
+  s = s.replace(/\[([^[\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => stash.put(mdLink(label, url, stash)));
   s = s.replace(/^#{1,6} +(.+)$/gm, (_, h) => stash.put([el("b", inner(h))]));
   return s;
 }
@@ -104,17 +104,21 @@ function lines(s) {
 }
 
 // --- Thunderbird's scan of plain text: links, then phrases ---
+// Each pattern starts at one place of a word only: other people can send a message with one very long word.
 
-const URL_RE = /\b(?:https?:\/\/|ftp:\/\/|www\.)[^\s<>"]+|\bmailto:[^\s<>"]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
-const TRAIL = /[.,;:!?'"]+$/;
+const URL_RE =
+  /\b(?:https?:\/\/|ftp:\/\/|www\.)[^\s<>"]+|\bmailto:[^\s<>"]+|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
+const TRAIL = new Set(".,;:!?'\"");
 
 /** The end of a link: without closing punctuation, and without a ")" that has no "(" in the link. */
 function linkEnd(raw) {
-  let s = raw.replace(TRAIL, "");
-  while (s.endsWith(")") && (s.match(/\(/g) || []).length < (s.match(/\)/g) || []).length) {
-    s = s.slice(0, -1).replace(TRAIL, "");
+  const count = c => raw.split(c).length - 1;
+  let extra = count(")") - count("(");
+  let end = raw.length;
+  while (TRAIL.has(raw[end - 1]) || (raw[end - 1] === ")" && extra-- > 0)) {
+    end--;
   }
-  return s;
+  return raw.slice(0, end);
 }
 
 function hrefOf(s) {
@@ -146,23 +150,33 @@ function links(s, rest) {
 }
 
 // *bold*, /italic/, _underline_: the mark must stand at a word start and end, with no space inside at the ends.
-const PHRASE_RE = /(^|[^\p{L}\p{N}_*/])([*/_])(?=\S)([^\n]*?\S)\2(?![\p{L}\p{N}])/gu;
+// The search for the end is an indexOf: a pattern over the whole phrase needs too much stack in a very long line.
+const PHRASE_START_RE = /(^|[^\p{L}\p{N}_*/])([*/_])(?=\S)/gu;
 const PHRASE_TAG = { "*": "b", "/": "i", _: "u" };
+const WORD_RE = /^[\p{L}\p{N}]/u;
+
+/** The index of the mark that ends the phrase that starts at `start`, or -1. */
+function phraseEnd(s, start) {
+  const end = s.indexOf(s[start], start + 1);
+  const ok = end > start + 1 && /\S/.test(s[end - 1]) && !WORD_RE.test(s.slice(end + 1, end + 3));
+  return ok ? end : -1;
+}
 
 function phrases(s) {
   const out = [];
   let last = 0;
-  for (const m of s.matchAll(PHRASE_RE)) {
-    const [all, before, mark, inner] = m;
-    if (inner.includes(mark)) {
+  for (const m of s.matchAll(PHRASE_START_RE)) {
+    const start = m.index + m[1].length;
+    const end = start < last ? -1 : phraseEnd(s, start);
+    if (end < 0) {
       continue;
     }
-    const start = m.index + before.length;
     if (start > last) {
       out.push(text(s.slice(last, start)));
     }
-    out.push(el(PHRASE_TAG[mark], [el("tag", [text(mark)]), text(inner), el("tag", [text(mark)])]));
-    last = m.index + all.length;
+    const mark = s[start];
+    out.push(el(PHRASE_TAG[mark], [el("tag", [text(mark)]), text(s.slice(start + 1, end)), el("tag", [text(mark)])]));
+    last = end + 1;
   }
   if (last < s.length) {
     out.push(text(s.slice(last)));
@@ -184,7 +198,7 @@ function scanText(s) {
   return out;
 }
 
-/** Text nodes next to each other become one: the same DOM as the Chat tab. */
+/** Text nodes next to each other become one. */
 function merge(nodes) {
   const out = [];
   for (const n of nodes) {
@@ -233,6 +247,9 @@ export function messageTree(message, params, md = false) {
   }
   return merge(out);
 }
+
+/** The content of a bubble whose text the add-on cannot format: the text as it is. */
+export const rawTree = entry => lines(stripBidi(entry.raw || ""));
 
 /** The plain text of nodes (tests and the length of a preview). */
 export function treeText(nodes) {

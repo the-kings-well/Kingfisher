@@ -62,9 +62,16 @@ export const OPTIONS = Object.freeze({
     default: "",
     managed: true,
   },
+  customEmoji: {
+    group: "options",
+    label: "Custom emoji (experimental)",
+    type: "bool",
+    default: false,
+    managed: true,
+  },
   emojiFolder: {
     group: "options",
-    label: "Custom emoji folder (coming soon)",
+    label: "Custom emoji folder (all users of the emoji can write it)",
     type: "string",
     default: "",
     managed: true,

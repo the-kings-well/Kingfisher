@@ -1,48 +1,49 @@
 # KingsWell Kingfisher Talk (KKT)
 
-KKT requires Thunderbird 162 or later.
+KKT shows Nextcloud Talk in its own space in Thunderbird: chats, threads, files, reactions, stickers and calls. The
+Kingfisher button in the Spaces toolbar opens it and shows the number of unread messages.
 
-KKT shows Nextcloud Talk chats in the Thunderbird Chat tab.
+KKT requires Thunderbird 153 or later, and a Nextcloud server with the Talk app.
 
 ```mermaid
 flowchart LR
   subgraph thunderbird["Thunderbird"]
-    ui["Chat tab UI<br>talkUi…"]
-    account["Account<br>talkAccount, talkStatus,<br>talkFiles, talkCustomEmoji,<br>talkStickers, talkGifs"]
-    api["HTTP<br>talkApi"]
-    cache["Image cache<br>talkMedia"]
-    callwin["Call and ring windows<br>talkCall, talkCallEngine,<br>talkCallSignaling"]
+    space["Kingfisher space<br>and settings"]
+    callwin["Call window"]
+    session["Session<br>(in the background)"]
   end
   subgraph nextcloud["Your Nextcloud server"]
     talk["Talk"]
-    files["Files (WebDAV)<br>attachments, emoji folder,<br>library"]
-    presence["Status, avatars"]
+    files["Files<br>attachments, emoji folder,<br>library"]
+    presence["Status, profile pictures"]
     giphyapp["GIPHY app<br>(optional)"]
   end
-  hpb["Signaling server (HPB)<br>and media server (optional)"]
+  google["Google stickers<br>(optional)"]
+  giphy["GIPHY<br>(optional)"]
+  hpb["Signaling server and<br>media server (optional)"]
   stun["STUN and TURN servers"]
   peers["Other people in the call"]
-  ui --> account
-  ui --> callwin
-  callwin --> api
-  callwin -->|"wss, ticket"| hpb
+  space --> session
+  callwin --> session
+  session -->|"HTTPS, app password"| talk
+  session --> files
+  session --> presence
+  session --> giphyapp
+  session --> google
+  session --> giphy
+  callwin -->|"WSS, ticket"| hpb
   callwin -->|"WebRTC"| stun
   callwin -->|"WebRTC (without a media server)"| peers
-  account --> api
-  ui --> cache
-  api -->|"HTTPS, app password"| talk
-  api --> files
-  api --> presence
-  api --> giphyapp
 ```
 
 ## Privacy
 
-The add-on connects only to your Nextcloud server. It connects to other services only after you enable them.
+The add-on connects only to your Nextcloud server. It connects to Google or GIPHY only after
+you enable them, and to the servers of a call only in a call.
 
 | Service                    | When                                                 | Data sent                                                    |
 | -------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
-| Your Nextcloud server      | Always                                               | Messages, files, status, push, GIF searches (GIPHY app)      |
+| Your Nextcloud server      | Always                                               | Messages, files, status, searches, call signaling            |
 | Google (fonts.gstatic.com) | After **Enable stickers**                            | The sticker images that you look at or send, your IP address |
 | GIPHY                      | With your own API key, after **Enable GIPHY search** | Your search words, your IP address                           |
 | Signaling server (HPB)     | In a call, when the admin installed an HPB           | A ticket from your server, call signaling, your IP address   |
@@ -59,32 +60,26 @@ only to your Nextcloud server, never to these servers.
 A sticker or GIF that you send goes into your private attachment folder first. The other people load it from
 Nextcloud only.
 
+The full text is in the [privacy policy](atn/privacy-policy.md).
+
 ## Safety
 
 - **Sending:** These messages need a confirmation: messages to public rooms, long text, text that looks like a
-  secret, and text pasted from another chat. The account setting **Sending** can limit sending to **Note to self**.
+  secret, and text pasted from another chat. The setting **Sending** can limit sending to **Note to self**.
 - **Attachments:** The add-on uploads only to a private folder (default `Chat attachments`). It refuses a shared
   folder and never uploads to `Talk/`. It never overwrites a file.
-- **Logs:** Logs never contain message text, file names or credentials. The account setting **Debug log** adds only
-  counts and times.
-- **Cache:** Chat pictures are in `<profile>/nctalk-media`. The add-on empties this folder at each start and stop.
+- **App password:** It is in your Thunderbird profile, not encrypted. You can revoke it in Nextcloud at any time.
+- **Logs:** Logs never contain message text, file names or credentials. The setting **Debug log** adds only counts and
+  times.
+- **Pictures:** Profile pictures and conversation pictures stay in the profile for at most 30 days. Pictures in
+  messages are only in memory.
 - **Camera and microphone:** The add-on uses them only while the call window is open. Closing the call window leaves
   the call.
 - **Call session:** The cookies of a call stay in memory. The add-on deletes them when you leave the call.
 
 ## Roadmap
 
-The goal is a listing on addons.thunderbird.net (ATN). I submit the add-on only when it meets the
-[ATN policies](https://thunderbird.github.io/atn-review-policy/). This saves time for the reviewers. Until then, the
-GitHub releases are the distribution channel.
-
-Open work:
-
-- Move the logic out of the Experiment into WebExtension code. ATN accepts an Experiment only where no WebExtension
-  API exists, and each Experiment must have one purpose.
-- Use the standard WebExtension entry points for the UI and the settings.
-- Find out if chats must use the signaling server (HPB) outside calls, for typing indicators and faster
-  messages. First, list the advantages and the disadvantages, and decide if it is useful.
+The goal is a listing on addons.thunderbird.net (ATN). Until then, the GitHub releases are the distribution channel.
 
 ## Risk
 
@@ -96,7 +91,6 @@ An update of Thunderbird or of its APIs can break the add-on.
 2. In Thunderbird, open **Add-ons and Themes**.
 3. Click the gear icon and select **Install Add-on From File**.
 4. Select the XPI file.
-5. Restart Thunderbird.
 
 Thunderbird installs new releases automatically from the update feed of the add-on.
 
@@ -112,36 +106,58 @@ gh attestation verify kingfisher-talk-1.0.2.xpi --repo the-kings-well/Kingfisher
 The builds are reproducible: you can build the XPI of a release again and compare it. See
 [CONTRIBUTING.md](../../CONTRIBUTING.md#reproducible-builds).
 
-### Organisation builds
-
-An organisation build contains default settings for all users. Build it yourself. Do not use the XPI of a GitHub
-release.
-
-1. Copy `config.mk.example` to `config.mk`.
-2. Set the values in `config.mk`.
-3. Run `make talk` in the root of the repository.
-4. Install the XPI file from `addons/talk/dist/`.
-
-A setting with a value is locked in the account settings. All accounts use this value. An empty setting is a normal
-user setting.
-
-| Setting               | With a value                                                    | Empty                                  |
-| --------------------- | --------------------------------------------------------------- | -------------------------------------- |
-| `TALK_DEFAULT_SERVER` | All accounts use this Nextcloud server.                         | Users type their server.               |
-| `TALK_LIBRARY_FOLDER` | The sticker and GIF library, a folder in each user's files.     | No library until a user sets one.      |
-| `TALK_EMOJI_FOLDER`   | Custom emoji (experimental), a folder that all users can write. | No custom emoji until a user sets one. |
-
-An organisation build does not update automatically. Install each new version again.
-
-Public releases are generic builds without organisation settings. Never put passwords or API keys into `config.mk`.
-
 ## Set up
 
 1. In Nextcloud, make an app password: **Settings > Security > Devices & sessions**.
-2. In Thunderbird, select **File > New > Chat Account**, then **Nextcloud Talk**.
-3. Type the server address (`https://…`) and your login name. In an organisation build, the server is set and
-   locked.
-4. Type the app password.
+2. After the installation, the settings of Kingfisher Talk open. You can also open them with **Settings** in the
+   Kingfisher space.
+3. Type the server address (`https://…`), your login name and the app password.
+4. Click **Connect** and allow the access to your server.
+5. Click the Kingfisher button in the Spaces toolbar.
+
+### Update from version 1
+
+Version 1 used a chat account in the Thunderbird Chat tab. Version 2 cannot read its login.
+
+1. Set up the add-on again, as above.
+2. Open **Account Settings** and select the old account. Its name starts with `prpl-nctalk`.
+3. Click **Delete**. This also deletes its app password from Thunderbird.
+
+Deleting the account does not change your chats on the server.
+
+## Settings for an organisation
+
+An organisation can set these values for all users with
+[Thunderbird's policies](https://thunderbird.github.io/policy-templates/). A value that a policy sets is locked in the
+settings of the add-on.
+
+| Setting         | Function                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------- |
+| `server`        | The Nextcloud server.                                                                     |
+| `libraryFolder` | The sticker and GIF library, a folder in each user's Nextcloud files.                     |
+| `customEmoji`   | `true`: custom emoji are on (experimental).                                               |
+| `emojiFolder`   | The custom emoji folder in each user's Nextcloud files. All users must have write access. |
+
+Example of a `policies.json`:
+
+```json
+{
+  "policies": {
+    "3rdparty": {
+      "Extensions": {
+        "talk@kingfisher": {
+          "server": "https://cloud.example.com",
+          "libraryFolder": "Talk/GIFs",
+          "customEmoji": true,
+          "emojiFolder": "Kingfisher/Emoji"
+        }
+      }
+    }
+  }
+}
+```
+
+Never put passwords or API keys into the policies.
 
 ## Write messages
 
@@ -182,7 +198,7 @@ allows edits for 24 hours after the message was sent. In **Note to self**, there
 
 - **Stickers:** the Noto animated emoji (Google, CC BY 4.0). Enable them with **Enable stickers**.
 - **GIF search:** through your Nextcloud server, when the admin installs the GIPHY app (`integration_giphy`).
-  Without the app, set your own GIPHY API key in Account Settings.
+  Without the app, set your own GIPHY API key in the settings of the add-on.
 - **Library (optional):** your own stickers and GIFs, in a folder in your Nextcloud files.
 
 To make a library:
@@ -193,16 +209,15 @@ To make a library:
    python3 -I gifs/gifkit.py --library ~/Nextcloud/Talk/GIFs add FILE.gif
    ```
 
-2. In Account Settings, set **GIF and sticker library** to the folder. An organisation build can set it
-   (`TALK_LIBRARY_FOLDER`).
+2. In the settings of the add-on, set **GIF and sticker library** to the folder.
 
 ## Custom emoji (experimental)
 
 Custom emoji are off by default. The emoji picker shows "Coming soon".
 
-1. In the Config Editor, set `extensions.nctalk.customEmoji` to `true`.
-2. Make a folder that all users can write, for example the Team folder `Kingfisher/Emoji`.
-3. In Account Settings, set **Custom emoji** to the folder. An organisation build can set it (`TALK_EMOJI_FOLDER`).
+1. Make a folder that all users can write, for example the Team folder `Kingfisher/Emoji`.
+2. In the settings of the add-on, set **Custom emoji folder** to the folder.
+3. Select **Custom emoji (experimental)**.
 4. In the emoji picker, open the ★ tab and click **＋**. Select an image and type a name.
 
 All users of the same folder see the same emoji. Messages and reactions contain the text `:name:`. Kingfisher shows

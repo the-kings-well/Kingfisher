@@ -10,7 +10,7 @@
  *
  * Depends on: the tab monitors of #tabmail (onTabOpened, onTabRestored, tabInfo), tab.mode.name "contentTab",
  * tab.urlbar, tab.root and the class .contentTabToolbox (TB 162). If they change, the toolbar shows again and the
- * add-on still works. Check it after each Thunderbird update (devtest/e2e_space).
+ * add-on still works. Check it after each Thunderbird update (devtest/e2e).
  */
 var { ExtensionCommon } = ChromeUtils.importESModule("resource://gre/modules/ExtensionCommon.sys.mjs");
 var { ExtensionSupport } = ChromeUtils.importESModule("resource:///modules/ExtensionSupport.sys.mjs");

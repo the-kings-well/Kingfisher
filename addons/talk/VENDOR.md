@@ -34,7 +34,7 @@ msgstyle/emoji-font.css:
 - Licence: MIT
 - Change: the font family name, and local font files in place of web addresses.
 
-ui/icons/status-online.svg, ui/icons/status-away.svg, ui/icons/status-offline.svg, ui/icons/status-chat.svg:
+app/icons/status-online.svg, app/icons/status-away.svg, app/icons/status-offline.svg, app/icons/status-chat.svg:
 
 - Version: Thunderbird 162.0
 - Source: `omni.ja` of Thunderbird, `chrome/classic/skin/classic/messenger/icons/new/`: `status-online.svg`,

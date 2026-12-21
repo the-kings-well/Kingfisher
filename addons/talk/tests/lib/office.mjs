@@ -1,8 +1,7 @@
-// The rooms that most account tests use: a group with a confidential message, the real note to self, a group that
-// looks like a note to self, a one-to-one chat and a second group. office() starts an account on them.
-import { connectedAccount, conversation } from "./account.mjs";
-import { dialogs, focused, windows } from "./globals.mjs";
-import { clock } from "./clock.mjs";
+// The rooms that most session tests use: a group, the real note to self, a group that looks like a note to self, a
+// one-to-one chat and a second group. office() starts a session on them.
+import { clock, settle } from "./clock.mjs";
+import { connectedSession } from "./session.mjs";
 import { fakeTalk, message, room } from "./talk.mjs";
 
 export const FIN = "aB3dEf7H";
@@ -33,23 +32,29 @@ export function officeFeed() {
 }
 
 /**
- * A fake server with the office rooms and an account connected to it. options: the account settings. Other keys
- * go to fakeTalk (rooms and feed replace the office ones). The dialogs answer Cancel; `focused` and `windows` start empty.
+ * A fake server with the office rooms and a session connected to it. options: the settings. saved: the state of an
+ * earlier start. Other keys go to fakeTalk (rooms and feed replace the office ones). open(key): the conversation,
+ * with its history.
  */
-export async function office({ options = {}, state = null, ...talkOptions } = {}) {
+export async function office({ options = {}, saved = {}, platform, ...talkOptions } = {}) {
   clock.reset();
-  dialogs.list.length = 0;
-  dialogs.confirm = 1;
-  dialogs.select = null;
-  dialogs.prompt = null;
-  focused.length = 0;
-  windows.length = 0;
   const talk = fakeTalk({
     rooms: officeRooms(),
     feed: officeFeed(),
     users: [{ id: "dave", label: "Dave Doe" }],
     ...talkOptions,
   });
-  const acc = await connectedAccount({ options, state });
-  return { talk, acc, conv: name => conversation(acc, name) };
+  const s = await connectedSession(options, { saved, ...(platform ? { platform } : {}) });
+  const open = async key => {
+    const conv = s.session.open(key);
+    await conv.load();
+    await settle(5);
+    return conv;
+  };
+  return { ...s, talk, open };
 }
+
+/** The answer "yes" to each question. */
+export const yes = () => Promise.resolve(true);
+/** The text of the last line of a conversation. */
+export const lastText = conv => conv.entries.at(-1)?.text || "";

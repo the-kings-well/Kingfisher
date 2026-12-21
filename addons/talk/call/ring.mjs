@@ -1,13 +1,14 @@
 /*
- * The ring window of an incoming call (see talkCall: _startRing). It finds its ring record with ?ring=id.
+ * The ring window of an incoming call (core/talkCall.mjs). It finds its ring record with ?ring=id.
  * The ring tone comes from an oscillator, so the add-on has no audio file. Names go in as text only.
  */
-const { ringById } = ChromeUtils.importESModule("resource://nctalk/modules/talkCall.sys.mjs");
-const { fillAvatar, initials } = ChromeUtils.importESModule("resource://nctalk/modules/talkUiCommon.sys.mjs");
+import { fillAvatar, initials } from "../app/avatar.mjs";
+import { backgroundApp } from "../app/dom.mjs";
 
 const TONE_EVERY_MS = 2500;
 const $ = id => document.getElementById(id);
-const ring = ringById(new URLSearchParams(location.search).get("ring"));
+const { app } = await backgroundApp();
+const ring = app.ringRecord(new URLSearchParams(location.search).get("ring"));
 let audio = null;
 let toneTimer = null;
 
@@ -47,13 +48,12 @@ function setup() {
     window.close();
     return;
   }
-  ring.window = window;
   document.title = `Incoming call – ${ring.title}`;
   $("ring-name").textContent = ring.title;
   $("ring-text").textContent = ring.oneToOne ? "is calling you" : "A call started in this conversation";
   $("ring-busy").hidden = !ring.busy;
   if (ring.actorId) {
-    fillAvatar($("ring-avatar"), ring.calls, "users", ring.actorId, ring.title);
+    fillAvatar($("ring-avatar"), ring.calls.images, "users", ring.actorId, ring.title);
   } else {
     $("ring-avatar").textContent = initials(ring.title);
   }
@@ -74,14 +74,10 @@ function setup() {
       ring.decline();
     }
   });
-  window.addEventListener("unload", () => {
-    stopTone();
-    if (ringById(ring.id)) {
-      ring.decline(); // closed with the window manager
-    }
-  });
+  window.addEventListener("pagehide", stopTone); // the background declines when you close the window
   tone();
   toneTimer = setInterval(tone, TONE_EVERY_MS);
 }
 
 setup();
+document.body.dataset.ready = "1";

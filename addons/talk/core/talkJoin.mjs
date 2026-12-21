@@ -1,5 +1,5 @@
 /*
- * "New conversation": suggestions while you type a name, as the Join Chat dialog of 1.x. First the rooms whose name
+ * "New conversation": suggestions while you type a name. First the rooms whose name
  * contains the text, then the people of Nextcloud's user search. A person with a one-to-one room suggests that room;
  * a person without one gets a room when you pick them (TalkSession.roomOfPick).
  */

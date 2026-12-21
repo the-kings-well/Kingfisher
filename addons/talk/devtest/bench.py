@@ -1,4 +1,4 @@
-"""Benchmark of the Talk add-on in the test lab (fake server only): start, open, send, receive, idle cost, load,
+"""The benchmark of the Talk add-on in the test lab (fake server only): start, open, send, receive, idle cost, load,
 memory and draw time.
 
 Usage: python3 -I devtest/bench.py [--ref REF] [--runs 3] [--idle 300] [--load 60] [--delay-ms 80]
@@ -18,133 +18,126 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lab  # noqa: E402
-from measure import LOAD  # noqa: E402
+from space import APP, OPTIONS, Space  # noqa: E402
 
 OUT = os.path.join(lab.RUN, "bench")
 BENCH_ROOM = "GroupBench08"
 BENCH_LAST = "See you tomorrow."  # the last message of Bench Room (mockserver.py add_bench_room)
-LAZY_ROOM = "DmUserO1x"  # Person 01: an old one-to-one chat, its history loads when you open it
+LAZY_ROOM = "DmUserO1x"  # Person 01: an old one-to-one chat
 DM_ALEX = "DmAlexx"
 TEAM = "GroupTeam1"
 BIG_ROOM = "GroupBig06"
+DRAWN = 500  # messages of the draw measurement
 SAMPLES = 5  # samples of each latency in a run (their median)
 CLK = os.sysconf("SC_CLK_TCK")
 
-# --- Probes: the JS that knows the add-on's UI and internals. Change only this part when they change. ---
+# --- Probes: the page scripts that know the add-on's UI and internals. Change only this part when they change. ---
 
-# After a restart with the account offline: connect it, then the times from connect() to connected, to the list
-# with all items, and to the end of the start. No PRE: the account has no conversations yet. args: the number of
-# list items when the start is complete.
+# Page script part: the document of the messages, and the end of a drawn frame.
+VIEW = """
+const d = $('#view').contentDocument;
+const frame = () => new Promise(r => w.requestAnimationFrame(r));
+const frames = async () => { await frame(); await frame(); };
+const row = token => $(`#list .item[data-token="${token}"]`);
+const texts = () => [...d.querySelectorAll('#Chat .msg')].slice(-8).map(m => m.textContent);
+const hasText = text => texts().some(t => t.includes(text));
+"""
+
+# Connect the session: the times from connect() to connected, to the list with all rooms, and to the end of the start.
 PROBE_START = """
-const [want] = args;
-const talk = IMServices.accounts.getAccounts().find(a => a.protocol.id === "prpl-nctalk");
-const win = Services.wm.getMostRecentWindow("mail:3pane");
-const items = () => win.document.getElementById("conversationsGroup")?.contacts?.length || 0;
-const done = () => { const a = talk.prplAccount?.wrappedJSObject; return a?.sync?.started || a?._tickTimer; }; // the start is done
-const process = Date.now() - Services.startup.getStartupInfo().process.getTime();
+const s = app.session;
 const t0 = Date.now();
-talk.connect();
-let connected = 0, listed = 0, ready = 0;
-while (!(connected && listed && ready) && Date.now() - t0 < 100000) {
-  const now = Date.now();
-  if (!connected && talk.connected) connected = now;
-  if (!listed && items() >= want) listed = now;
-  if (!ready && done()) ready = now;
-  await new Promise(r => win.setTimeout(r, 5));
+s.connect();
+let connected = 0, listed = 0, done = 0;
+while (!(connected && listed && done) && Date.now() - t0 < 60000) {
+  if (!connected && s.connected) connected = Date.now();
+  if (!listed && w.document.querySelectorAll('#list .item').length >= args[0]) listed = Date.now();
+  if (!done && s.sync.started) done = Date.now();
+  await sleep(5);
 }
-resolve({ thunderbirdMs: process, connectedMs: connected - t0, listMs: listed - t0, startDoneMs: ready - t0,
-  connectAt: t0, items: items(), error: talk.connectionErrorReason ?? null });
+return { connectAt: t0, connectedMs: connected - t0, listMs: listed - t0, startDoneMs: done - t0 };
 """
 
-# The number of list items after the start, and whether the start is done.
-PROBE_SETTLED = """
-const started = () => acc.sync?.started || !!acc._tickTimer;
-for (let i = 0; i < 1200 && !started(); i++) await sleep(100);
-resolve({ done: started(), items: doc.getElementById("conversationsGroup").contacts.length });
-"""
-
-# Last bubbles of a view: does one hold the text?
-HAS_TEXT = """
-const hasText = (d, text) => [...d.querySelectorAll(".bubble .text")].slice(-8).some(e => e.textContent.includes(text));
-"""
-
-# Open a conversation and wait until the bubble with `text` is drawn (two frames after it is in the DOM).
+# Click the row of a conversation, and wait until the message with the text is drawn.
 PROBE_OPEN = (
-    HAS_TEXT
+    VIEW
     + """
 const [token, text] = args;
-const chat = conv(token);
-const t0 = performance.now();
-doc.getElementById("tabmail").openTab("chat", { convType: "focus", conv: ui(chat) });
-let view = null;
-for (let i = 0; i < 6000; i++) {
-  view = doc.getElementById("conversationsGroup").contactsById[ui(chat).id]?.convView;
-  const d = view?.convBrowser?.contentDocument;
-  if (view?.loaded && d && hasText(d, text)) break;
-  await new Promise(r => win.requestAnimationFrame(r));
-}
+const t0 = w.performance.now();
+row(token).click();
+while (!(w.document.body.dataset.chat === token && hasText(text)) && w.performance.now() - t0 < 30000) await frame();
 await frames();
-resolve({ ms: Math.round(performance.now() - t0), bubbles: view.convBrowser.contentDocument.querySelectorAll(".bubble").length });
+return { ms: Math.round(w.performance.now() - t0), shown: hasText(text) };
 """
 )
 
-# Type a message into the composer of the open conversation, press Enter, and wait for its bubble.
+# Press Enter in the input box, and wait for the message.
 PROBE_SEND = (
-    HAS_TEXT
+    VIEW
     + """
-const [token, text] = args;
-const view = await select(conv(token));
-const d = view.convBrowser.contentDocument;
-const input = view.inputBox;
-input.focus();
-input.value = text;
-const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
-tip.beginInputTransaction(win, () => {});
-const t0 = performance.now();
-const enter = new win.KeyboardEvent("", { key: "Enter", code: "Enter", keyCode: 13 });
-tip.keydown(enter);
-tip.keyup(enter);
-while (!hasText(d, text)) await new Promise(r => win.requestAnimationFrame(r));
+const enter = new window.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true });
+const t0 = w.performance.now();
+window.document.getElementById('input').dispatchEvent(enter);
+while (!hasText(args[0]) && w.performance.now() - t0 < 30000) await frame();
 await frames();
-resolve(Math.round(performance.now() - t0));
+return { ms: Math.round(w.performance.now() - t0), shown: hasText(args[0]) };
 """
 )
 
-# Watch for a text from the server: in the open view (active), or as a higher unread count of a list item (other).
+# Wait for a text from the server: in the open conversation, or as a higher unread count of a row of the list.
 PROBE_WATCH = (
-    HAS_TEXT
+    VIEW
     + """
 const [token, text, where] = args;
-const chat = conv(token);
-const item = () => doc.getElementById("conversationsGroup").contactsById[ui(chat).id];
-const unread = () => Number(item()?.getAttribute("unreadTargetedCount")) || 0;
+const unread = () => Number(row(token)?.querySelector('.unread-count')?.textContent.replace(/\\D/g, '')) || 0;
 const before = unread();
-const watch = { seen: 0 };
-win.nctalkBench = watch;
+const seen = where === 'open' ? () => hasText(text) : () => unread() > before;
+w.benchSeen = 0;
 (async () => {
-  const d = where === "active" ? (await select(chat)).convBrowser.contentDocument : null;
-  for (let i = 0; i < 20000 && !watch.seen; i++) {
-    if (where === "active" ? hasText(d, text) : unread() > before) {
-      await frames();
-      watch.seen = Date.now();
-    }
-    await new Promise(r => win.requestAnimationFrame(r));
-  }
+  const end = Date.now() + 60000;
+  while (!seen() && Date.now() < end) await frame();
+  await frames();
+  w.benchSeen = Date.now();
 })();
-resolve(true);
+return true;
 """
 )
-PROBE_SEEN = "resolve(win.nctalkBench?.seen || 0);"
 
-# Open conversations: the ones that get catch-up requests (not the listed chats without history).
-PROBE_OPEN_CONVS = "resolve(convs().filter(c => !c._lazy && !c._gone).length);"
+# Draw the newest `count` messages of the open conversation again: the time and the longest frame.
+PROBE_DRAW = (
+    VIEW
+    + """
+const [token, count] = args;
+await app.settings.set({ historyCount: count });
+let stop = false, longest = 0, last = w.performance.now();
+const tick = () => {
+  const now = w.performance.now();
+  longest = Math.max(longest, now - last);
+  last = now;
+  if (!stop) w.requestAnimationFrame(tick);
+};
+const t0 = w.performance.now();
+w.requestAnimationFrame(tick);
+row(token).click();
+const drawn = () => d.querySelectorAll('#Chat [data-remote-id]').length;
+while (drawn() < count && w.performance.now() - t0 < 60000) await frame();
+await frames();
+stop = true;
+const totalMs = Math.round(w.performance.now() - t0);
+await app.settings.set({ historyCount: 100 });
+return { totalMs, longestFrameMs: Math.round(longest), displayed: drawn() };
+"""
+)
 
-# Garbage collection, then the conversation shows all messages of the load.
+# Garbage collection in all processes.
 PROBE_GC = """
-Cu.forceGC(); Cu.forceCC(); Cu.forceShrinkingGC();
-Services.obs.notifyObservers(null, "memory-pressure", "heap-minimize");
-await sleep(3000);
-Cu.forceGC(); Cu.forceCC();
+for (let i = 0; i < 2; i++) {
+  Services.obs.notifyObservers(null, "child-gc-request");
+  Services.obs.notifyObservers(null, "child-cc-request");
+  Services.obs.notifyObservers(null, "memory-pressure", "heap-minimize");
+  Cu.forceGC(); Cu.forceCC(); Cu.forceShrinkingGC();
+  await sleep(3000);
+}
 resolve(true);
 """
 
@@ -255,21 +248,34 @@ def traffic(log, since, until):
     }
 
 
-def latency(s, token, where, actor, push):
-    """ms from a message on the server to the bubble (active) or the unread count (other) in Thunderbird."""
+def latency(sp, token, where, push):
+    """ms from a message on the server to the message in the open conversation (open) or to the unread count (list)."""
     text = f"bench {where} {time.time():.3f}"
-    s.js(PROBE_WATCH, token, text, where)
+    sp.page(APP, PROBE_WATCH, token, text, where)
     t0 = time.time()
-    s.say(token, actor, text)
+    sp.session.say(token, "alex", text)
     if push:
-        s.server("/_test/push", {"token": token})
-    end = t0 + 60
-    while time.time() < end:
-        seen = s.js(PROBE_SEEN)
-        if seen:
-            return round(seen - t0 * 1000)
-        time.sleep(0.05)
-    raise RuntimeError(f"no {where} message after 60 s")
+        sp.session.server("/_test/push", {"token": token})
+    seen = lab.poll(lambda: sp.page(APP, "return w.benchSeen;"), 70, 0.05)
+    if not seen or seen - t0 * 1000 > 59000:
+        raise RuntimeError(f"no message ({where}) after 60 s")
+    return round(seen - t0 * 1000)
+
+
+def timed(result):
+    """The time of a probe that waits for a text."""
+    if not result["shown"]:
+        raise RuntimeError("the text did not show after 30 s")
+    return result["ms"]
+
+
+def wait_quiet(s, seconds=1.0):
+    """Wait until the server got no request for `seconds`. Returns the time of the last request."""
+    while True:
+        last = max((r["at"] for r in s.requests(100000) if not r["p"].startswith("/_test")), default=0)
+        if time.time() - last > seconds:
+            return last
+        time.sleep(0.1)
 
 
 def load(s, seconds):
@@ -296,8 +302,17 @@ def load(s, seconds):
     return i
 
 
+def start(profile):
+    """A Thunderbird on the profile that trusts the fake server."""
+    tb = lab.Thunderbird(profile)
+    lab.trust_certificate(tb.m)
+    sp = Space(tb.session)
+    sp.close_first_run_dialog()
+    return tb, sp
+
+
 def run(xpi, n, args):
-    """One run: a new profile and fake server, a first start (account), then a measured restart and the probes."""
+    """One run: a new profile and fake server, a first start (setup), then a measured restart and the probes."""
     folder = os.path.join(OUT, "work")
     profile = os.path.join(folder, "profile")
     lab.make_profile(profile, xpi)
@@ -305,46 +320,56 @@ def run(xpi, n, args):
     tb = None
     r = {}
     try:
-        tb = lab.Thunderbird(profile)
-        lab.connect(tb.session)
-        settled = tb.session.js(PROBE_SETTLED, timeout=180000)
-        if not settled["done"]:
-            raise RuntimeError("the first start did not end")
+        tb, sp = start(profile)
+        sp.wait_page(OPTIONS)
+        if not sp.setup_account("me", "test-password-not-real", lab.SERVER):
+            raise RuntimeError("the test account did not connect")
+        sp.open_space()
+        wait_quiet(sp.session)
+        rows = sp.page(APP, "return w.document.querySelectorAll('#list .item').length;")
+        sp.page(APP, "await app.settings.set({ autoConnect: false });")
+        sp.close_tab(OPTIONS)
+        sp.close_tab(APP)
         tb.quit()
 
-        tb = lab.Thunderbird(profile)  # the account stays offline (user.js: messenger.startup.action 0)
-        s = tb.session
+        tb, sp = start(profile)  # the session stays offline (autoConnect)
+        s = sp.session
+        sp.open_space()
         time.sleep(3)  # Thunderbird's own start work ends
-        start = s.m.js(PROBE_START, settled["items"], timeout=120000)
-        if min(start["connectedMs"], start["listMs"], start["startDoneMs"]) < 0:
-            raise RuntimeError(f"the restart did not complete: {start}")
-        log = s.requests(100000)
-        t0 = start["connectAt"] / 1000
-        r["start"] = {k: start[k] for k in ("thunderbirdMs", "connectedMs", "listMs", "startDoneMs")}
-        r["start"].update(traffic(log, t0, t0 + start["startDoneMs"] / 1000))
-        r["openConversations"] = s.js(PROBE_OPEN_CONVS)
-        s.js("win.resizeTo(1280, 800); await sleep(500); resolve(true);")
+        s.server("/_test/reset", {})
+        begin = sp.page(APP, PROBE_START, rows, timeout=90000)
+        if min(begin["connectedMs"], begin["listMs"], begin["startDoneMs"]) < 0:
+            raise RuntimeError(f"the restart did not complete: {begin}")
+        wait_quiet(s)
+        t0 = begin.pop("connectAt") / 1000
+        r["start"] = begin | traffic(s.requests(100000), t0, t0 + begin["startDoneMs"] / 1000)
+        sp.chrome("win.resizeTo(1280, 800); await sleep(500); resolve(true);")
 
         r["open"] = {
-            "historyMs": s.js(PROBE_OPEN, BENCH_ROOM, BENCH_LAST)["ms"],
-            "lazyMs": s.js(PROBE_OPEN, LAZY_ROOM, "An old message")["ms"],
+            "historyMs": timed(sp.page(APP, PROBE_OPEN, BENCH_ROOM, BENCH_LAST, timeout=60000)),
+            "lazyMs": timed(sp.page(APP, PROBE_OPEN, LAZY_ROOM, "An old message", timeout=60000)),
         }
+        sp.page(APP, PROBE_OPEN, BENCH_ROOM, BENCH_LAST, timeout=60000)
         sends, active, other = [], [], []
         for i in range(SAMPLES):
-            sends.append(s.js(PROBE_SEND, BENCH_ROOM, f"Bench send {n}.{i}"))
+            text = f"Bench send {n}.{i}"
+            sp.click(APP, "#input")
+            sp.type(text)
+            sends.append(timed(sp.page(APP, PROBE_SEND, text, timeout=60000)))
             time.sleep(1)
-            active.append(latency(s, BENCH_ROOM, "active", "alex", push=False))
+            active.append(latency(sp, BENCH_ROOM, "open", push=False))
             time.sleep(1)
-            other.append(latency(s, DM_ALEX, "other", "alex", push=True))
+            other.append(latency(sp, DM_ALEX, "list", push=True))
             time.sleep(1)
         r["sendMs"] = median(sends)
         r["receiveOpenMs"] = median(active)
         r["receivePushMs"] = median(other)
 
-        draw = s.m.js(LOAD, BIG_ROOM, 500, "visible", timeout=300000)  # LOAD has its own PRE
-        r["draw500"] = {k: draw[k] for k in ("fetchMs", "showMs", "totalMs", "addonMs", "longestFrameMs", "displayed")}
+        r["draw500"] = sp.page(APP, PROBE_DRAW, BIG_ROOM, DRAWN, timeout=90000)
+        if r["draw500"]["displayed"] < DRAWN:
+            raise RuntimeError(f"not all messages are drawn: {r['draw500']}")
 
-        s.js(PROBE_OPEN, BENCH_ROOM, "Bench send")  # the user works in Bench Room
+        sp.page(APP, PROBE_OPEN, BENCH_ROOM, "Bench send", timeout=60000)  # the user works in Bench Room
         time.sleep(5)
         cpu0, w0 = cpu_ms(tb.pid), time.time()
         time.sleep(args.idle)
@@ -358,7 +383,7 @@ def run(xpi, n, args):
         cpu1, w1 = cpu_ms(tb.pid), time.time()
         r["load"] = {"seconds": args.load, "events": events, "cpuMs": {k: cpu1[k] - cpu0[k] for k in cpu0}}
         r["load"].update(traffic(s.requests(100000), w0, w1))
-        s.js(PROBE_GC)
+        sp.chrome(PROBE_GC)
         r["memoryMB"] = memory_mb(tb.pid)
         r["thunderbird"] = s.m.js("resolve(Services.appinfo.version);")
     finally:

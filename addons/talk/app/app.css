@@ -79,7 +79,7 @@ body {
   box-sizing: border-box;
   width: var(--list-width, 260px);
   min-width: 125px;
-  /* The line at the end: the selected row covers it, as in the Chat tab. */
+  /* The line at the end: the selected row covers it. */
   box-shadow: inset -1px 0 var(--border);
   background: var(--field);
 }
@@ -211,6 +211,10 @@ body {
 
 .item.has-status .name {
   flex: 1 1 0;
+}
+
+.item.call .name::after {
+  content: " 📞";
 }
 
 .item.unread .name {
@@ -380,6 +384,60 @@ body {
   border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
   font-family: var(--nctalk-font);
   font-size: 13px;
+}
+
+.nctalk-call-bar[hidden],
+.nctalk-call-btn[hidden] {
+  display: none;
+}
+.nctalk-call-bar.active {
+  background: color-mix(in srgb, #2e9e5b 14%, transparent);
+}
+.nctalk-call-status {
+  font-weight: 600;
+}
+.nctalk-call-spacer {
+  flex: 1;
+}
+.nctalk-call-btn {
+  appearance: none;
+  margin: 0;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+/* Audio call and Video call: an icon only, with no frame (as the tools of the input card) */
+.nctalk-call-btn.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 30px;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border-color: transparent;
+}
+.nctalk-call-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.nctalk-call-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.nctalk-call-btn:is(.join, .join-video) {
+  border-color: transparent;
+  background: #2e9e5b;
+  color: #fff;
+}
+.nctalk-call-btn.leave {
+  border-color: transparent;
+  background: #d93b3b;
+  color: #fff;
 }
 
 #view {
@@ -564,7 +622,7 @@ body {
   opacity: 0.2;
 }
 
-/* Outline icons, as in Teams: drawn in the text colour (a mask of ui/icons/*.svg). */
+/* Outline icons, as in Teams: drawn in the text colour (a mask of app/icons/*.svg). */
 .nctalk-icon {
   display: block;
   width: 20px;
@@ -574,27 +632,35 @@ body {
 }
 
 .nctalk-icon.i-send {
-  mask-image: url("../ui/icons/send.svg");
+  mask-image: url("icons/send.svg");
 }
 
 .nctalk-icon.i-format {
-  mask-image: url("../ui/icons/format.svg");
+  mask-image: url("icons/format.svg");
 }
 
 .nctalk-icon.i-attach {
-  mask-image: url("../ui/icons/attach.svg");
+  mask-image: url("icons/attach.svg");
 }
 
 .nctalk-icon.i-emoji {
-  mask-image: url("../ui/icons/emoji.svg");
+  mask-image: url("icons/emoji.svg");
+}
+
+.nctalk-icon.i-call {
+  mask-image: url("icons/call.svg");
+}
+
+.nctalk-icon.i-video {
+  mask-image: url("icons/video.svg");
 }
 
 .nctalk-icon.i-gif {
-  mask-image: url("../ui/icons/gif.svg");
+  mask-image: url("icons/gif.svg");
 }
 
 .nctalk-icon.i-sticker {
-  mask-image: url("../ui/icons/sticker.svg");
+  mask-image: url("icons/sticker.svg");
 }
 
 /* The format row: a format that is on at the cursor is selected. */
@@ -635,39 +701,39 @@ body {
 }
 
 .nctalk-icon.i-fmt-bold {
-  mask-image: url("../ui/icons/fmt-bold.svg");
+  mask-image: url("icons/fmt-bold.svg");
 }
 
 .nctalk-icon.i-fmt-italic {
-  mask-image: url("../ui/icons/fmt-italic.svg");
+  mask-image: url("icons/fmt-italic.svg");
 }
 
 .nctalk-icon.i-fmt-strike {
-  mask-image: url("../ui/icons/fmt-strike.svg");
+  mask-image: url("icons/fmt-strike.svg");
 }
 
 .nctalk-icon.i-fmt-code {
-  mask-image: url("../ui/icons/fmt-code.svg");
+  mask-image: url("icons/fmt-code.svg");
 }
 
 .nctalk-icon.i-fmt-codeblock {
-  mask-image: url("../ui/icons/fmt-codeblock.svg");
+  mask-image: url("icons/fmt-codeblock.svg");
 }
 
 .nctalk-icon.i-fmt-quote {
-  mask-image: url("../ui/icons/fmt-quote.svg");
+  mask-image: url("icons/fmt-quote.svg");
 }
 
 .nctalk-icon.i-fmt-ul {
-  mask-image: url("../ui/icons/fmt-ul.svg");
+  mask-image: url("icons/fmt-ul.svg");
 }
 
 .nctalk-icon.i-fmt-ol {
-  mask-image: url("../ui/icons/fmt-ol.svg");
+  mask-image: url("icons/fmt-ol.svg");
 }
 
 .nctalk-icon.i-fmt-link {
-  mask-image: url("../ui/icons/fmt-link.svg");
+  mask-image: url("icons/fmt-link.svg");
 }
 
 /* The files of the card: a file is a chip with its name and size, a picture shows itself. */
@@ -1382,7 +1448,7 @@ body {
 }
 
 /* The full emoji list: one section for each category. A section off screen is not laid out or painted; its
-   estimated height (style, from talkUiPickerEmoji) keeps the scroll bar and the category jumps right. */
+   estimated height (style, from app/emojiList.mjs) keeps the scroll bar and the category jumps right. */
 #nctalk-emoji-panel .nctalk-emoji-grid.nctalk-emoji-list {
   display: block;
 }
@@ -1704,8 +1770,8 @@ body {
   text-decoration: underline;
 }
 
-/* Your Nextcloud status in the toolbar (app/status.mjs), at its place in the Chat tab: after the space of
-   Thunderbird's two chat buttons, 2 px under the top. */
+/* Your Nextcloud status in the toolbar (app/status.mjs): after a space for two buttons, 2 px under
+   the top. */
 .status-button {
   display: inline-flex;
   align-self: flex-start;

@@ -1,0 +1,15 @@
+[
+  {
+    "namespace": "kingfisherMedia",
+    "description": "WebRTC for the call window of this add-on.",
+    "functions": [
+      {
+        "name": "enable",
+        "type": "function",
+        "async": true,
+        "description": "Allow camera, microphone, speakers and peer connections in this page, until it closes.",
+        "parameters": []
+      }
+    ]
+  }
+]

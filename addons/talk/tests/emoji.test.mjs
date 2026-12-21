@@ -7,7 +7,6 @@ import { loadEmoji, searchEmoji } from "../core/talkEmojiData.mjs";
 import { emojiNameProblem, parseEmojiList, splitCustomEmoji } from "../core/talkCustomEmoji.mjs";
 
 const FOLDER = "/remote.php/dav/files/me/Team/Emoji";
-const CUSTOM_PREF = "extensions.nctalk.customEmoji";
 const bytes = text => new TextEncoder().encode(text);
 
 test("the emoji data: shortcodes and a search", async () => {
@@ -49,9 +48,7 @@ test("the custom emoji list: images only, sorted, with the etag; known names in 
 });
 
 async function emojiOffice(folder = "/Team/Emoji/") {
-  Services.prefs.setBoolPref(CUSTOM_PREF, true);
-  const o = await office({ options: { emojiFolder: folder } });
-  return o;
+  return office({ options: { customEmoji: true, emojiFolder: folder } });
 }
 
 function emojiFiles(talk) {
@@ -65,23 +62,21 @@ function emojiFiles(talk) {
   talk.files.set(`${FOLDER}/Read%20me.txt`, { bytes: bytes("x"), type: "text/plain" });
 }
 
-test("custom emoji: no folder, or the preference off: none, and no request", async () => {
-  Services.prefs.setBoolPref(CUSTOM_PREF, true);
-  const { acc, talk } = await office({ options: { emojiFolder: "" } });
-  assert.ok(!acc.emoji.available());
-  assert.equal((await acc.emoji.list()).size, 0);
+test("custom emoji: no folder, or the setting off: none, and no request", async () => {
+  const { session, talk } = await office({ options: { customEmoji: true, emojiFolder: "" } });
+  assert.ok(!session.emoji.available());
+  assert.equal((await session.emoji.list()).size, 0);
   assert.equal(talk.requests.filter(r => r.path.startsWith("/remote.php/dav/")).length, 0);
-  Services.prefs.setBoolPref(CUSTOM_PREF, false);
   const soon = await office({ options: { emojiFolder: "/Team/Emoji/" } });
-  assert.ok(!soon.acc.emoji.available(), "coming soon: the preference is off by default");
+  assert.ok(!soon.session.emoji.available(), "coming soon: the setting is off by default");
 });
 
 test("custom emoji: add the record first, then the image; never an existing name; delete only your own", async () => {
-  const { acc, talk } = await emojiOffice();
+  const { session, talk } = await emojiOffice();
   emojiFiles(talk);
-  assert.equal((await acc.emoji.list(true)).size, 2);
+  assert.equal((await session.emoji.list(true)).size, 2);
   const from = talk.requests.length;
-  await acc.emoji.add("dance", "png", new Uint8Array([1, 2, 3]));
+  await session.emoji.add("dance", "png", new Uint8Array([1, 2, 3]));
   const puts = talk.requests
     .slice(from)
     .filter(r => r.method === "PUT")
@@ -89,21 +84,21 @@ test("custom emoji: add the record first, then the image; never an existing name
   assert.deepEqual(puts, ["/dance.json", "/dance.png"]);
   const record = JSON.parse(new TextDecoder().decode(talk.files.get(`${FOLDER}/dance.json`).bytes));
   assert.equal(record.addedBy, "me", "the record names you");
-  await assert.rejects(acc.emoji.add("kfparrot", "gif", new Uint8Array([1])), /exists/);
-  await assert.rejects(acc.emoji.add("big", "png", new Uint8Array(300 * 1024)), /256/);
-  assert.ok(await acc.emoji.isMine("dance"));
-  assert.ok(!(await acc.emoji.isMine("kfblob")));
-  await assert.rejects(acc.emoji.remove("kfblob"), "another person's emoji");
+  await assert.rejects(session.emoji.add("kfparrot", "gif", new Uint8Array([1])), /exists/);
+  await assert.rejects(session.emoji.add("big", "png", new Uint8Array(300 * 1024)), /256/);
+  assert.ok(await session.emoji.isMine("dance"));
+  assert.ok(!(await session.emoji.isMine("kfblob")));
+  await assert.rejects(session.emoji.remove("kfblob"), "another person's emoji");
   assert.ok(talk.files.has(`${FOLDER}/kfblob.png`));
 });
 
 test("a missing custom emoji folder is remembered: one request, not one for each message", async () => {
-  const { acc, talk } = await emojiOffice("/Team/Missing/");
+  const { session, talk } = await emojiOffice("/Team/Missing/");
   const finds = () => talk.requests.filter(r => r.method === "PROPFIND").length;
   const answers = [];
   for (let i = 0; i < 3; i++) {
     answers.push(
-      await acc.emoji.list().then(
+      await session.emoji.list().then(
         () => "list",
         e => e.status,
       ),
@@ -111,5 +106,5 @@ test("a missing custom emoji folder is remembered: one request, not one for each
   }
   assert.equal(finds(), 1, "the start asked one time");
   assert.deepEqual(answers, [404, 404, 404]);
-  assert.ok(acc.emoji.missing());
+  assert.ok(session.emoji.missing());
 });

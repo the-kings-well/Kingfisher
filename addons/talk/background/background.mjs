@@ -100,6 +100,10 @@ async function start() {
       return token;
     },
 
+    /** The CallSession of the call window with this id, and the ring record of the ring window (core/talkCall.mjs). */
+    callSession: id => session.calls.sessions.get(Number(id)) || null,
+    ringRecord: id => session.calls.rings.get(Number(id)) || null,
+
     openSpace: () => space.open(),
     openOptions: () => browser.runtime.openOptionsPage(),
     /** Open a link (http or https) in the web browser. */
@@ -119,10 +123,12 @@ async function start() {
   return app;
 }
 
-// The first install opens the setup. The listener must be there at the start of the page.
-browser.runtime.onInstalled.addListener(async ({ reason }) => {
+// The first install opens the setup, and also the update from version 1: its login is in a chat account, which the
+// add-on cannot read. The listener must be there at the start of the page.
+browser.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
   const app = await globalThis.kingfisher;
-  if (reason === "install" && !app.session.configured) {
+  const first = reason === "install" || previousVersion?.startsWith("1.");
+  if (first && !app.session.configured) {
     app.openOptions();
   }
 });

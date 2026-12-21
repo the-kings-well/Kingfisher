@@ -47,33 +47,20 @@ for addon in addons/*/; do
   sh "$addon/tests/run.sh"
   step "$name: build"
   make -C "$ROOT" "$name"
-  # The Space version (manifest.space.json) is a second build of the same add-on.
-  variants=default
-  [ -f "$addon/manifest.space.json" ] && variants="default space"
-  for variant in $variants; do
-    step "$name: reproducible build ($variant)"
-    # Two builds at different times must give the same XPI.
-    repro="$ROOT/.cache/repro/$name-$variant"
-    opt=
-    [ "$variant" = space ] && opt=--space
-    rm -rf "$repro"
-    python3 -I "$addon/build.py" $opt --out "$repro/a" > /dev/null
-    sleep 2
-    python3 -I "$addon/build.py" $opt --out "$repro/b" > /dev/null
-    cmp "$repro"/a/*.xpi "$repro"/b/*.xpi
-    echo "same XPI: $(sha256sum "$repro"/a/*.xpi | cut -d' ' -f1)"
-    if [ "$variant" = space ]; then
-      step "$name: addons-linter ($variant)"
-      python3 -I tools/addons_lint.py "$repro"/a/*.xpi
-    fi
-  done
-  if [ "$E2E" = 1 ]; then
-    for suite in "$addon"/devtest/e2e "$addon"/devtest/e2e_space; do
-      if [ -d "$suite" ]; then
-        step "$name: e2e tests ($(basename "$suite"))"
-        pytest -q "$suite"
-      fi
-    done
+  step "$name: reproducible build"
+  # Two builds at different times must give the same XPI.
+  repro="$ROOT/.cache/repro/$name"
+  rm -rf "$repro"
+  python3 -I "$addon/build.py" --out "$repro/a" > /dev/null
+  sleep 2
+  python3 -I "$addon/build.py" --out "$repro/b" > /dev/null
+  cmp "$repro"/a/*.xpi "$repro"/b/*.xpi
+  echo "same XPI: $(sha256sum "$repro"/a/*.xpi | cut -d' ' -f1)"
+  step "$name: addons-linter"
+  python3 -I tools/addons_lint.py "$repro"/a/*.xpi
+  if [ "$E2E" = 1 ] && [ -d "$addon/devtest/e2e" ]; then
+    step "$name: e2e tests"
+    pytest -q "$addon/devtest/e2e"
   fi
 done
 step "all checks passed"

@@ -5,7 +5,7 @@
  */
 import { everyoneLast } from "../core/talkMentions.mjs";
 import { h } from "./dom.mjs";
-import { initials } from "./list.mjs";
+import { initials } from "./avatar.mjs";
 
 const WAIT_MS = 120; // ms after the last key before the list asks the server
 const KEYS = new Set(["Enter", "Tab", "ArrowDown", "ArrowUp"]);

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FIN, TEAM, office } from "./lib/office.mjs";
 import { clock } from "./lib/clock.mjs";
-import { sockets } from "./lib/globals.mjs";
+import { sockets } from "./lib/sockets.mjs";
 import { message } from "./lib/talk.mjs";
 import { newTalkTokens, pushEndpoint } from "../core/talkPush.mjs";
 
@@ -41,7 +41,8 @@ test("the Talk conversations of new notifications", () => {
 });
 
 test("a push brings a reaction at once, before the next tick", async () => {
-  const { talk, conv } = await office({ push: true });
+  const { talk, open } = await office({ push: true });
+  const fin = await open(FIN);
   const socket = sockets.at(-1);
   assert.ok(socket.authenticated, "the login went to the push server");
   talk.addMessage(FIN, reaction(60, talk.feed[FIN][0]));
@@ -49,11 +50,14 @@ test("a push brings a reaction at once, before the next tick", async () => {
   talk.push(FIN);
   await clock.advance(500);
   assert.equal(talk.requests.slice(from).filter(isCatchUp(FIN)).length, 1);
-  assert.ok(conv(FIN).log.some(e => e.op === "upd" && e.props._talkId === 10 && e.text.includes("👍")));
+  assert.deepEqual(fin.message(10).reactions, { "👍": 1 });
 });
 
 test("pushes during a tick: one more tick after it, with every pushed conversation", async () => {
-  const { talk } = await office({ push: true });
+  const { talk, open, session } = await office({ push: true });
+  await open(FIN);
+  await open(TEAM);
+  session.setActive(null); // no long poll: only the push brings news
   let release = null;
   talk.route("GET", "/ocs/v2.php/apps/spreed/api/v4/room", () =>
     release ? undefined : new Promise(r => (release = r)).then(() => undefined),
@@ -74,7 +78,9 @@ test("pushes during a tick: one more tick after it, with every pushed conversati
 
 test("with push, the sweep of every open conversation comes every 5 minutes, without push every minute", async () => {
   const swept = async push => {
-    const { talk } = await office({ push });
+    const { talk, open } = await office({ push });
+    await open(TEAM);
+    await open(FIN); // the active one: Finance team gets no long poll
     await clock.advance(10000); // the first tick: every room
     const from = talk.requests.length;
     await clock.advance(60000);
@@ -87,7 +93,9 @@ test("with push, the sweep of every open conversation comes every 5 minutes, wit
 });
 
 test("a push: the chat of the room loads at the same time as the room list", async () => {
-  const { talk } = await office({ push: true });
+  const { talk, open, session } = await office({ push: true });
+  await open(FIN);
+  session.setActive(null); // no long poll: only the push brings news
   await clock.advance(10000);
   let release = null;
   talk.route("GET", "/ocs/v2.php/apps/spreed/api/v4/room", () => new Promise(r => (release = r)).then(() => undefined));
@@ -102,10 +110,10 @@ test("a push: the chat of the room loads at the same time as the room list", asy
   assert.equal(talk.requests.slice(from).filter(isCatchUp(FIN)).length, 1, "one check only");
 });
 
-test("no check after the account stopped", async () => {
-  const { talk, acc } = await office({ push: true });
+test("no check after the session stopped", async () => {
+  const { talk, session } = await office({ push: true });
   const socket = sockets.at(-1);
-  acc.disconnect();
+  session.disconnect();
   const from = talk.requests.length;
   socket.receive("notify_notification");
   await clock.advance(1000);

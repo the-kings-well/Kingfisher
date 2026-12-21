@@ -1,9 +1,10 @@
 /*
  * The Talk page in the Kingfisher Space: the conversation list with the chat card, the open conversation with the
- * participants pane, the empty screen with the Kingfisher when no conversation is open, your status in the toolbar,
+ * call bar and the participants pane, the empty screen with the Kingfisher when no conversation is open, your status in the toolbar,
  * and the "New conversation" dialog (app/join.mjs). Escape closes the conversation. A notification click opens its
  * conversation (data-chat on the body: the open conversation).
  */
+import { CallBar } from "./callBar.mjs";
 import { ChatCard } from "./chatCard.mjs";
 import { Composer } from "./composer.mjs";
 import { ConversationView } from "./conversation.mjs";
@@ -79,6 +80,7 @@ const pane = new ParticipantsPane({
   openLink: url => app.openLink(url),
   track,
 });
+const callBar = new CallBar({ el: $("callBar"), session, confirm, track });
 new ChatCard({ list: $("list"), session });
 new StatusButton({ button: $("status"), session, track });
 const join = new JoinDialog({
@@ -160,7 +162,7 @@ let pending = null; // the conversation of a notification click that the list do
 
 /**
  * Open a conversation (key: a room token, or "token/threadId" of a thread). focus: the input box gets the focus (a
- * click in the list, as in the Chat tab).
+ * click in the list).
  */
 function openChat(key, { focus = false } = {}) {
   if (!key) {
@@ -187,6 +189,7 @@ function openChat(key, { focus = false } = {}) {
   list.select(key);
   view.show(conv);
   pane.show(conv);
+  callBar.show(conv);
   $("noConvScreen").hidden = true;
   $("chat").hidden = false;
   document.body.dataset.chat = key;
@@ -204,6 +207,7 @@ function closeChat() {
   open = null;
   view.hide();
   pane.hide();
+  callBar.show(null);
   list.select(null);
   $("chat").hidden = true;
   $("noConvScreen").hidden = false;
@@ -226,6 +230,7 @@ function update() {
   if (open && !session.rooms.has(open.token)) {
     closeChat();
   }
+  callBar.update();
   showEmpty();
   document.body.dataset.state = session.state;
 }
@@ -287,6 +292,7 @@ $("listPane").addEventListener("contextmenu", e => {
 setupSplitter();
 track(session.on("state", update));
 track(session.on("rooms", update));
+track(session.on("calls", () => list.update()));
 track(session.on("open-chat", () => wantChat(app.takeWantedChat())));
 track(app.settings.onChange(update));
 window.addEventListener("pagehide", () => {

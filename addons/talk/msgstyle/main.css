@@ -182,7 +182,7 @@ a {
 .bubble:has(> .nctalk-tick[data-state="sending"]) > .text {
   opacity: 0.75;
 }
-/* Reactions: pills on the bottom edge of the bubble (talkUi.decorateReactions). */
+/* Reactions: pills on the bottom edge of the bubble (app/decorate.mjs). */
 .bubble {
   position: relative;
 }
@@ -345,7 +345,7 @@ img.nctalk-media {
   border-top: 2px solid var(--mention);
   margin: 12px 16px 4px;
 }
-/* Day separator (Teams style): a thin line with the day in the centre. talkUiMessages.updateDaySeparators */
+/* Day separator (Teams style): a thin line with the day in the centre. */
 .nctalk-day {
   display: flex;
   align-items: center;
@@ -405,7 +405,7 @@ img.nctalk-media {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
   user-select: none;
   /* The bar fades in and moves up a little when it appears from rest. A move to another message, or a show soon
-     after a hide, does not animate (the instant attribute, see talkUiMessages). */
+     after a hide, does not animate (the instant attribute, see app/hoverbar.mjs). */
   transition:
     opacity 100ms ease-out,
     translate 100ms ease-out;
@@ -457,7 +457,7 @@ img.nctalk-media {
   display: block;
 }
 
-/* Card of the people who reacted, above a reaction pill (talkUiMessages.watchReactors). The mouse goes through it. */
+/* Card of the people who reacted, above a reaction pill (app/hoverbar.mjs). The mouse goes through it. */
 #nctalk-reactors {
   position: fixed;
   z-index: 15;
@@ -543,7 +543,7 @@ img.nctalk-media {
   font-size: 11px;
 }
 
-/* Popovers of the hover bar: More reactions (emoji grid) and More options (menu). talkUi.openPopover */
+/* Popovers of the hover bar: More reactions (emoji grid) and More options (menu). app/hoverbar.mjs */
 #nctalk-popover {
   position: fixed;
   z-index: 20;
@@ -564,7 +564,7 @@ img.nctalk-media {
   min-width: 180px;
   padding: 4px;
 }
-/* More reactions: the emoji list of the emoji picker (talkUiEmojiList), in the same look (ui/chatlist.css). */
+/* More reactions: the emoji list of the emoji picker (app/emojiList.mjs), in the same look (app/app.css). */
 .nctalk-pop-search-box {
   position: relative;
   margin-bottom: 4px;

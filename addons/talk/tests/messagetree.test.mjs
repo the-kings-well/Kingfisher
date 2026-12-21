@@ -1,5 +1,5 @@
-// The text of a message as data nodes for the Talk page: parameters, the Markdown subset, links and phrases as in
-// the message view of the Chat tab. Text stays text: nothing in a message becomes markup by itself.
+// The text of a message as data nodes for the Talk page: parameters, the Markdown subset, links and phrases.
+// Text stays text: nothing in a message becomes markup by itself.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bubbleTree, messageTree, treeText } from "../core/talkMessageTree.mjs";
@@ -52,6 +52,15 @@ test("plain text: links, phrases with their marks, and line breaks; HTML stays t
   ]);
   assert.deepEqual(messageTree("sha256sum dist/*.xpi", []), [t("sha256sum dist/*.xpi")], "a path has no phrase");
   assert.equal(messageTree("mail me@example.org", [])[1].href, "mailto:me@example.org");
+});
+
+test("phrases: only a whole word or words between two marks", () => {
+  const tags = s => messageTree(s, {}).map(n => (n.t === "text" ? n.v : `<${n.t}>${treeText(n.c)}`));
+  assert.deepEqual(tags("*a* and /b c/, _d_."), ["<b>*a*", " and ", "<i>/b c/", ", ", "<u>_d_", "."]);
+  assert.deepEqual(tags("(*a*)"), ["(", "<b>*a*", ")"]);
+  for (const plain of ["2*3*4", "a/b/c", "* a *", "*a *", "*a*b", "**", "snake_case_name", "*open"]) {
+    assert.deepEqual(tags(plain), [plain]);
+  }
 });
 
 test("direction controls are removed: a name cannot reverse what it shows", () => {

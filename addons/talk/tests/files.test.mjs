@@ -2,18 +2,18 @@
 // the pictures of messages.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FIN, NOTE, TEAM, office } from "./lib/office.mjs";
-import { send } from "./lib/account.mjs";
-import { message, ocs } from "./lib/talk.mjs";
-import { folderPrivacy, safeFileName } from "../modules/talkAccount.sys.mjs";
-import { avatarURL, clearMedia, mediaDir } from "../modules/talkMedia.sys.mjs";
+import { FIN, NOTE, lastText, office, yes } from "./lib/office.mjs";
+import { clock } from "./lib/clock.mjs";
+import { ocs } from "./lib/talk.mjs";
+import { AVATAR_MAX_AGE, mediaCache } from "../background/mediaCache.mjs";
+import { folderPrivacy, safeFileName } from "../core/talkFiles.mjs";
 
 const ME = "/remote.php/dav/files/me";
 const ATTACH = `${ME}/Chat%20attachments`;
 const SHARES = "/ocs/v2.php/apps/files_sharing/api/v1/shares";
 const isDav = r => r.path.startsWith("/remote.php/dav/");
 const file = (name, size = 3) => ({ name, size, read: async () => new Uint8Array(size) });
-const lastText = conv => conv.log.filter(e => e.op === "new").at(-1)?.text || "";
+const sendFiles = (conv, files, caption = "") => conv.sendFiles(files, caption, { confirm: yes });
 
 const LIBRARY = {
   version: 1,
@@ -25,7 +25,7 @@ const LIBRARY = {
 };
 
 async function withLibrary(options = {}) {
-  const o = await office({ options: { gifFolder: "Talk/GIFs", ...options } });
+  const o = await office({ options: { libraryFolder: "Talk/GIFs", ...options } });
   o.talk.files.set(`${ME}/Talk/GIFs/index.json`, {
     bytes: new TextEncoder().encode(JSON.stringify(LIBRARY)),
     type: "application/json",
@@ -34,56 +34,50 @@ async function withLibrary(options = {}) {
 }
 
 /** Send a library item from the input card: its file is in your files already, Send shares it. */
-const sendItem = (acc, conv, item) =>
-  acc.sendFiles(conv, [{ name: "x.gif", ready: async () => ({ path: acc.files.libraryPath(item) }) }]);
+const sendItem = (session, conv, item) =>
+  sendFiles(conv, [{ name: "x.gif", ready: async () => ({ path: session.files.libraryPath(item) }) }]);
 
 test("library: the index of the folder, without items outside it or of other types", async () => {
-  const { acc, talk } = await withLibrary();
-  const items = await acc.files.libraryIndex(true);
+  const { session, talk, values } = await withLibrary();
+  const items = await session.files.libraryIndex(true);
   assert.equal(talk.got(`${ME}/Talk/GIFs/index.json`).length, 1);
   assert.deepEqual(
     items.map(i => i.id),
     ["noto-1f600"],
   );
-  assert.ok(acc.hasLibrary());
-  acc.imAccount.options.gifFolder = "../Documents";
-  await assert.rejects(acc.files.libraryIndex(true), "a folder with .. is refused");
-  acc.imAccount.options.gifFolder = "";
+  values.libraryFolder = "../Documents";
+  await assert.rejects(session.files.libraryIndex(true), "a folder with .. is refused");
+  values.libraryFolder = "";
   const count = talk.requests.length;
-  assert.deepEqual(await acc.files.libraryIndex(true), []);
-  assert.ok(!acc.hasLibrary(), "no folder: no library");
+  assert.deepEqual(await session.files.libraryIndex(true), []);
   assert.equal(talk.requests.length, count, "no folder: no request");
 });
 
 test("library: a sticker is shared only into the selected conversation", async () => {
-  const { acc, talk, conv } = await withLibrary({ sendMode: "note-to-self" });
-  const [sticker] = await acc.files.libraryIndex(true);
-  assert.equal(await sendItem(acc, conv(FIN), sticker), false, "test mode: a group refuses it");
+  const { session, talk, open } = await withLibrary({ sendMode: "note-to-self" });
+  const [sticker] = await session.files.libraryIndex(true);
+  const fin = await open(FIN);
+  assert.equal(await sendItem(session, fin, sticker), false, "the safe mode: a group refuses it");
   assert.equal(talk.sent(SHARES).length, 0);
-  assert.match(lastText(conv(FIN)), /Not sent/);
-  assert.equal(await sendItem(acc, conv(NOTE), sticker), true);
-  const shares = talk.sent(SHARES);
-  assert.equal(shares.length, 1);
-  assert.equal(shares[0].body.shareType, 10);
-  assert.equal(shares[0].body.shareWith, NOTE);
-  assert.equal(shares[0].body.path, "/Talk/GIFs/stickers/noto/1f600.gif", "a path in the library");
-  assert.equal(JSON.parse(shares[0].body.talkMetaData).threadId, undefined, "the main conversation: no thread");
-  assert.equal(await sendItem(acc, conv(NOTE), sticker), true, "again: Talk answers 403 (already shared here)");
-  assert.equal(await sendItem(acc, conv(NOTE), { ...sticker, file: "../../Documents/x.gif" }), false, "a .. path");
+  assert.match(lastText(fin), /Not sent/);
+  const note = await open(NOTE);
+  assert.equal(await sendItem(session, note, sticker), true);
+  const { body } = talk.sent(SHARES)[0];
+  assert.deepEqual([body.shareType, body.shareWith, body.path], [10, NOTE, "/Talk/GIFs/stickers/noto/1f600.gif"]);
+  assert.equal(JSON.parse(body.talkMetaData).threadId, undefined, "the main conversation: no thread");
+  assert.equal(await sendItem(session, note, sticker), true, "again: Talk answers 403 (already shared here)");
+  assert.equal(await sendItem(session, note, { ...sticker, file: "../../Documents/x.gif" }), false, "a .. path");
   assert.equal(talk.sent(SHARES).length, 2, "the .. path shares nothing");
 });
 
 test("library: 403 for a file that is shared only with another conversation is a failure", async () => {
-  const { acc, talk, conv } = await withLibrary();
-  const [sticker] = await acc.files.libraryIndex(true);
+  const { session, talk, open } = await withLibrary();
+  const [sticker] = await session.files.libraryIndex(true);
   talk.shares.push({ path: "/Talk/GIFs/stickers/noto/1f600.gif", shareType: 10, shareWith: FIN });
   talk.route("POST", SHARES, () => ocs(403));
-  assert.equal(await sendItem(acc, conv(NOTE), sticker), false);
-  assert.match(lastText(conv(NOTE)), /Not sent/);
-  const closed = conv(TEAM);
-  closed.close();
-  assert.equal(await sendItem(acc, closed, sticker), false, "a closed conversation");
-  assert.match(lastText(closed), /Not sent/);
+  const note = await open(NOTE);
+  assert.equal(await sendItem(session, note, sticker), false);
+  assert.match(lastText(note), /Not sent/);
 });
 
 test("the privacy check of a folder fails closed", () => {
@@ -103,146 +97,134 @@ test("the privacy check of a folder fails closed", () => {
   assert.equal(safeFileName(""), "file");
 });
 
-test("a file goes into your private folder with a new name, then a share into this conversation", async () => {
-  const { acc, talk, conv } = await office({ options: { sendMode: "note-to-self" } });
+test("a file with the name of an old one gets a new name; only your files root and the folder are used", async () => {
+  const { talk, open } = await office({ options: { sendMode: "note-to-self" } });
   talk.files.set(`${ATTACH}/report.pdf`, { bytes: new Uint8Array(1), type: "application/pdf" });
-  assert.equal(await acc.sendFiles(conv(NOTE), [file("report.pdf")], "here it is"), true);
-  assert.ok(
-    talk.sent(`${ATTACH}/report%20(2).pdf`).some(r => r.method === "PUT"),
-    "the old file stays",
-  );
-  const share = talk.sent(SHARES)[0]?.body;
-  assert.equal(share.path, "/Chat attachments/report (2).pdf");
-  assert.equal(share.shareType, 10);
-  assert.equal(share.shareWith, NOTE);
-  assert.equal(JSON.parse(share.talkMetaData).caption, "here it is");
+  assert.equal(await sendFiles(await open(NOTE), [file("report.pdf")]), true);
+  assert.equal(talk.sent(SHARES)[0].body.path, "/Chat attachments/report (2).pdf");
   assert.ok(
     talk.requests.filter(isDav).every(r => r.path === ME || r.path === ATTACH || r.path.startsWith(ATTACH + "/")),
-    "only your files root, the folder and its files",
   );
 });
 
-test("a file is refused: a shared folder, the Talk folder, test mode, too large", async () => {
-  const { acc, talk, conv } = await office({ options: { sendMode: "note-to-self" } });
-  talk.folders.set(ATTACH, { shareTypes: [0] });
-  assert.equal(await acc.sendFiles(conv(NOTE), [file("b.txt")], ""), false);
-  assert.match(lastText(conv(NOTE)), /not private/);
-  assert.ok(!talk.requests.some(r => r.method === "PUT"), "a shared folder: nothing uploaded");
-  talk.folders.set(ATTACH, {});
-  acc.imAccount.options.attachmentFolder = "Talk/private";
-  const dav = talk.requests.filter(isDav).length;
-  assert.equal(await acc.sendFiles(conv(NOTE), [file("c.txt")], ""), false, "the Talk folder");
-  acc.imAccount.options.attachmentFolder = "Chat attachments";
-  assert.equal(await acc.sendFiles(conv(FIN), [file("d.txt")], ""), false, "test mode: a group");
-  assert.equal(await acc.sendFiles(conv(NOTE), [file("e.bin", 101 * 1024 * 1024)], ""), false, "too large");
-  assert.equal(talk.requests.filter(isDav).length, dav, "no WebDAV request");
+test("a file is refused without a WebDAV request: the Talk folder, and a group in the safe mode", async () => {
+  const { talk, values, open } = await office({ options: { sendMode: "note-to-self" } });
+  const note = await open(NOTE);
+  values.attachmentFolder = "Talk/private";
+  assert.equal(await sendFiles(note, [file("c.txt")]), false);
+  assert.match(lastText(note), /never go into the Talk folder/);
+  values.attachmentFolder = "Chat attachments";
+  assert.equal(await sendFiles(await open(FIN), [file("d.txt")]), false);
+  assert.equal(talk.requests.filter(isDav).length, 0);
   assert.equal(talk.sent(SHARES).length, 0);
 });
 
-test("a file as a reply: the reply in the share, and the reply ends", async () => {
-  const { acc, talk, conv } = await office({ feed: { [NOTE]: [message(990, "answer me")] } });
-  const note = conv(NOTE);
-  note.setReply(990);
-  await acc.sendFiles(note, [file("f.txt")], "");
-  assert.equal(JSON.parse(talk.sent(SHARES)[0].body.talkMetaData).replyTo, 990);
-  await send(note, "next");
-  assert.equal(talk.sent(`/chat/${NOTE}`).find(r => r.body?.message === "next")?.body.replyTo, undefined);
-});
-
 test("a sticker or GIF goes out from your private folder: one upload at once, Send only shares it", async () => {
-  const { acc, talk, conv } = await office();
+  const { session, talk, open } = await office();
+  const note = await open(NOTE);
   talk.folders.set(ATTACH, {});
   talk.folders.set(`${ATTACH}/Stickers`, {});
   talk.files.set(`${ATTACH}/Stickers/noto-1f600.webp`, { bytes: new Uint8Array(1), type: "image/webp" });
-  const prepared = acc.files.prepareOwnImage({
+  const prepared = session.files.prepareOwnImage({
     sub: "Stickers",
     name: "noto-1f600.webp",
     load: async () => ({ bytes: new Uint8Array([1]), type: "image/webp" }),
   });
-  const ready = await prepared;
-  assert.equal(ready.path, "/Chat attachments/Stickers/noto-1f600.webp");
+  const { path } = await prepared;
+  assert.equal(path, "/Chat attachments/Stickers/noto-1f600.webp");
   const dav = talk.requests.filter(isDav);
   assert.equal(dav.filter(r => r.method === "PROPFIND").length, 3, "each folder level is checked");
   assert.equal(dav.filter(r => r.method === "PUT").length, 1, "one upload (412: it exists, that is fine)");
   assert.equal(talk.sent(SHARES).length, 0, "no share before Send");
   const before = talk.requests.length;
-  assert.ok(await acc.sendFiles(conv(NOTE), [{ name: "noto-1f600.webp", ready: () => prepared }], "hi"));
-  const after = talk.requests.slice(before).filter(r => r.method !== "GET");
+  assert.ok(await sendFiles(note, [{ name: "noto-1f600.webp", ready: () => prepared }], "hi"));
   assert.deepEqual(
-    after.map(r => `${r.method} ${r.path} ${r.body?.path}`),
-    [`POST ${SHARES} /Chat attachments/Stickers/noto-1f600.webp`],
+    talk.requests
+      .slice(before)
+      .filter(r => r.method !== "GET")
+      .map(r => `${r.method} ${r.path} ${r.body?.path}`),
+    [`POST ${SHARES} ${path}`],
   );
-  assert.equal(
-    acc.files.localImage({ path: "Chat attachments/Stickers/noto-1f600.webp", size: 1 })?.type,
-    "image/webp",
-  );
-  assert.equal(
-    acc.files.localImage({ path: "Chat attachments/Stickers/noto-1f600.webp", size: 2 }),
-    null,
-    "other size",
-  );
+  assert.equal(session.files.localImage({ path, size: 1 })?.type, "image/webp");
+  assert.equal(session.files.localImage({ path, size: 2 }), null, "other size");
   for (const bad of [
     { sub: "../x", name: "a.gif" },
     { sub: "GIFs", name: "../../a.gif" },
   ]) {
-    await assert.rejects(acc.files.prepareOwnImage({ ...bad, load: async () => ({}) }), JSON.stringify(bad));
+    await assert.rejects(session.files.prepareOwnImage({ ...bad, load: async () => ({}) }), JSON.stringify(bad));
   }
 });
 
 test("a picture that you upload shows from the local copy; other files are not kept", async () => {
-  const { acc, conv } = await office();
-  const png = { name: "Shot.png", size: 3, read: async () => new Uint8Array([1, 2, 3]) };
-  await acc.sendFiles(conv(NOTE), [png, file("notes.txt")], "");
-  assert.equal(acc.files.localImage({ path: "Chat attachments/Shot.png", size: 3 })?.type, "image/png");
-  assert.equal(acc.files.localImage({ path: "Chat attachments/notes.txt", size: 3 }), null);
+  const { session, open } = await office();
+  await sendFiles(await open(NOTE), [file("Shot.png"), file("notes.txt")]);
+  assert.equal(session.files.localImage({ path: "Chat attachments/Shot.png", size: 3 })?.type, "image/png");
+  assert.equal(session.files.localImage({ path: "Chat attachments/notes.txt", size: 3 }), null);
 });
 
 test("user avatars: from your server, one request for each person, never for guests, federated users, bots", async () => {
-  const { acc, talk } = await office();
+  const { session, talk } = await office();
   for (const [type, id] of [
     ["guests", "x"],
     ["federated_users", "a@other.example"],
     ["bots", "b"],
   ]) {
-    await assert.rejects(acc.images.userAvatar(type, id), type);
+    await assert.rejects(session.images.userAvatar(type, id), type);
   }
   const avatars = () => talk.got("/index.php/avatar/").length;
   assert.equal(avatars(), 0);
-  const url = await acc.images.userAvatar("users", "bob");
-  assert.match(url, /^chrome:\/\/nctalkmedia\/content\/avatars\/[0-9a-f]+\.png$/);
-  await acc.images.userAvatar("users", "bob");
-  assert.equal(avatars(), 1, "one request for each person");
+  assert.match(await session.images.userAvatar("users", "bob"), /^blob:/);
+  await session.images.userAvatar("users", "bob");
+  assert.equal(avatars(), 1);
 });
 
-test("the header shows the room picture; the note to self has none", async () => {
-  const { conv } = await office();
-  assert.match(conv(FIN).convIconFilename, /^chrome:\/\/nctalkmedia\//);
-  assert.equal(conv(NOTE).convIconFilename, "");
-});
-
-test("at start, chat pictures go and avatars stay", async () => {
-  const u1 = await avatarURL("uavatar:test:zed", async () => ({ bytes: new Uint8Array(10), type: "image/png" }));
-  IOUtils.files.set(mediaDir() + "/chatimage.png", new Uint8Array(1));
-  await clearMedia();
-  assert.ok(!IOUtils.files.has(mediaDir() + "/chatimage.png"));
-  assert.ok([...IOUtils.files.keys()].some(k => k.includes("/avatars/")));
-  assert.match(u1, /\/avatars\/[0-9a-f]+\.png$/);
+test("the avatar cache: from the disk after a restart, until its age; no picture is kept too; no SVG", async () => {
+  const records = new Map();
+  const disk = {
+    get: async key => records.get(key),
+    put: (key, at, blob) => void records.set(key, { at, blob }),
+  };
   let asked = 0;
+  const png = async () => (asked++, { bytes: new Uint8Array(10), type: "image/png" });
   const svg = async () => (asked++, { bytes: new Uint8Array(1), type: "image/svg+xml" });
-  await assert.rejects(avatarURL("uavatar:test:svg", svg), "no SVG");
-  await assert.rejects(avatarURL("uavatar:test:svg", svg), "no SVG, also from the cache");
-  assert.equal(asked, 1, "no picture: the server is not asked again");
+  const first = mediaCache({ disk });
+  assert.match(await first.avatarURL("zed", png), /^blob:/);
+  await assert.rejects(first.avatarURL("gen", svg), "no SVG");
+  await assert.rejects(first.avatarURL("gen", svg));
+  assert.equal(asked, 2, "no picture: the server is not asked again");
+  const restarted = mediaCache({ disk });
+  await restarted.avatarURL("zed", png);
+  await assert.rejects(restarted.avatarURL("gen", svg));
+  assert.equal(asked, 2, "after a restart: from the disk");
+  await clock.advance(AVATAR_MAX_AGE + 1000);
+  await restarted.avatarURL("zed", png);
+  assert.equal(asked, 3, "too old: again from the server");
+});
+
+test("the image cache keeps the images that were used last", async () => {
+  const cache = mediaCache({ maxBytes: 25 });
+  let asked = 0;
+  const load = async () => (asked++, { bytes: new Uint8Array(10), type: "image/png" });
+  await cache.url("a", load);
+  await cache.url("b", load);
+  await cache.url("a", load);
+  assert.equal(asked, 2);
+  await cache.url("c", load); // 30 bytes: b goes
+  await cache.url("a", load);
+  assert.equal(asked, 3);
+  await cache.url("b", load);
+  assert.equal(asked, 4);
 });
 
 test("pictures: the preview first, a GIF as the file, and the other one when the first fails", async () => {
-  const { acc, talk } = await office();
+  const { session, talk } = await office();
   const PREVIEW = "/index.php/core/preview";
   const asked = async (f, { noPreview = false, noFile = false } = {}) => {
     talk.route("GET", PREVIEW, () => (noPreview ? ocs(404) : undefined));
     talk.route("GET", `${ME}/Talk/Screenshot.png`, () => (noFile ? ocs(404) : undefined));
     talk.files.set(`${ME}/Talk/Screenshot.png`, { bytes: new Uint8Array(1), type: f.mimetype });
     const from = talk.requests.length;
-    await acc.images.messageImage(f).catch(() => {});
+    await session.images.messageImage(f).catch(() => {});
     return talk.requests
       .slice(from)
       .map(r => (r.path === PREVIEW ? `preview:${r.query.x}` : isDav(r) ? "dav" : r.path));

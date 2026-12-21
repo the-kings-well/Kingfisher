@@ -1,4 +1,4 @@
-// The settings of the Space version: values of the right type, the organisation settings of the policies, and
+// The settings: values of the right type, the organisation settings of the policies, and
 // the host permission of the server.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -39,7 +39,7 @@ test("the policy: only the options that an organisation can set, with a value", 
   assert.deepEqual(managedValues(policy), { server: "https://cloud.example", emojiFolder: "Team/Emoji" });
   assert.deepEqual(
     Object.keys(OPTIONS).filter(name => OPTIONS[name].managed),
-    ["server", "libraryFolder", "emojiFolder"],
+    ["server", "libraryFolder", "customEmoji", "emojiFolder"],
   );
 });
 

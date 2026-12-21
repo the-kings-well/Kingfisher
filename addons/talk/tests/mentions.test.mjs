@@ -1,17 +1,9 @@
-// Mentions: the @word at the cursor, Talk's mention form for the people you picked, and the text of an edit.
+// Mentions: Talk's mention form for the people you picked, and the text of an edit.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { editDraft, everyoneLast, mentionAt, mentionItem, mentionText } from "../core/talkMentions.mjs";
+import { editDraft, everyoneLast, mentionItem, mentionText } from "../core/talkMentions.mjs";
 import { TEAM, office } from "./lib/office.mjs";
 import { ocs } from "./lib/talk.mjs";
-
-test("the @word at the cursor", () => {
-  assert.deepEqual(mentionAt("@al", 3), { start: 0, query: "al" });
-  assert.deepEqual(mentionAt("hi @Bo", 6), { start: 3, query: "Bo" });
-  assert.equal(mentionAt("mail me@x", 9), null, "no @ inside a word (an e-mail address)");
-  assert.equal(mentionAt("@al and", 7), null, "a space ends it");
-  assert.equal(mentionAt("hi @", 4)?.query, "", "only @");
-});
 
 test("Talk's mention form for the people you picked", () => {
   const alex = { label: "Alex Example", mentionId: "alex" };
@@ -71,13 +63,13 @@ test("the text of an edit: @Name for each mention; no edit where a name is not c
 });
 
 test("the @ list of a conversation: Talk's list without yourself, in a thread for the thread; none on a refusal", async () => {
-  const { acc, talk } = await office({
+  const { session, talk } = await office({
     users: [
       { id: "me", label: "Me Myself" },
       { id: "dave", label: "Dave Doe" },
     ],
   });
-  const found = await acc.mentions.suggest({ token: TEAM, threadId: 7 }, "d");
+  const found = await session.mentions.suggest({ token: TEAM, threadId: 7 }, "d");
   assert.deepEqual(
     found.map(x => x.mentionId),
     ["dave"],
@@ -85,5 +77,5 @@ test("the @ list of a conversation: Talk's list without yourself, in a thread fo
   const asked = talk.got("/mentions").at(-1);
   assert.equal(asked.query.threadId, "7");
   talk.route("GET", /\/mentions$/, () => ocs(403));
-  assert.deepEqual(await acc.mentions.suggest({ token: TEAM, threadId: 0 }, "d"), []);
+  assert.deepEqual(await session.mentions.suggest({ token: TEAM, threadId: 0 }, "d"), []);
 });

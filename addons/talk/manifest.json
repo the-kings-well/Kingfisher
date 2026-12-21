@@ -2,8 +2,8 @@
   "manifest_version": 2,
   "name": "KingsWell Kingfisher Talk",
   "author": "KingsWell",
-  "description": "Nextcloud Talk as a chat protocol in the Thunderbird Chat tab.",
-  "version": "1.0.1",
+  "description": "Nextcloud Talk in its own space in Thunderbird.",
+  "version": "2.0.0",
   "icons": {
     "32": "icons/kingfisher-32.png",
     "48": "icons/kingfisher-48.png",
@@ -12,16 +12,41 @@
     "128": "icons/kingfisher-128.png"
   },
   "browser_specific_settings": {
-    "gecko": { "id": "talk@kingfisher", "strict_min_version": "162.0" }
+    "gecko": { "id": "talk@kingfisher", "strict_min_version": "153.0" }
   },
+  "background": { "page": "background/background.html", "persistent": true },
+  "options_ui": { "page": "options/options.html", "open_in_tab": true },
+  "permissions": [
+    "storage",
+    "notifications",
+    "idle",
+    "menus",
+    "menus.overrideContext",
+    "webRequest",
+    "webRequestBlocking"
+  ],
+  "optional_permissions": ["https://*/*", "sensitiveDataUpload"],
   "experiment_apis": {
-    "talkChat": {
-      "schema": "api/schema.json",
+    "kingfisherSpace": {
+      "schema": "experiments/space/schema.json",
       "parent": {
         "scopes": ["addon_parent"],
-        "paths": [["talkChat"]],
-        "script": "api/implementation.js",
+        "paths": [["kingfisherSpace"]],
+        "script": "experiments/space/implementation.js",
         "events": ["startup"]
+      }
+    },
+    "kingfisherMedia": {
+      "schema": "experiments/media/schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "paths": [["kingfisherMedia"]],
+        "script": "experiments/media/parent.js"
+      },
+      "child": {
+        "scopes": ["addon_child"],
+        "paths": [["kingfisherMedia"]],
+        "script": "experiments/media/child.js"
       }
     }
   }

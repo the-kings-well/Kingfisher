@@ -172,7 +172,14 @@ export class Conversation extends Emitter {
         this.#byRid.delete(old.rid);
       }
     }
-    this.emit("add", entry);
+    this.#changed("add", entry);
+  }
+
+  /** The event of one entry. While a history fills the entries, the view gets one "reset" at the end. */
+  #changed(type, value) {
+    if (!this.#filling) {
+      this.emit(type, value);
+    }
   }
 
   #remove(rid) {
@@ -182,7 +189,7 @@ export class Conversation extends Emitter {
     }
     this.#byRid.delete(rid);
     this.entries.splice(this.entries.indexOf(entry), 1);
-    this.emit("remove", rid);
+    this.#changed("remove", rid);
   }
 
   #replace(entry) {
@@ -192,7 +199,7 @@ export class Conversation extends Emitter {
     }
     this.entries[this.entries.indexOf(old)] = entry;
     this.#byRid.set(entry.rid, entry);
-    this.emit("update", entry);
+    this.#changed("update", entry);
   }
 
   #clear() {
@@ -200,7 +207,6 @@ export class Conversation extends Emitter {
     this.#byRid.clear();
     this.#seen.clear();
     this.#cache.clear();
-    this.emit("reset");
   }
 
   #markSeen(id) {
@@ -263,13 +269,13 @@ export class Conversation extends Emitter {
     const { all, isVisible, complete } = result;
     const visible = all.filter(isVisible);
     const pending = this.entries.filter(e => e.pending);
-    this.#clear();
-    if (complete && visible.length <= count) {
-      this.startMark();
-    }
     const show = new Set(visible.slice(-count).map(m => m.id));
     this.#filling = true;
     try {
+      this.#clear();
+      if (complete && visible.length <= count) {
+        this.startMark();
+      }
       for (const m of all) {
         if (show.has(m.id)) {
           this.handle(m, { delayed: true });
@@ -277,10 +283,11 @@ export class Conversation extends Emitter {
           this.#markSeen(m.id);
         }
       }
+      pending.forEach(e => this.#add(e)); // your messages on their way stay at the end
     } finally {
       this.#filling = false;
+      this.emit("reset");
     }
-    pending.forEach(e => this.#add(e)); // your messages on their way stay at the end
     this.#historyShown = complete && visible.length <= count ? HISTORY_MAX : count;
     this.#loadedUpTo = Math.max(this.#loadedUpTo, ...all.map(m => m.id), 0);
     const newest = all.length ? all[all.length - 1].id : 0;

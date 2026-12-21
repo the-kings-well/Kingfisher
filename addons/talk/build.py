@@ -1,24 +1,12 @@
 #!/usr/bin/env python3
 """Build the Kingfisher Talk add-on: dist/kingfisher-talk-<version>.xpi.
 
-Usage: python3 build.py [--default-server URL] [--library-folder PATH] [--emoji-folder PATH] [--update-url URL]
-                       [--out DIR] [--space]
-       (or: make talk, with config.mk)
-  --space           the Space version 2.0 (manifest.space.json). It has no build settings: organisations set them
-                    with Thunderbird's policies (background/settings.mjs).
-  --default-server  the server of new accounts, shown greyed out in the account wizard. Without it, users type it.
-  --library-folder  the sticker and GIF library: a folder in each user's Nextcloud files (for example Talk/GIFs).
-                    Without it, there are no stickers and GIFs until a user sets a folder in Account Settings.
-  --emoji-folder    the custom emoji: a folder in each user's Nextcloud files that all users can write (for example
-                    a Team folder). Without it, there are no custom emoji until a user sets a folder.
-  A build setting is greyed out in the account settings, and the account always uses it.
-  --update-url      Thunderbird checks this URL for updates (updates.json). Release builds set it
-                    (tools/release.py). Local builds leave it out, so Thunderbird never replaces them.
-  --out             the folder for the XPI (default: dist)
+Usage: python3 build.py [--update-url URL] [--out DIR]   (or: make talk)
+  --update-url  Thunderbird checks this URL for updates (updates.json). The releases on GitHub set it
+                (tools/release.py). A build for addons.thunderbird.net and a local build leave it out.
+  --out         the folder for the XPI (default: dist)
 
-Install with the Add-ons Manager (Install Add-on From File), then restart Thunderbird fully: ES modules stay loaded
-until a restart. Do not copy the XPI into <profile>/extensions by hand and do not delete addonStartup.json.lz4:
-Thunderbird then rescans the profile and disables every add-on there (language packs too) as "foreign installed".
+Organisations set the settings with Thunderbird's policies (background/settings.mjs).
 """
 
 import argparse
@@ -29,13 +17,9 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = "kingfisher-talk"
 # The XPI has every file in FOLDERS and the files in EXTRA, without EXCLUDE and without hidden or backup files.
-FOLDERS = ["api", "call", "core", "data", "icons", "modules", "msgstyle", "ui"]
+FOLDERS = ["app", "background", "call", "core", "data", "experiments", "icons", "msgstyle", "options"]
 EXTRA = ["VENDOR.md", "vendor/gemoji/LICENSE", "vendor/gemoji/emoji.json"]
 EXCLUDE = ["msgstyle/fonts/"]  # emoji_fonts() adds the fonts
-# The Space version (--space).
-SPACE_MANIFEST = "manifest.space.json"
-SPACE_FOLDERS = ["app", "background", "core", "data", "experiments", "icons", "msgstyle", "options", "ui/icons"]
-SPACE_EXTRA = EXTRA
 # Generated files (not in git): msgstyle/emoji-font.css from tools/fetch_fluent.py.
 GENERATED = ["msgstyle/emoji-font.css"]
 
@@ -56,10 +40,10 @@ def emoji_fonts():
     return fonts_dir, fonts
 
 
-def shipped_files(folders=FOLDERS, extra=EXTRA):
+def shipped_files():
     """The files of the XPI (see FOLDERS), sorted."""
-    files = list(extra)
-    for folder in folders:
+    files = list(EXTRA)
+    for folder in FOLDERS:
         for root, dirs, names in os.walk(path(folder)):
             dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
             for name in names:
@@ -67,48 +51,20 @@ def shipped_files(folders=FOLDERS, extra=EXTRA):
                 hidden = name.startswith(".") or name.endswith("~")
                 if not hidden and not any(rel.startswith(e) for e in EXCLUDE):
                     files.append(rel)
-    missing = [f for f in GENERATED if f not in files and f.split("/")[0] in folders]
+    missing = [f for f in GENERATED if f not in files]
     if missing:
         raise SystemExit(f"Files missing: {', '.join(missing)} (emoji-font.css: run python3 -I tools/fetch_fluent.py)")
     return sorted(files)
 
 
-def https_url(value, option):
-    if value and not value.startswith("https://"):
-        raise SystemExit(f"{option} must be an https URL")
-    return value
-
-
-def manifest(update_url, name="manifest.json"):
-    with open(path(name), encoding="utf-8") as f:
+def manifest(update_url):
+    with open(path("manifest.json"), encoding="utf-8") as f:
         data = json.load(f)
     if update_url:
-        data["browser_specific_settings"]["gecko"]["update_url"] = https_url(update_url, "--update-url")
+        if not update_url.startswith("https://"):
+            raise SystemExit("--update-url must be an https URL")
+        data["browser_specific_settings"]["gecko"]["update_url"] = update_url
     return data
-
-
-def nextcloud_folder(value, option):
-    folder = value.strip("/")
-    if folder and any(part in ("", ".", "..") for part in folder.split("/")):
-        raise SystemExit(f"{option} must be a plain path in the Nextcloud files, for example Talk/GIFs")
-    return folder
-
-
-def config_module(default_server, library, emoji):
-    """modules/talkConfig.sys.mjs with the build settings (the source file has none)."""
-    with open(path("modules", "talkConfig.sys.mjs"), encoding="utf-8") as f:
-        source = f.read()
-    values = {
-        "DEFAULT_SERVER": https_url(default_server.rstrip("/"), "--default-server"),
-        "LIBRARY_FOLDER": nextcloud_folder(library, "--library-folder"),
-        "EMOJI_FOLDER": nextcloud_folder(emoji, "--emoji-folder"),
-    }
-    for name, value in values.items():
-        line = f'export const {name} = "";'
-        if line not in source:
-            raise SystemExit(f"talkConfig.sys.mjs: {name} line not found")
-        source = source.replace(line, f"export const {name} = {json.dumps(value)};")
-    return source
 
 
 # Reproducible builds: the same source gives the same XPI, byte for byte. Each entry has a fixed time, fixed
@@ -132,54 +88,30 @@ def add(z, name, data, compress=True):
         z.writestr(info, data, zipfile.ZIP_STORED)
 
 
-def write_xpi(out, data, files, content, fonts_dir=None, fonts=()):
-    """The XPI of the manifest data and the files (content(path) gives the bytes of a file)."""
+def write_xpi(out, data, files, fonts_dir, fonts):
+    """The XPI with the manifest data, the licence, the files and the fonts."""
     os.makedirs(out, exist_ok=True)
     xpi = os.path.join(out, f"{NAME}-{data['version']}.xpi")
     with zipfile.ZipFile(xpi, "w") as z:
         add(z, "manifest.json", (json.dumps(data, indent=2) + "\n").encode())
         add(z, "LICENSE", read(path("..", "..", "LICENSE")))
         for f in files:
-            add(z, f, content(f))
+            add(z, f, read(path(f)))
         for f in fonts:
             add(z, "msgstyle/fonts/" + f, read(os.path.join(fonts_dir, f)), compress=not f.endswith(".woff2"))
     return xpi
 
 
-def build_space(args):
-    if args.default_server or args.library_folder or args.emoji_folder:
-        raise SystemExit("--space has no build settings: organisations set them with Thunderbird's policies")
-    data = manifest(args.update_url, SPACE_MANIFEST)
-    fonts_dir, fonts = emoji_fonts()
-    files = shipped_files(SPACE_FOLDERS, SPACE_EXTRA)
-    xpi = write_xpi(args.out, data, files, lambda f: read(path(f)), fonts_dir, fonts)
-    print(f"{xpi}: version {data['version']}, {len(files) + 2} files, {len(fonts)} fonts")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--default-server", default="")
-    parser.add_argument("--library-folder", default="")
-    parser.add_argument("--emoji-folder", default="")
     parser.add_argument("--update-url", default="")
     parser.add_argument("--out", default=path("dist"))
-    parser.add_argument("--space", action="store_true")
     args = parser.parse_args()
-    if args.space:
-        build_space(args)
-        return
-    config = config_module(args.default_server, args.library_folder, args.emoji_folder)
     data = manifest(args.update_url)
     fonts_dir, fonts = emoji_fonts()
     files = shipped_files()
-
-    def content(f):
-        return config.encode() if f == "modules/talkConfig.sys.mjs" else read(path(f))
-
-    xpi = write_xpi(args.out, data, files, content, fonts_dir, fonts)
+    xpi = write_xpi(args.out, data, files, fonts_dir, fonts)
     print(f"{xpi}: version {data['version']}, {len(files) + 2} files, {len(fonts)} fonts")
-    settings = {"server": args.default_server, "library": args.library_folder, "emoji": args.emoji_folder}
-    print("  organisation settings: " + ", ".join(f"{k} {v or '-'}" for k, v in settings.items()))
 
 
 if __name__ == "__main__":

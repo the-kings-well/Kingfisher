@@ -8,7 +8,6 @@
  * click and one key listener on the grid serve all of them (data-emoji).
  */
 import { loadEmoji, searchEmoji } from "../core/talkEmojiData.mjs";
-import { CUSTOM_EMOJI_PREF } from "../core/talkCustomEmoji.mjs";
 import { cell, hIn } from "./dom.mjs";
 import { customCells, customName, setEmojiFace } from "./customEmoji.mjs";
 import { recentEmoji } from "./recent.mjs";
@@ -211,8 +210,8 @@ export function emojiList(opts) {
     return s;
   };
 
-  // Custom emoji are not ready yet (CUSTOM_EMOJI_PREF): the emoji picker of the input card says so.
-  const soon = () => Boolean(onAdd) && !session.platform.prefs.bool(CUSTOM_EMOJI_PREF, false);
+  // Custom emoji are experimental: when the setting is off, the emoji picker of the input card says "Coming soon".
+  const soon = () => Boolean(onAdd) && !session.setting("customEmoji");
   const soonSection = () =>
     kit.section(CUSTOM, "Custom emoji", [hint("Coming soon: your own emoji, shared with your team.")]);
   const customOn = () => !!session.emoji?.available();

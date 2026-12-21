@@ -4,8 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RoomList, dropBefore, dropKind, sectionLabel } from "../core/talkRoomList.mjs";
 import { clock, settle } from "./lib/clock.mjs";
+import { FIN, lastText, office } from "./lib/office.mjs";
 import { newSession } from "./lib/session.mjs";
-import { fakeTalk, message, room } from "./lib/talk.mjs";
+import { fakeTalk, message, ocs, room } from "./lib/talk.mjs";
 
 const DAY = 86400;
 const now = () => Math.floor(Date.now() / 1000);
@@ -98,4 +99,27 @@ test("the list shows one-to-one rooms, the note to self and active rooms; a favo
   await session.setFavorite("Gr0upNew1", true);
   assert.equal(session.rooms.get("Gr0upNew1").isFavorite, true);
   assert.equal(talk.sent("/favorite").length, 1);
+});
+
+test("favourites: no request without a change; a refusal moves the room back and tells why", async () => {
+  const { session, talk, open } = await office();
+  const fin = await open(FIN);
+  await session.setFavorite(FIN, true);
+  assert.equal(await session.setFavorite(FIN, true), false, "no change");
+  assert.equal(talk.sent("/favorite").length, 1);
+  talk.route("DELETE", `/ocs/v2.php/apps/spreed/api/v4/room/${FIN}/favorite`, () => ocs(404));
+  assert.equal(await session.setFavorite(FIN, false), false);
+  assert.ok(session.rooms.get(FIN).isFavorite, "refused: still a favourite");
+  assert.match(lastText(fin), /Not removed from favourites/);
+  const other = await office({ features: [] });
+  assert.equal(await other.session.setFavorite(FIN, true), false, "not without the server feature");
+  assert.equal(other.talk.sent("/favorite").length, 0);
+});
+
+test("a broken saved state gives the default sort", () => {
+  for (const bad of [null, [1, 2], "text", { sort: "x", order: 7 }]) {
+    const list = new RoomList({ load: () => bad, save() {} });
+    assert.equal(list.sortModeOf(1), "recent");
+    assert.equal(list.sortModeOf(2), "name");
+  }
 });

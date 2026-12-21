@@ -1,6 +1,6 @@
 /*
  * The text of the input box, as in Teams: the box shows the formatting, Talk gets Markdown. markdownOf() reads the
- * box (a DOM tree) as Markdown. parseMarkdown() makes a tree from Markdown, which the box shows (talkUiRichBox).
+ * box (a DOM tree) as Markdown. parseMarkdown() makes a tree from Markdown, which the box shows (app/richbox.mjs).
  * Both use the same subset: bold, italic, strikethrough, code, code blocks (with a language), quotes, lists, links
  * and mentions. inlineShortcut(), blockShortcut() and fenceOf() find the Markdown that you type, so that the box
  * can format it at once. FORMATS and shortcutOf() are the formats of the format row and their shortcuts.
@@ -338,7 +338,7 @@ export function fenceOf(line) {
 
 /**
  * The formats of the format row: [title, kind, shortcut]. The kind is the command of the input box and the icon
- * (ui/icons/fmt-<kind>.svg). The shortcuts are the ones of Teams; Ctrl+K stays Thunderbird's search.
+ * (app/icons/fmt-<kind>.svg). The shortcuts are the ones of Teams; Ctrl+K stays Thunderbird's search.
  */
 export const FORMATS = [
   ["Bold", "bold", "Ctrl+B"],

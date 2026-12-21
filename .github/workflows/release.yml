@@ -44,7 +44,6 @@ jobs:
           TARGET=ci tools/dev.sh image
           prepare="addons/$ADDON/tools/prepare.sh"
           tools/dev.sh run sh -c "[ ! -x $prepare ] || $prepare"
-          # A generic build. Public releases never contain organisation settings (config.mk).
           tools/dev.sh run env GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
             python3 -I tools/release.py build "$ADDON" "$VERSION"
 

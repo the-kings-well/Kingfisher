@@ -724,7 +724,7 @@ class H(BaseHTTPRequestHandler):
                 {
                     "id": f"gy{i}",
                     "title": f"{q.get('q', '')} {i}",
-                    "images": {"fixed_width": {"url": f"https://127.0.0.1:8443/_test/giphy-media/gy{i}.gif"}},
+                    "images": {"fixed_width": {"url": f"https://media{i}.giphy.com/gy{i}.gif"}},
                 }
                 for i in range(3)
             ]

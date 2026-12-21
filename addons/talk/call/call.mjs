@@ -1,27 +1,26 @@
 /*
- * The call window. It finds its CallSession (talkCall) with ?session=id, joins the call and shows it.
+ * The call window. It finds its CallSession (core/talkCall.mjs) with ?session=id, joins the call and shows it.
  * 1. Join the conversation (a new session) and read the signaling settings.
  * 2. Device check (group calls, recording consent): camera preview, microphone level, consent checkbox.
- * 3. Camera and microphone. A chrome window gets them without a prompt; the camera is on only while it is in use.
- * 4. Join the call, then the WebRTC engine (talkCallEngine) connects to the others.
+ * 3. Camera and microphone. This page gets them without a prompt (experiments/media): you started or accepted the call.
+ *    The camera is on only while it is in use.
+ * 4. Join the call, then the WebRTC engine (core/talkCallEngine.mjs) connects to the others.
  * Closing the window leaves the call. Names from the server go into the page as text only.
  */
-const { CALL_TOPIC, callFlagsFor, sessionById } = ChromeUtils.importESModule(
-  "resource://nctalk/modules/talkCall.sys.mjs",
-);
-const { CallEngine, SpeakingMeter } = ChromeUtils.importESModule("resource://nctalk/modules/talkCallEngine.sys.mjs");
-const { fillAvatar } = ChromeUtils.importESModule("resource://nctalk/modules/talkUiCommon.sys.mjs");
-const { gridLayout, railWidth, stageKey } = ChromeUtils.importESModule("resource://nctalk/core/talkCallLayout.mjs");
+import { fillAvatar } from "../app/avatar.mjs";
+import { backgroundApp } from "../app/dom.mjs";
+import { callFlagsFor } from "../core/talkCall.mjs";
+import { CallEngine, SpeakingMeter } from "../core/talkCallEngine.mjs";
+import { gridLayout, railWidth, stageKey } from "../core/talkCallLayout.mjs";
 
-const PREF = {
-  audioInput: "extensions.nctalk.call.audioInput",
-  videoInput: "extensions.nctalk.call.videoInput",
-  audioOutput: "extensions.nctalk.call.audioOutput",
-};
+// The names of the saved devices in the preferences (background/platformWeb.mjs).
+const PREF = { audioInput: "call.audioInput", videoInput: "call.videoInput", audioOutput: "call.audioOutput" };
 const END_CLOSE_MS = 2500;
 
 const $ = id => document.getElementById(id);
-const session = sessionById(new URLSearchParams(location.search).get("session"));
+const { app } = await backgroundApp();
+const { prefs } = app.session.platform;
+const session = app.callSession(new URLSearchParams(location.search).get("session"));
 let engine = null;
 let meter = null;
 const localStream = new MediaStream();
@@ -29,7 +28,7 @@ let ended = false;
 const tiles = new Map(); // stream key -> tile element
 
 function pref(name) {
-  return Services.prefs.getStringPref(PREF[name], "");
+  return prefs.string(PREF[name], "");
 }
 
 function setStatus(text) {
@@ -212,7 +211,7 @@ function render() {
     muted.hidden = audioOn || item.roomType === "screen";
     tile.classList.toggle("no-video", !videoOn);
     if (!videoOn) {
-      fillAvatar(avatar, session.calls, who.actorType, who.actorId, who.name);
+      fillAvatar(avatar, session.calls.images, who.actorType, who.actorId, who.name);
     }
     if (item.stream && item.roomType === "video") {
       meter?.watch(item.key, item.stream);
@@ -285,7 +284,7 @@ async function toggleMic() {
   }
   updateControls();
   render();
-  Services.obs.notifyObservers(null, CALL_TOPIC, session.token); // the call bar in the main window
+  session.changed(); // the call bar in the Talk page
 }
 
 async function toggleCam() {
@@ -322,7 +321,7 @@ function flagsNow() {
 }
 
 async function changeDevice(kind, deviceId) {
-  Services.prefs.setStringPref(kind === "audio" ? PREF.audioInput : PREF.videoInput, deviceId);
+  prefs.setString(kind === "audio" ? PREF.audioInput : PREF.videoInput, deviceId);
   if (kind === "video" && !localStream.getVideoTracks().length) {
     return; // the camera is off: the choice is used when it goes on
   }
@@ -346,7 +345,7 @@ async function changeDevice(kind, deviceId) {
 }
 
 function changeOutput(deviceId) {
-  Services.prefs.setStringPref(PREF.audioOutput, deviceId);
+  prefs.setString(PREF.audioOutput, deviceId);
   for (const tile of tiles.values()) {
     const v = tile._parts.video;
     if (!v.muted && typeof v.setSinkId === "function") {
@@ -406,7 +405,11 @@ async function deviceCheck() {
 async function join() {
   const ability = session.ability;
   setStatus("Joining …");
+  await browser.kingfisherMedia.enable();
   await session.prepare();
+  if (ended) {
+    return;
+  }
   if (!session.mode) {
     finish("The signaling server of this Nextcloud is not usable (it must use https).");
     return;
@@ -440,7 +443,7 @@ async function join() {
     localStream,
     flags: session.flags,
     nick: session.calls.myName || "",
-    log: msg => session.log(msg),
+    log: (msg, e) => session.log(msg, e),
   });
   engine.audioOn = hasAudio && localStream.getAudioTracks()[0].enabled;
   engine.on("streams", render);
@@ -478,7 +481,6 @@ function setup() {
     window.close();
     return;
   }
-  session.window = window;
   session.controls = {
     toggleMic,
     hangUp: () => finish(""),
@@ -509,9 +511,9 @@ function setup() {
   });
   // Also when the grid changes size without a window resize (device check closed, panel, status line).
   new ResizeObserver(layout).observe($("grid"));
-  window.addEventListener("unload", () => finish(""));
+  window.addEventListener("pagehide", () => finish(""));
   join().catch(e => {
-    session.log(`join failed: ${e.kind || e.name} ${e.status || ""}`);
+    session.log("join failed", e);
     finish(e.kind ? e.message : "Joining the call failed.");
   });
 }

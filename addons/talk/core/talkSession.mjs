@@ -5,7 +5,7 @@
  * - settings.get(name): the value of an option (the organisation value where there is one). The login is
  *   "server", "user" and "password".
  * - store: {load(), save(text)}, the saved state of the sync.
- * - platform: the platform object (see modules/platformChrome.sys.mjs and background/platformWeb.mjs).
+ * - platform: the platform object (background/platformWeb.mjs).
  * - emojiData(): the emoji data (core/talkEmojiData.mjs), for the :shortcodes:.
  *
  * The conversations that the Talk page opens (core/talkConversation.mjs) get the messages of their room. Their
@@ -17,8 +17,8 @@
  * - state (state): "offline", "connecting", "connected" or "error". session.error is {kind, message} then.
  * - rooms (): the room list changed (also a title, a favourite, a read marker, the order or a thread).
  * - alert (alert): a new message for you (core/talkAlerts.mjs newMessageAlert).
- * - notifications (list): the Nextcloud notifications of a push.
  * - own-status (): your Nextcloud status changed.
+ * - calls (token): the call state of a room changed (a call, the ringing, your microphone in the call).
  * - participants (token): the participant list of a group room changed (participantsOf).
  */
 import { ROOM_TYPE as T, TOKEN_RE, TalkError, normalizeServer } from "./talkApi.mjs";
@@ -26,6 +26,7 @@ import { TalkClient } from "./talkClient.mjs";
 import { TalkSync, isOneToOne, isThreadReply, lastIdOf, sameId } from "./talkSync.mjs";
 import { Conversation } from "./talkConversation.mjs";
 import { Emitter } from "./talkEmitter.mjs";
+import { CallService } from "./talkCall.mjs";
 import { MIN_CHARS, directRoomOf, suggestions } from "./talkJoin.mjs";
 import * as fmt from "./talkFormat.mjs";
 import { EventService } from "./talkEvents.mjs";
@@ -70,6 +71,8 @@ export class TalkSession extends Emitter {
   push;
   /** The sync lives as long as the session. */
   sync;
+  /** The calls live as long as the session: a call goes on through a reconnect. */
+  calls;
 
   #settings;
   #platform;
@@ -114,6 +117,13 @@ export class TalkSession extends Emitter {
     this.sync.on("participants", (token, list) => this.#setAudience(token, list));
     this.sync.on("tick", () => this.userStatus?.tick());
     this.sync.on("error", e => this.#fail(e));
+    this.calls = new CallService({
+      rooms: token => this.rooms.get(token),
+      sendMode: () => this.#settings.get("sendMode"),
+      platform,
+      log: log.child("call"),
+      onChange: token => this.emit("calls", token),
+    });
   }
 
   /** token -> room data of the last room list. */
@@ -310,15 +320,19 @@ export class TalkSession extends Emitter {
    * Only a room without a known real message uses the time of its last system message, else lastActivity.
    */
   activityOf(room) {
-    const last = room?.lastMessage && !Array.isArray(room.lastMessage) ? room.lastMessage : null;
+    return this.#messageTime(room) || Number(room?.lastMessage?.timestamp) || room?.lastActivity || 0;
+  }
+
+  /** The time (s) of the newest known real message of a room, or 0. */
+  #messageTime(room) {
+    const last = room.lastMessage;
     const listed = last && !last.systemMessage ? Number(last.timestamp) || 0 : 0;
-    const known = Math.max(listed, this.#msgTimes.get(room.token) || 0, this.sync.msgTime(room.token));
-    return known || Number(last?.timestamp) || room?.lastActivity || 0;
+    return Math.max(listed, this.#msgTimes.get(room.token) || 0, this.sync.msgTime(room.token));
   }
 
   /** A message in a room: if it is newer than the known messages, the room moves in the "recent" order. */
   noteActivity(token, time) {
-    if (!time || time <= this.activityOf(this.rooms.get(token) || { token })) {
+    if (!time || time <= this.#messageTime(this.rooms.get(token) || { token })) {
       return;
     }
     this.#msgTimes.set(token, time);
@@ -629,6 +643,7 @@ export class TalkSession extends Emitter {
     this.#wanted = false;
     this.#platform.clearTimeout(this.#retryTimer);
     this.#retryTimer = null;
+    this.calls.stop(true);
     this.#stop();
     this.error = null;
     this.#setState("offline");
@@ -690,8 +705,8 @@ export class TalkSession extends Emitter {
     this.emoji = new EmojiService({
       client,
       myId,
+      enabled: () => Boolean(this.#settings.get("customEmoji")),
       folder: () => this.#settings.get("emojiFolder"),
-      prefs,
       media,
       shortcodes: () => this.shortcodes,
       log,
@@ -715,6 +730,14 @@ export class TalkSession extends Emitter {
       room: token => this.rooms.get(token),
       localImage: file => this.files.localImage(file),
       onRoomAvatar: () => {},
+    });
+    this.calls.connected({
+      client,
+      config: spreed.config?.call,
+      myId,
+      myName: this.myName,
+      images: this.images,
+      signal,
     });
     this.userStatus = new StatusService({
       client,
@@ -770,7 +793,7 @@ export class TalkSession extends Emitter {
       platform: this.#platform,
       log,
       onNews: (tokens, opts) => this.sync.tickNow(tokens, opts),
-      onNotifications: list => this.emit("notifications", list),
+      onNotifications: list => this.calls.ringFromNotifications(list),
     });
     this.push.start();
   }
@@ -813,6 +836,7 @@ export class TalkSession extends Emitter {
 
   #stop() {
     this.push?.stop();
+    this.calls.stop(false);
     this.userStatus?.stop();
     this.sync.stop();
     this.#abort?.abort();
@@ -845,6 +869,7 @@ export class TalkSession extends Emitter {
    */
   #onRoom(room, initial) {
     this.#convsOf(room.token).forEach(c => c.applyRoom(room));
+    this.calls.roomUpdate(room);
     if (initial && !isOneToOne(room.type) && this.#listed(room)) {
       this.sync.refreshParticipants(room.token); // the list shows "· 5 people"
     }

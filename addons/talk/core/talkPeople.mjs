@@ -1,6 +1,5 @@
 /*
- * The participants of a group as the participants pane shows them, for both versions (modules/talkAccount.sys.mjs,
- * app/pane.mjs): the names, the order and the Nextcloud status. The list comes from TalkSync.participantsOf().
+ * The participants of a group as the participants pane shows them (app/pane.mjs): the names, the order and the Nextcloud status. The list comes from TalkSync.participantsOf().
  */
 import { stripBidi } from "./talkFormat.mjs";
 

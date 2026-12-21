@@ -15,22 +15,12 @@ import { ROOM_TYPE as T } from "../core/talkApi.mjs";
 import { SORT_MODES, dropBefore, dropKind, rankOf, sectionLabel } from "../core/talkRoomList.mjs";
 import { roomName } from "../core/talkMessageTree.mjs";
 import { presenceTitle } from "../core/talkStatus.mjs";
+import { initials } from "./avatar.mjs";
 import { h } from "./dom.mjs";
 
 const PRESENCE = { online: "online", away: "away", busy: "busy", dnd: "dnd" };
 const DIRECT = new Set([T.ONE_TO_ONE, T.FORMER_ONE_TO_ONE]);
 const MIME = "application/x-kingfisher-room";
-
-/** "AE" for "Alex Example", "PR" for "Project". */
-export function initials(name) {
-  const words = String(name || "?")
-    .replace(/[^\p{L}\p{N}\s]/gu, " ")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2);
-  return letters.toUpperCase();
-}
 
 const kindOf = room => (room.type === T.NOTE_TO_SELF ? "note" : DIRECT.has(room.type) ? "direct" : "group");
 
@@ -152,6 +142,7 @@ export class ConversationList {
     const selected = room.token === this.#selected;
     row.classList.toggle("unread", unread > 0);
     row.classList.toggle("selected", selected);
+    row.classList.toggle("call", !!room.hasCall);
     row.setAttribute("aria-selected", String(selected));
     row.dataset.rank = rankOf(room);
     this.#names(row, room, unread);

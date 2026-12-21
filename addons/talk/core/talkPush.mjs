@@ -2,8 +2,8 @@
  * Instant news from the server: Nextcloud's notify_push (the "Client Push" app, the push that the Nextcloud desktop
  * client uses). Talk makes a notification for a message in a one-to-one chat, a mention, a reply or a reaction to
  * you; notify_push then sends "notify_notification" over a websocket. The add-on reads the newest notifications to
- * find the conversations, and checks them at once (onNews: TalkAccount._tickNow) instead of at the next poll tick.
- * PushService: one for each connection of an account (TalkAccount.push).
+ * find the conversations, and checks them at once (onNews: TalkSync.tickNow) instead of at the next poll tick.
+ * PushService: one for each connection of an account (TalkSession.push).
  *
  * The websocket goes only to the server of the account (same host, wss). Its first two messages are the login name
  * and the app password, as notify_push wants them. Without notify_push on the server the add-on polls as before.

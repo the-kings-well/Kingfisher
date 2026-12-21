@@ -12,7 +12,6 @@ user_pref("toolkit.telemetry.enabled", false);
 user_pref("extensions.autoDisableScopes", 0);
 user_pref("extensions.startupScanScopes", 15);
 user_pref("xpinstall.signatures.required", false);
-user_pref("messenger.startup.action", 0);
 user_pref("mail.rights.version", 1);
 user_pref("mailnews.auto_config_url", "");
 user_pref("network.connectivity-service.enabled", false);

@@ -1,9 +1,8 @@
-// Calls: the call rules, ringing in the account, the call bar, the session requests, the signaling transports
+// Calls: the call rules, ringing, a call from its start to its end, the call bar, the session requests, the signaling transports
 // (internal and the high-performance backend), the call engine with fake WebRTC, and the call window layout.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CAROL, FIN, office } from "./lib/office.mjs";
-import { windows } from "./lib/globals.mjs";
+import { CAROL, FIN, NOTE, office } from "./lib/office.mjs";
 import { clock, settle } from "./lib/clock.mjs";
 import { fakeTalk } from "./lib/talk.mjs";
 import { CookieJar, TalkApi, TalkError } from "../core/talkApi.mjs";
@@ -11,14 +10,14 @@ import {
   PERMISSIONS,
   RING_MS,
   callAbility,
+  callBarState,
   callFlagsFor,
   callNotifications,
   needsConsent,
-  ringById,
   ringKey,
   shouldRing,
-} from "../modules/talkCall.sys.mjs";
-import { CallEngine, acceptOffer, connectAction, hasStreams, nickOf } from "../modules/talkCallEngine.sys.mjs";
+} from "../core/talkCall.mjs";
+import { CallEngine, acceptOffer, connectAction, hasStreams, nickOf } from "../core/talkCallEngine.mjs";
 import {
   ExternalSignaling,
   InternalSignaling,
@@ -29,9 +28,8 @@ import {
   participantOf,
   signalingFor,
   signalingModeOf,
-} from "../modules/talkCallSignaling.sys.mjs";
+} from "../core/talkCallSignaling.mjs";
 import { gridLayout, railWidth, stageKey } from "../core/talkCallLayout.mjs";
-import { callBarState } from "../modules/talkUiCall.sys.mjs";
 
 // Values that must never go into a log line.
 const TEST_TICKET = "tkt-aaaa";
@@ -39,7 +37,7 @@ const SDP = "v=0\r\no=- 4611 2 IN IP4 127.0.0.1\r\n";
 const ME = "session-me-AAAA";
 const BOB = "session-bob-BBBB";
 const logs = [];
-const log = m => logs.push(String(m));
+const log = (m, e) => logs.push(`${m} ${e?.message ?? ""}`);
 
 // --- the signaling settings
 
@@ -180,7 +178,7 @@ test("ring only for a new call with a notification, not joined, not declined, no
   assert.ok(!ring({ room: { ...calling, hasCall: false } }), "no call");
 });
 
-// --- ringing in the account: the room list and the notifications of the fake server
+// --- ringing: the room list and the notifications of the fake server
 
 const NOTIFICATIONS = "/ocs/v2.php/apps/notifications/api/v2/notifications";
 const callNote = (talk, token) =>
@@ -192,29 +190,29 @@ const callNote = (talk, token) =>
   });
 const startCall = (talk, token, extra = {}) =>
   talk.update(token, { hasCall: true, callStartTime: Math.floor(Date.now() / 1000), ...extra });
-const ringWindows = () => windows.filter(w => w.url.startsWith("chrome://nctalkcall/content/ring.html"));
+const ringWindows = platform => platform.windows.filter(w => w.page.startsWith("call/ring.html"));
 const checks = (talk, from = 0) => talk.requests.slice(from).filter(r => r.path === NOTIFICATIONS).length;
 const ringOffice = options => office({ call: { enabled: true }, options });
 const tick = () => clock.advance(10000 + 300); // the room list, then the ring check
 
 test("a new call rings when Talk made a call notification for it", async () => {
-  const { talk, acc } = await ringOffice();
+  const { talk, session, platform } = await ringOffice();
   callNote(talk, CAROL);
   startCall(talk, CAROL);
   await tick();
-  assert.ok(acc.calls.isRinging(CAROL));
-  assert.equal(ringWindows().length, 1, "one ring window");
-  assert.equal(ringWindows()[0].closed, false);
+  assert.ok(session.calls.isRinging(CAROL));
+  assert.equal(ringWindows(platform).length, 1, "one ring window");
+  assert.equal(ringWindows(platform)[0].closed, false);
 });
 
 test("a new call without a call notification does not ring", async () => {
-  const { talk, acc } = await ringOffice();
+  const { talk, session, platform } = await ringOffice();
   const from = talk.requests.length;
   startCall(talk, CAROL);
   await tick();
   assert.equal(checks(talk, from), 1, "the notifications are read");
-  assert.ok(!acc.calls.isRinging(CAROL));
-  assert.equal(ringWindows().length, 0);
+  assert.ok(!session.calls.isRinging(CAROL));
+  assert.equal(ringWindows(platform).length, 0);
 });
 
 test("the notifications are read once per call; again for the next call between two room lists", async () => {
@@ -232,71 +230,122 @@ test("the notifications are read once per call; again for the next call between 
 });
 
 test("the ring stops when I join the call on another device", async () => {
-  const { talk, acc } = await ringOffice();
+  const { talk, session, platform } = await ringOffice();
   callNote(talk, CAROL);
   startCall(talk, CAROL);
   await tick();
   talk.update(CAROL, { participantFlags: 1 });
   await tick();
-  assert.ok(!acc.calls.isRinging(CAROL));
-  assert.ok(ringWindows()[0].closed, "the ring window closes");
+  assert.ok(!session.calls.isRinging(CAROL));
+  assert.ok(ringWindows(platform)[0].closed, "the ring window closes");
 });
 
 test("the ring stops when the call ends", async () => {
-  const { talk, acc } = await ringOffice();
+  const { talk, session, platform } = await ringOffice();
   callNote(talk, CAROL);
   startCall(talk, CAROL);
   await tick();
   talk.update(CAROL, { hasCall: false });
   await tick();
-  assert.ok(!acc.calls.isRinging(CAROL));
-  assert.ok(ringWindows()[0].closed);
+  assert.ok(!session.calls.isRinging(CAROL));
+  assert.ok(ringWindows(platform)[0].closed);
 });
 
 test("the ring stops at the latest 45 s after the call started; decline stops it at once", async () => {
-  const { talk, acc } = await ringOffice();
+  const { talk, session, platform } = await ringOffice();
   callNote(talk, CAROL);
   callNote(talk, FIN);
   startCall(talk, CAROL);
   startCall(talk, FIN);
   await tick();
-  assert.ok(acc.calls.isRinging(CAROL) && acc.calls.isRinging(FIN));
-  const finWindow = ringWindows().find(w => ringById(new URL(w.url).searchParams.get("ring"))?.token === FIN);
-  ringById(new URL(finWindow.url).searchParams.get("ring")).decline();
-  assert.ok(!acc.calls.isRinging(FIN), "declined");
+  assert.ok(session.calls.isRinging(CAROL) && session.calls.isRinging(FIN));
+  const ring = [...session.calls.rings.values()].find(x => x.token === FIN);
+  const finWindow = ringWindows(platform).find(w => w.page.endsWith(`ring=${ring.id}`));
+  ring.decline();
+  assert.ok(!session.calls.isRinging(FIN), "declined");
   assert.ok(finWindow.closed);
   await clock.advance(RING_MS);
-  assert.ok(!acc.calls.isRinging(CAROL), "after 45 s");
+  assert.ok(!session.calls.isRinging(CAROL), "after 45 s");
 });
 
 test("a check for a new call rings only for that room", async () => {
-  const { talk, acc } = await ringOffice();
+  const { talk, session } = await ringOffice();
   startCall(talk, FIN); // no notification yet
   await tick();
   callNote(talk, FIN);
   callNote(talk, CAROL);
   startCall(talk, CAROL);
   await tick();
-  assert.ok(acc.calls.isRinging(CAROL));
-  assert.ok(!acc.calls.isRinging(FIN), "the call of the other room is not new");
+  assert.ok(session.calls.isRinging(CAROL));
+  assert.ok(!session.calls.isRinging(FIN), "the call of the other room is not new");
 });
 
 test("no ring when the user may not join the call, or in safe mode", async () => {
   {
-    const { talk, acc } = await ringOffice();
+    const { talk, session, platform } = await ringOffice();
     callNote(talk, CAROL);
     startCall(talk, CAROL, { permissions: 1 });
     await tick();
-    assert.ok(!acc.calls.isRinging(CAROL), "may not join");
+    assert.ok(!session.calls.isRinging(CAROL), "may not join");
+    assert.equal(ringWindows(platform).length, 0);
   }
   {
-    const { talk, acc } = await ringOffice({ sendMode: "note-to-self" });
+    const { talk, session, platform } = await ringOffice({ sendMode: "note-to-self" });
     callNote(talk, CAROL);
     startCall(talk, CAROL);
     await tick();
-    assert.ok(!acc.calls.isRinging(CAROL), "safe mode");
+    assert.ok(!session.calls.isRinging(CAROL), "safe mode");
+    assert.equal(ringWindows(platform).length, 0);
   }
-  assert.equal(ringWindows().length, 0);
+});
+
+test("closing the ring window declines the call; accepting opens the call window", async () => {
+  const { talk, session, platform } = await ringOffice();
+  callNote(talk, CAROL);
+  startCall(talk, CAROL);
+  await tick();
+  ringWindows(platform)[0].close();
+  assert.ok(!session.calls.isRinging(CAROL));
+  talk.update(CAROL, { lastActivity: 7 });
+  await tick();
+  assert.ok(!session.calls.isRinging(CAROL), "declined: the same call does not ring again");
+  startCall(talk, CAROL, { callStartTime: Math.floor(Date.now() / 1000) + 1 });
+  await tick();
+  [...session.calls.rings.values()][0].accept({ video: true });
+  await settle();
+  const call = [...session.calls.sessions.values()][0];
+  assert.equal(call.token, CAROL);
+  assert.ok(call.video, "with the camera");
+  assert.equal(platform.windows.at(-1).page, `call/call.html?session=${call.id}`);
+  assert.ok(ringWindows(platform)[1].closed);
+});
+
+test("one call at a time: the same room shows its window; another room asks first", async () => {
+  const { session, platform } = await ringOffice();
+  const { calls } = session;
+  const first = await calls.start(CAROL);
+  assert.equal(await calls.start(CAROL), first, "the call of this room");
+  assert.equal(platform.windows.length, 1);
+  assert.equal(platform.windows[0].focused, 1, "its window comes to the front");
+  assert.equal(await calls.start(FIN, { confirm: async () => false }), null, "Cancel: you stay in the call");
+  assert.ok(!platform.windows[0].closed);
+  const second = await calls.start(FIN, { confirm: async () => true });
+  assert.equal(second.token, FIN);
+  assert.ok(platform.windows[0].closed, "the other call ends");
+  assert.deepEqual([...calls.sessions.values()], [second]);
+  await assert.rejects(calls.start(NOTE), /You may not start/, "no calls in the note to self");
+});
+
+test("a new connection keeps the call; Disconnect leaves it", async () => {
+  const { session, platform } = await ringOffice();
+  await session.calls.start(CAROL);
+  session.connect();
+  await settle(30);
+  assert.ok(session.connected);
+  assert.equal(session.calls.sessions.size, 1);
+  session.disconnect();
+  assert.equal(session.calls.sessions.size, 0);
+  assert.ok(platform.windows[0].closed);
 });
 
 // --- the call bar
@@ -406,7 +455,7 @@ test("internal signaling: poll and send through the call requests; early message
       sent.push(messages);
     },
   };
-  const sig = new InternalSignaling({ requests, log });
+  const sig = new InternalSignaling({ requests, log, timers: clock });
   const people = [];
   sig.on("participants", list => people.push(list));
   await sig.connect();
@@ -449,7 +498,7 @@ test("internal signaling: 409 ends the call as a duplicate session, 404 and 400 
         throw new TalkError("client", status, "x");
       },
     };
-    const sig = new InternalSignaling({ requests, log });
+    const sig = new InternalSignaling({ requests, log, timers: clock });
     const ended = [];
     sig.on("ended", r => ended.push(r));
     await sig.joinRoom(ME);
@@ -498,6 +547,7 @@ async function hpb() {
     server: "https://cloud.example",
     token: "abcd1234",
     WebSocket: FakeWS,
+    timers: clock,
     refreshSettings: async () => ({ ...hpbSettings, helloAuthParams: { "2.0": { token: "jwt-bbbb" } } }),
     log,
   });
@@ -619,6 +669,7 @@ test("hpb: hello v1 with the ticket when the server has no hello v2", async () =
     server: "https://cloud.example",
     token: "abcd1234",
     WebSocket: FakeWS,
+    timers: clock,
     log,
   });
   sig.connect().catch(() => {});

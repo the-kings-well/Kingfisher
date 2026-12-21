@@ -8,9 +8,7 @@
  */
 const LIST_URL = new URL("../data/noto-stickers.json", import.meta.url);
 /** The user accepted that Google sees the IP address. */
-export const GOOGLE_STICKERS_PREF = "extensions.nctalk.stickers.google";
-// Test runs only (e2e profile): the fake server instead of Google.
-const BASE_PREF = "extensions.nctalk.test.stickerBase";
+export const GOOGLE_STICKERS_PREF = "stickers.google";
 const BASE = "https://fonts.gstatic.com/s/e/notoemoji/latest";
 const CP_RE = /^[0-9a-f]{4,6}(_[0-9a-f]{4,6})*$/;
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -58,14 +56,9 @@ export class StickerService {
     this.#prefs.setBool(GOOGLE_STICKERS_PREF, value);
   }
 
-  #base() {
-    return this.#prefs.string(BASE_PREF, "") || BASE;
-  }
-
-  /** The host pattern of the stickers, for the permission of the add-on (a match pattern has no port). */
+  /** The host pattern of the stickers, for the permission of the add-on. */
   get origin() {
-    const url = new URL(this.#base());
-    return `${url.protocol}//${url.hostname}/*`;
+    return `${new URL(BASE).origin}/*`;
   }
 
   #load(cp) {
@@ -75,7 +68,7 @@ export class StickerService {
     if (!this.on) {
       return Promise.reject(new Error("stickers from Google are off"));
     }
-    return this.#media.fetchPublic(`${this.#base()}/${cp}/512.webp`, MAX_BYTES);
+    return this.#media.fetchPublic(`${BASE}/${cp}/512.webp`, MAX_BYTES);
   }
 
   /** The URL of the animated sticker (image cache). Only after consent. */

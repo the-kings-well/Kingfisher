@@ -1,4 +1,4 @@
-// "New conversation" of the Space version: the suggestions and the room of a pick (core/talkJoin.mjs, TalkSession).
+// "New conversation": the suggestions and the room of a pick (core/talkJoin.mjs, TalkSession).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { clock, settle } from "./lib/clock.mjs";

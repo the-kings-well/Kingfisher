@@ -2,7 +2,7 @@
  * Your files on the server: attachments (private folder, privacy check, no overwrite), the shares into a room, the
  * pictures that you sent (kept in memory), and the sticker/GIF library. The names and checks of the files that you
  * paste or drop into the input card.
- * FileService: one for each connection of an account (TalkAccount.files).
+ * FileService: one for each connection of an account (TalkSession.files).
  */
 import { TalkError, davPath } from "./talkApi.mjs";
 import { MEDIA_MAX } from "./talkImages.mjs";
@@ -119,7 +119,7 @@ export const LIBRARY_TTL = 2 * 60 * 1000;
 const LOCAL_MAX = 8; // pictures that you sent, kept in memory: the chat shows them without a download
 const PICTURE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 
-/** The library folder of the setting gifFolder, without slashes at the ends. "" when none is set. */
+/** The library folder of the setting, without slashes at the ends. "" when none is set. */
 export function libraryFolderOf(setting) {
   const f = String(setting || "").replace(/^\/+|\/+$/g, "");
   if (f.split("/").some(s => s === "." || s === "..")) {

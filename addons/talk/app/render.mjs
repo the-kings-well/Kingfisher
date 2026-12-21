@@ -1,6 +1,6 @@
 /*
  * DOM nodes from the message trees of core/talkMessageTree.mjs. Text goes in as text nodes only. The elements and
- * classes are those of the message view of the Chat tab, so that msgstyle/main.css applies.
+ * classes are those of msgstyle/main.css.
  */
 const ELEMENTS = {
   b: ["b"],

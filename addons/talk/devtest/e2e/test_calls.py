@@ -1,6 +1,7 @@
-"""Calls: ringing, and real WebRTC calls between the test account ("me") and a second login ("alex").
+"""Calls: ringing, and real WebRTC calls between the test account ("me") and a second login
+("alex").
 
-The "alex" side is a second call window with its own CallSession and login, opened by the test. Both sides run the
+The "alex" side is a second call window with its own CallService and login, opened by the test. Both sides run the
 real call engine; media are the fake camera and microphone, on 127.0.0.1. The fake server runs the signaling (built-in
 or a fake High Performance Backend, see devtest/mockcall.py).
 """
@@ -11,315 +12,350 @@ import os
 import time
 
 import pytest
-from conftest import ADDON, E2E
-from lab import poll
+from common import open_chat
+from conftest import E2E
+from lab import ADDON, poll
+from space import APP
 
-HOSTILE = os.path.join(ADDON, "tests")
+DM = "DmAlexx"  # the one-to-one room of "me" and "alex"
+CALL = "/call/call.html"
+RING = "/call/ring.html"
+PUSH = {"raw": "notify_notification"}  # the add-on reads the room list now, not in 10 s
 
-# The one-to-one room of "me" and "alex", and helpers for the call windows.
-CALL = """
-const C = ChromeUtils.importESModule("resource://nctalk/modules/talkCall.sys.mjs");
-const dm = [...acc.rooms.values()].find(r => r.type === 1 && r.name === "alex").token;
-const callWindows = () => [...Services.wm.getEnumerator(null)].filter(w => w.location?.href.startsWith("chrome://nctalkcall/content/call.html"));
-const ringWindows = () => [...Services.wm.getEnumerator(null)].filter(w => w.location?.href.startsWith("chrome://nctalkcall/content/ring.html"));
-const stateOf = w => (w.nctalkCallState ? w.nctalkCallState() : null);
-"""
-
-# A call window for "alex": a CallSession with alex's login, as the account would make it.
+# A call window for "alex": a CallSession with alex's login. The classes come from the objects of the add-on. The call
+# page finds the session through app.callSession(). args: video, width, height.
 ALEX = """
-const [token, video] = args;
-const { TalkClient } = ChromeUtils.importESModule("resource://nctalk/core/talkClient.mjs");
-const { platform } = ChromeUtils.importESModule("resource://nctalk/modules/platformChrome.sys.mjs");
-const client = new TalkClient({
-  server: acc._server,
-  user: "alex",
-  password: "test-password-not-real",
-  sessionFetch: platform.sessionFetch,
-});
-const fake = {
-  client,
-  server: client.server,
-  config: {},
-  myName: "Alex Example",
-  myId: "alex",
-  images: { userAvatar: () => Promise.reject(new Error("no avatar in this test")) },
-  room: t => (t === token ? acc.rooms.get(token) : null),
-  ability: () => ({ start: true, join: true, audio: true, video: true, reason: "" }),
-  log() {},
-  stopRing() {},
-};
-const s = new C.CallSession(fake, token, { video });
-s.window = Services.ww.openWindow(null, "chrome://nctalkcall/content/call.html?session=" + s.id, "alex-" + s.id,
-  "chrome,dialog=no,width=640,height=400", null);
-resolve(s.id);
+const [token, video, width, height] = args;
+const mine = app.session.calls;
+const client = new app.session.client.constructor({ server: mine.server, user: "alex", password: "test-password-not-real",
+  sessionFetch: app.session.platform.sessionFetch });
+const calls = new mine.constructor({ rooms: t => app.session.rooms.get(t), sendMode: () => "all",
+  platform: { ...app.session.platform, openWindow: o => app.session.platform.openWindow({ ...o, width, height }) },
+  log: app.session.log });
+calls.connected({ client, config: {}, myId: "alex", myName: "Alex Example", images: null, signal: null });
+calls.ability = () => ({ start: true, join: true, audio: true, video: true, reason: "" });
+if (!app.testSessions) {
+  app.testSessions = new w.Map();
+  const own = app.callSession;
+  app.callSession = id => app.testSessions.get(Number(id)) || own(id);
+}
+const start = calls.sessions.set.bind(calls.sessions);
+calls.sessions.set = (id, s) => { app.testSessions.set(id, s); return start(id, s); };
+const s = await calls.start(token, { video });
+return s.id;
 """
 
-STATES = """
-resolve(callWindows().map(w => ({ alex: w.name.startsWith("alex-"), ...stateOf(w) })));
-"""
-
-CLOSE_ALL = """
-for (const w of [...callWindows(), ...ringWindows()]) w.close();
-await poll(() => !callWindows().length && !ringWindows().length);
-resolve(callWindows().length + ringWindows().length);
+STATE = "return w.nctalkCallState ? w.nctalkCallState() : null;"
+UP = """
+const s = w.nctalkCallState?.();
+return s && s.joined && s.remoteVideo >= 1 && s.peers.some(p => ["connected", "completed"].includes(p.state)) ? s : null;
 """
 
 
-CONNECTED = """
-const states = callWindows().map(w => ({ alex: w.name.startsWith("alex-"), ...stateOf(w) }));
-const up = s => s.joined && s.remoteVideo >= 1 && s.peers.some(p => p.state === "connected" || p.state === "completed");
-resolve(states.length === 2 && states.every(up) ? states : null);
-"""
+def in_call(tb):
+    """user -> call flags of the people in the call, from the fake server."""
+    return {c["user"]: c["inCall"] for c in tb.session.server(f"/_test/call?token={DM}")}
 
 
-def wait_connected(tb, seconds=40):
-    """Both call windows in the call, with a connected peer and a remote video track."""
-    states = tb.wait(CALL + CONNECTED, seconds=seconds)
-    if not states:
-        raise AssertionError(f"not connected: {tb.js(CALL + STATES)}")
+def start_call(tb, video=True):
+    """A click on the call button of the conversation. Returns the page of the call window (for tb.page)."""
+    open_chat(tb, DM)
+    tb.click(APP, f'#callBar [data-action="{"video" if video else "audio"}"]')
+    return my_window(tb)
+
+
+def my_window(tb):
+    """The call window of "me"."""
+    sid = tb.wait(APP, "return [...app.session.calls.sessions.keys()][0];")
+    return f"{CALL}?session={sid}"
+
+
+def alex_joins(tb, video=True, width=640, height=400):
+    sid = tb.page(APP, ALEX, DM, video, width, height)
+    return f"{CALL}?session={sid}"
+
+
+def wait_connected(tb, *windows):
+    """The call windows are in the call, with a connected peer and a remote video track."""
+    states = [tb.wait(w, UP, seconds=20) for w in windows]
+    if not all(states):
+        raise AssertionError(f"not connected: {[tb.page(w, STATE) for w in windows]}")
     return states
+
+
+def ring(tb):
+    """alex calls. Returns the texts of the ring window."""
+    tb.session.server("/_test/ring", {"token": DM, "actor": "alex"})
+    shown = tb.wait(
+        RING, "return w.document.body.dataset.ready && [$('#ring-name').textContent, $('#ring-text').textContent];"
+    )
+    assert shown, "no ring"
+    return shown
+
+
+def no_ring(tb):
+    return poll(lambda: not tb.popups(RING), 10) and not tb.page(
+        APP, "return app.session.calls.isRinging(args[0]);", DM
+    )
+
+
+def end_all(tb):
+    """Close the call windows, end the call on the server, and wait until the add-on knows it."""
+    tb.page(
+        APP,
+        "for (const s of [...app.session.calls.sessions.values(), ...(app.testSessions?.values() || [])]) {"
+        " s.window?.close(); await s.leave(); } app.testSessions?.clear(); app.session.calls.stopRing(args[0]);",
+        DM,
+    )
+    assert poll(lambda: not tb.popups("/call/"), 10), tb.popups()
+    tb.session.server("/_test/endcall", {"token": DM})
+    tb.session.server("/_test/push", PUSH)
+    assert tb.wait(APP, "return !app.session.rooms.get(args[0]).hasCall && !app.session.calls.active;", DM)
 
 
 @pytest.fixture
 def no_calls(tb):
     yield
-    tb.js(CALL + CLOSE_ALL)
-    dm = tb.js(CALL + "resolve(dm);")
-    tb.server("/_test/endcall", {"token": dm})
-    tb.server("/_test/signaling-mode", {"mode": "internal"})
-    tb.server("/_test/push", {"raw": "notify_notification"})  # the room list now: the next test starts clean
-    assert tb.wait(CALL + "resolve(!acc.rooms.get(dm).hasCall && !C.activeCall());", seconds=20)
+    end_all(tb)
+    tb.session.server("/_test/signaling-mode", {"mode": "internal"})
 
 
 @pytest.mark.parametrize("mode", ["internal", "hpb", "hpb-mcu"])
 def test_video_call_between_two_logins(tb, no_calls, mode):
-    tb.server("/_test/signaling-mode", {"mode": mode})
-    dm = tb.js(CALL + "resolve(dm);")
-    tb.js(CALL + "acc.calls.start(dm, { video: true }); resolve(true);")
-    tb.js(CALL + ALEX, dm, True)
-    states = wait_connected(tb)
+    tb.session.server("/_test/signaling-mode", {"mode": mode})
+    mine = start_call(tb)
+    states = wait_connected(tb, mine, alex_joins(tb))
     expect = "internal" if mode == "internal" else "external"
     assert all(s["mode"] == expect for s in states), states
     assert all(s["mcu"] == (mode == "hpb-mcu") for s in states), states
     if mode == "hpb-mcu":
-        kinds = sorted(p["kind"] for p in states[0]["peers"])
-        assert kinds == ["publisher", "subscriber"], states
-    who = {c["user"]: c["inCall"] for c in tb.server(f"/_test/call?token={dm}")}
-    assert who == {"me": 7, "alex": 7}, who
+        assert sorted(p["kind"] for p in states[0]["peers"]) == ["publisher", "subscriber"], states
+    assert in_call(tb) == {"me": 7, "alex": 7}
+    # The remote picture runs, and its sound is not blocked (Gecko's autoplay rule).
+    playing = "const v = $('.tile:not(.local) video'); return v && !v.paused && !v.muted && v.currentTime > 0 && v.videoWidth > 0;"
+    assert tb.wait(mine, playing)
 
 
-def wait_for(tb, script, *args, seconds=20):
-    value = tb.wait(CALL + script, *args, seconds=seconds)
-    assert value, f"timeout: {script.strip()[:120]}"
-    return value
+def test_the_call_cookies_stay_out_of_the_cookie_store(tb, no_calls):
+    wait_connected(tb, start_call(tb), alex_joins(tb))
+    assert tb.chrome("resolve(Services.cookies.cookies.map(c => c.name));") == []
 
 
-RINGING = """
-const w = ringWindows()[0];
-resolve(w && w.document.readyState === "complete" && acc.calls.isRinging(dm)
-  ? { name: w.document.getElementById("ring-name").textContent, text: w.document.getElementById("ring-text").textContent }
-  : null);
-"""
-
-
-def test_incoming_call_rings_and_decline_closes_the_ring_window(tb, no_calls):
-    dm = tb.js(CALL + "resolve(dm);")
-    tb.server("/_test/ring", {"token": dm, "actor": "alex"})
-    ring = wait_for(tb, RINGING)
-    assert ring == {"name": "Alex Example", "text": "is calling you"}, ring
-    tb.js(CALL + 'ringWindows()[0].document.getElementById("decline").click(); resolve(true);')
-    assert wait_for(tb, "resolve(!ringWindows().length && !acc.calls.isRinging(dm));")
+def test_an_incoming_call_rings_and_decline_closes_the_ring_window(tb, no_calls):
+    assert ring(tb) == ["Alex Example", "is calling you"]
+    tb.page(RING, "$('#decline').click();")
+    assert no_ring(tb)
     # Declined: the same call does not ring again (also after the next room list).
-    tb.reset()
-    tb.server("/_test/push", {"raw": "notify_notification"})
-    assert tb.wait_request(lambda x: x["p"].endswith("/notifications/api/v2/notifications"))
-    assert tb.wait_request(lambda x: x["p"] == "/ocs/v2.php/apps/spreed/api/v4/room")
+    tb.session.reset()
+    tb.session.server("/_test/push", PUSH)
+    assert tb.session.wait_request(lambda x: x["p"].endswith("/notifications/api/v2/notifications"))
+    assert tb.session.wait_request(lambda x: x["p"] == "/ocs/v2.php/apps/spreed/api/v4/room")
     time.sleep(0.5)  # the add-on reads the answers: a ring would start now
-    assert tb.js(CALL + "resolve(ringWindows().length);") == 0
+    assert tb.popups(RING) == []
 
 
-def test_ring_stops_when_the_call_ends(tb, no_calls):
-    dm = tb.js(CALL + "resolve(dm);")
-    tb.server("/_test/ring", {"token": dm, "actor": "alex"})
-    wait_for(tb, RINGING)
-    tb.server("/_test/endcall", {"token": dm})
-    tb.server("/_test/push", {"raw": "notify_notification"})  # the room list now, not in 10 s
-    assert wait_for(tb, "resolve(!ringWindows().length && !acc.calls.isRinging(dm));")
+def test_a_closed_ring_window_declines(tb, no_calls):
+    ring(tb)
+    tb.chrome("popupOf(args[0]).ownerDocument.defaultView.close(); resolve(true);", RING)
+    assert no_ring(tb)
+
+
+def test_the_ring_stops_when_the_call_ends(tb, no_calls):
+    ring(tb)
+    tb.session.server("/_test/endcall", {"token": DM})
+    tb.session.server("/_test/push", PUSH)
+    assert no_ring(tb)
 
 
 def test_accept_an_incoming_call_with_audio_only(tb, no_calls):
-    dm = tb.js(CALL + "resolve(dm);")
-    tb.server("/_test/ring", {"token": dm, "actor": "alex"})
-    wait_for(tb, RINGING)
-    tb.js(CALL + 'ringWindows()[0].document.getElementById("accept-audio").click(); resolve(true);')
-    mine = wait_for(tb, "const w = callWindows()[0]; resolve(w?.nctalkCallState?.()?.joined ? stateOf(w) : null);")
-    assert mine["audioOn"] and not mine["videoOn"], mine
-    who = {c["user"]: c["inCall"] for c in tb.server(f"/_test/call?token={dm}")}
-    assert who.get("me") == 3, who  # 3: in the call with audio
-    assert tb.js(CALL + "resolve(ringWindows().length);") == 0
+    ring(tb)
+    tb.page(RING, "$('#accept-audio').click();")
+    state = tb.wait(my_window(tb), "const s = w.nctalkCallState?.(); return s?.joined && s.tiles ? s : null;")
+    assert state["audioOn"] and not state["videoOn"], state
+    assert in_call(tb).get("me") == 3  # 3: in the call with audio
+    assert no_ring(tb)
 
 
 def test_camera_off_then_hang_up_leaves_the_call(tb, no_calls):
-    dm = tb.js(CALL + "resolve(dm);")
-    tb.js(CALL + "acc.calls.start(dm, { video: true }); resolve(true);")
-    tb.js(CALL + ALEX, dm, True)
-    wait_connected(tb)
-    mine = 'callWindows().find(w => !w.name.startsWith("alex-"))'
-    tb.js(CALL + f'{mine}.document.getElementById("cam").click(); resolve(true);')
-    assert wait_for(tb, f"resolve({mine}.nctalkCallState().videoOn === false);")
-    flags = lambda: {c["user"]: c["inCall"] for c in tb.server(f"/_test/call?token={dm}")}  # noqa: E731
-    assert poll(lambda: flags().get("me") == 3), flags()
-    assert flags() == {"me": 3, "alex": 7}, flags()
+    mine = start_call(tb)
+    alex = alex_joins(tb)
+    wait_connected(tb, mine, alex)
+    tb.page(mine, "$('#cam').click();")
+    assert tb.wait(mine, "return w.nctalkCallState().videoOn === false;")
+    assert poll(lambda: in_call(tb) == {"me": 3, "alex": 7}), in_call(tb)
     # alex sees the camera of "me" off (a "mute" message for video)
-    alex = 'callWindows().find(w => w.name.startsWith("alex-"))'
-    assert wait_for(
-        tb,
-        f'resolve([...{alex}.document.querySelectorAll(".tile:not(.local)")].some(t => t.classList.contains("no-video")));',
-    )
-    tb.js(CALL + f'{mine}.document.getElementById("hangup").click(); resolve(true);')
-    # alex's test session joined last, so it can be the active call now: check only the call of "me"
-    assert wait_for(
-        tb, 'resolve(!callWindows().some(w => !w.name.startsWith("alex-")) && C.activeCall()?.account !== acc);'
-    )
-    assert poll(lambda: "me" not in flags()), flags()
-    assert flags() == {"alex": 7}, flags()  # DELETE call and DELETE participants/active
+    assert tb.wait(alex, "return !!$('.tile:not(.local).no-video');")
+    tb.page(mine, "$('#hangup').click();")
+    assert poll(lambda: not tb.popups(mine))
+    assert tb.page(APP, "return app.session.calls.active === null;")
+    # DELETE call and DELETE participants/active
+    assert poll(lambda: in_call(tb) == {"alex": 7}), in_call(tb)
+
+
+def test_a_closed_call_window_leaves_the_call(tb, no_calls):
+    mine = start_call(tb, video=False)
+    assert tb.wait(mine, "return w.nctalkCallState?.()?.joined;")
+    tb.chrome("popupOf(args[0]).ownerDocument.defaultView.close(); resolve(true);", mine)
+    assert poll(lambda: in_call(tb) == {}), in_call(tb)
 
 
 BAR = """
-const view = await select(conv(dm));
-const bar = view.querySelector(".nctalk-call-bar");
-const shown = bar && !bar.hidden ? [...bar.querySelectorAll(".nctalk-call-btn")].filter(b => !b.hidden).map(b => b.getAttribute("aria-label") || b.textContent) : [];
-const item = doc.getElementById("conversationsGroup").contactsById[ui(conv(dm)).id];
-resolve({ status: bar?.querySelector(".nctalk-call-status")?.textContent, shown, marker: item?.hasAttribute("nctalk-call") });
+const bar = $("#callBar");
+const shown = bar.hidden ? [] : [...bar.querySelectorAll("button")].filter(b => !b.hidden).map(b => b.getAttribute("aria-label") || b.textContent);
+const row = $(`#list .item[data-token="${args[0]}"]`);
+const r = { status: bar.querySelector(".nctalk-call-status").textContent, shown, marker: row.classList.contains("call") };
+return args[1] === undefined || r.status === args[1] ? r : null;
 """
 
 
-def test_call_bar_in_the_conversation(tb, no_calls):
-    dm = tb.js(CALL + "resolve(dm);")
-    assert tb.js(CALL + BAR) == {"status": "", "shown": ["Audio call", "Video call"], "marker": False}
-    tb.server("/_test/ring", {"token": dm, "actor": "alex"})
-    wait_for(tb, RINGING)
-    bar = wait_for(tb, BAR.replace("resolve({", "const r = {").replace("});\n", "}; resolve(r.status ? r : null);\n"))
-    assert bar == {"status": "Incoming call", "shown": ["Join call", "Join with video"], "marker": True}, bar
-    tb.js(CALL + 'ringWindows()[0].document.getElementById("accept-video").click(); resolve(true);')
-    assert wait_for(tb, "resolve(C.activeCall()?.state === 'joined');")
-    bar = wait_for(
-        tb, BAR.replace("resolve({", "const r = {").replace("});\n", "}; resolve(r.status === 'In call' ? r : null);\n")
+def test_the_call_bar_of_the_conversation(tb, no_calls):
+    open_chat(tb, DM)
+    assert tb.page(APP, BAR, DM) == {"status": "", "shown": ["Audio call", "Video call"], "marker": False}
+    ring(tb)
+    bar = tb.wait(APP, BAR, DM, "Incoming call")
+    assert bar == {"status": "Incoming call", "shown": ["Join call", "Join with video"], "marker": True}
+    tb.page(RING, "$('#accept-video').click();")
+    bar = tb.wait(APP, BAR, DM, "In call")
+    assert bar == {"status": "In call", "shown": ["Mute", "Show call", "Leave"], "marker": True}
+    mine = my_window(tb)
+    assert tb.wait(mine, "return w.nctalkCallState().tiles > 0;")
+    tb.click(APP, '#callBar [data-action="mute"]')
+    assert tb.wait(APP, "return $('#callBar [data-action=mute]').textContent === 'Unmute';")
+    assert tb.page(mine, "return w.nctalkCallState().audioOn;") is False
+    tb.click(APP, '#callBar [data-action="leave"]')
+    assert poll(lambda: not tb.popups(CALL))
+    assert tb.page(APP, "return !app.session.calls.active;")
+
+
+def test_a_second_call_asks_before_it_leaves_the_first(tb, no_calls):
+    mine = start_call(tb, video=False)
+    assert tb.wait(mine, "return w.nctalkCallState?.()?.joined;")
+    open_chat(tb, "GroupTeam1")
+    tb.click(APP, '#callBar [data-action="audio"]')
+    assert tb.wait(APP, "return $('#confirm').open && $('#confirmBody').textContent;").startswith(
+        "You are in another call"
     )
-    assert bar["shown"] == ["Mute", "Show call", "Leave"], bar
-    tb.js(CALL + '(await select(conv(dm))).querySelector(".nctalk-call-btn.mute").click(); resolve(true);')
-    assert wait_for(tb, "resolve(C.activeCall()?.controls.audioOn() === false);")
-    tb.js(CALL + '(await select(conv(dm))).querySelector(".nctalk-call-btn.leave").click(); resolve(true);')
-    assert wait_for(tb, "resolve(!C.activeCall() && !callWindows().length);")
+    tb.click(APP, '#confirm [value="cancel"]')
+    assert tb.popups(CALL) == [u for u in tb.popups(CALL) if u.endswith(mine)]
+    tb.click(APP, '#callBar [data-action="audio"]')
+    tb.wait(APP, "return $('#confirm').open;")
+    tb.click(APP, "#confirmOk")
+    assert poll(lambda: in_call(tb) == {}), in_call(tb)
+    # A group call starts with the device check: nothing joins before "Join".
+    group = my_window(tb)
+    assert group != mine
+    assert tb.wait(group, "return !$('#prejoin').hidden && !!$('#preview').srcObject;")
+    assert tb.page(group, "return w.nctalkCallState().joined;") is False
+    tb.page(group, "$('#join').click();")
+    assert tb.wait(group, "return w.nctalkCallState().joined;")
 
 
-def test_device_panel_selects_a_device(tb, no_calls):
-    tb.js(CALL + "acc.calls.start(dm, { video: true }); resolve(true);")
-    wait_for(tb, "resolve(callWindows()[0]?.nctalkCallState?.()?.joined);")
-    r = tb.js(
-        CALL
-        + """
-const w = callWindows()[0];
-const d = w.document;
-d.getElementById("devices").click();
-const radios = id => [...d.querySelectorAll(`#${id} input[type=radio]`)];
-await until(() => radios("video-input").length && radios("audio-input").length);
+def test_the_device_panel_selects_a_device(tb, no_calls):
+    mine = start_call(tb)
+    assert tb.wait(mine, "return w.nctalkCallState?.()?.joined && w.nctalkCallState().tiles;")
+    r = tb.page(
+        mine,
+        """
+$("#devices").click();
+const radios = id => [...w.document.querySelectorAll(`#${id} input[type=radio]`)];
+await poll(() => radios("video-input").length && radios("audio-input").length);
 const cam = radios("video-input")[0];
-// a <select> list does not open in this window (CSP): the panel must have none
-const out = { selects: d.querySelectorAll("select").length, mics: radios("audio-input").length, cams: radios("video-input").length,
-  checked: radios("video-input").filter(x => x.checked).length };
+const out = { selects: w.document.querySelectorAll("select").length, mics: radios("audio-input").length,
+  cams: radios("video-input").length, checked: radios("video-input").filter(x => x.checked).length };
 for (const x of radios("video-input")) x.checked = false;
 cam.click();
 // the new camera track replaces the old one in the call
-const track = () => d.querySelector(".tile.local video")?.srcObject?.getVideoTracks()[0];
+const track = () => $(".tile.local video")?.srcObject?.getVideoTracks()[0];
 await poll(() => track()?.getSettings().deviceId === cam.value && w.nctalkCallState().videoOn);
-out.pref = Services.prefs.getStringPref("extensions.nctalk.call.videoInput", "") === cam.value;
+out.saved = app.session.platform.prefs.string("call.videoInput") === cam.value;
 out.videoOn = w.nctalkCallState().videoOn;
-resolve(out);
-"""
+return out;
+""",
     )
-    assert r == {"selects": 0, "mics": r["mics"], "cams": r["cams"], "checked": 1, "pref": True, "videoOn": True}, r
+    assert r == {"selects": 0, "mics": r["mics"], "cams": r["cams"], "checked": 1, "saved": True, "videoOn": True}
     assert r["mics"] >= 1 and r["cams"] >= 1, r
 
 
-def test_tiles_keep_16_9_in_a_small_window(tb, no_calls):
-    dm = tb.js(CALL + "resolve(dm);")
-    tb.js(CALL + "acc.calls.start(dm, { video: true }); resolve(true);")
-    tb.js(CALL + ALEX, dm, True)
-    wait_connected(tb)
-    r = tb.js(
-        CALL
-        + """
-const w = callWindows().find(x => !x.name.startsWith("alex-"));
-const out = [];
-for (const [width, height] of [[900, 600], [700, 260], [320, 500]]) {
-  w.resizeTo(width, height);
-  await poll(() => w.outerWidth === width && w.outerHeight === height, 2000);
-  await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
-  const grid = w.document.getElementById("grid").getBoundingClientRect();
-  const tiles = [...w.document.querySelectorAll(".tile")].map(t => t.getBoundingClientRect());
-  out.push({
-    size: `${Math.round(grid.width)}x${Math.round(grid.height)}`,
-    ratio: tiles.every(t => Math.abs(t.width / t.height - 16 / 9) < 0.05),
-    inside: tiles.every(t => t.left >= grid.left - 1 && t.right <= grid.right + 1 && t.top >= grid.top - 1 && t.bottom <= grid.bottom + 1),
-  });
-}
-const remote = w.document.querySelector(".tile:not(.local) video");
-out.push({ fit: w.getComputedStyle(remote).objectFit });
-resolve(out);
-"""
+def resize(tb, page, width, height):
+    tb.chrome(
+        """
+const [part, width, height] = args;
+const popup = popupOf(part).ownerDocument.defaultView;
+popup.resizeTo(width, height);
+await poll(() => popup.outerWidth === width && popup.outerHeight === height, 2000);
+resolve(true);
+""",
+        page,
+        width,
+        height,
     )
-    assert len({x["size"] for x in r[:3]}) == 3, r  # the window size changed
-    ok = {"ratio": True, "inside": True}
-    assert [{k: x[k] for k in ok} for x in r[:3]] == [ok, ok, ok], r
-    assert r[3] == {"fit": "contain"}, r
+    # The page has the new size, and drew it.
+    tb.page(
+        page,
+        "let last = 0; await poll(() => { const same = last === w.innerWidth * w.innerHeight;"
+        " last = w.innerWidth * w.innerHeight; return same; });"
+        " await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));",
+    )
+
+
+def test_the_tiles_keep_16_9_in_a_small_window(tb, no_calls):
+    mine = start_call(tb)
+    wait_connected(tb, mine, alex_joins(tb))
+    sizes = set()
+    for width, height in [(900, 600), (700, 260), (320, 500)]:
+        resize(tb, mine, width, height)
+        r = tb.page(
+            mine,
+            """
+const grid = $("#grid").getBoundingClientRect();
+const tiles = [...w.document.querySelectorAll(".tile")].map(t => t.getBoundingClientRect());
+return {
+  size: `${Math.round(grid.width)}x${Math.round(grid.height)}`,
+  ratio: tiles.every(t => Math.abs(t.width / t.height - 16 / 9) < 0.05),
+  inside: tiles.every(t => t.left >= grid.left - 1 && t.right <= grid.right + 1 && t.top >= grid.top - 1 && t.bottom <= grid.bottom + 1),
+  fit: w.getComputedStyle($(".tile:not(.local) video")).objectFit,
+};
+""",
+        )
+        sizes.add(r.pop("size"))
+        assert r == {"ratio": True, "inside": True, "fit": "contain"}, (width, height, r)
+    assert len(sizes) == 3, sizes  # the window size changed
 
 
 def test_hostile_names_show_as_text_in_the_call(tb, no_calls):
-    with open(os.path.join(HOSTILE, "hostile.json"), encoding="utf-8") as f:
+    with open(os.path.join(ADDON, "tests", "hostile.json"), encoding="utf-8") as f:
         names = json.load(f)["names"]
-    tb.server("/_test/signaling-mode", {"mode": "hpb"})  # names from the signaling server's join events
-    dm = tb.js(CALL + "resolve(dm);")
+    tb.session.server("/_test/signaling-mode", {"mode": "hpb"})  # names from the join events of the signaling server
     try:
         for name in names:
-            tb.server("/_test/displayname", {"uid": "alex", "name": name})
-            tb.js(CALL + "acc.calls.start(dm, { video: false }); resolve(true);")
-            tb.js(CALL + ALEX, dm, False)
-            wait_for(
-                tb,
-                'resolve(callWindows().find(w => !w.name.startsWith("alex-"))?.document.querySelectorAll(".tile").length === 2);',
+            tb.session.server("/_test/displayname", {"uid": "alex", "name": name})
+            mine = start_call(tb, video=False)
+            alex_joins(tb, video=False)
+            shown = tb.wait(
+                mine,
+                """
+const label = $(".tile:not(.local) .label");
+return label?.querySelector(".name").textContent
+  ? { text: label.querySelector(".name").textContent, elements: label.querySelectorAll("*").length, pwned: !!w.nctalkPwned }
+  : null;
+""",
             )
-            r = tb.js(
-                CALL
-                + """
-const w = callWindows().find(w => !w.name.startsWith("alex-"));
-const label = await until(() => [...w.document.querySelectorAll(".tile:not(.local) .label")].find(l => l.querySelector(".name")?.textContent));
-resolve({ text: label.querySelector(".name").textContent, elements: label.querySelectorAll("*").length,
-  pwned: !!(w.nctalkPwned || win.nctalkPwned) });
-"""
-            )
-            shown = name.replace("\u202e", "")
-            assert r == {"text": shown, "elements": 2, "pwned": False}, (name, r)  # the muted icon and the name
-            tb.js(CALL + CLOSE_ALL)
-            tb.server("/_test/endcall", {"token": dm})
-            # The next start would ask "You are in another call" while this call still leaves.
-            assert tb.wait(CALL + "resolve(!C.activeCall());")
+            # the muted icon and the name
+            assert shown == {"text": name.replace("\u202e", ""), "elements": 2, "pwned": False}, name
+            end_all(tb)
     finally:
-        tb.server("/_test/displayname", {"uid": "alex", "name": "Alex Example"})
+        tb.session.server("/_test/displayname", {"uid": "alex", "name": "Alex Example"})
 
 
 # A screen share of "alex", as the Talk web client sends it in a mesh call: an extra connection with roomType
-# "screen". The fake camera is the screen picture. args: the CallSession id of alex.
+# "screen". The fake camera is the screen picture. Runs in the call window of alex. args: the session id of "me".
 SHARE_SCREEN = """
-const [alexId] = args;
-const alex = C.sessionById(alexId);
-const aw = alex.window;
-const mine = callWindows().find(w => !w.name.startsWith("alex-"));
-const to = C.sessionById(new URLSearchParams(mine.location.search).get("session")).signaling.sessionId;
-const stream = await aw.navigator.mediaDevices.getUserMedia({ video: true });
-const pc = new aw.RTCPeerConnection({ iceServers: [] });
+const [myId] = args;
+const alex = [...app.testSessions.values()].at(-1);
+const to = app.session.calls.sessions.get(myId).signaling.sessionId;
+const stream = await w.navigator.mediaDevices.getUserMedia({ video: true });
+const pc = new w.RTCPeerConnection({ iceServers: [] });
 for (const t of stream.getTracks()) pc.addTrack(t, stream);
-const sid = "screen-1";
 const early = [];
 alex.signaling.on("message", async msg => {
   if (msg.roomType !== "screen" || msg.from !== to || pc.signalingState === "closed") return;
@@ -332,70 +368,68 @@ alex.signaling.on("message", async msg => {
   }
 });
 await pc.setLocalDescription(await pc.createOffer());
-await new Promise(r => {
-  pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && r();
-  if (pc.iceGatheringState === "complete") r();
-});
-alex.signaling.send(to, { type: "offer", roomType: "screen", sid, payload: { type: "offer", sdp: pc.localDescription.sdp } });
-aw.nctalkTestScreen = { pc, stream, to };
-resolve(true);
+await poll(() => pc.iceGatheringState === "complete", 10000);
+alex.signaling.send(to, { type: "offer", roomType: "screen", sid: "screen-1", payload: { type: "offer", sdp: pc.localDescription.sdp } });
+w.nctalkTestScreen = { pc, stream, to, alex };
 """
 
 UNSHARE_SCREEN = """
-const [alexId] = args;
-const alex = C.sessionById(alexId);
-const { pc, stream, to } = alex.window.nctalkTestScreen;
+const { pc, stream, to, alex } = w.nctalkTestScreen;
 alex.signaling.send(to, { type: "unshareScreen", roomType: "screen" });
 pc.close();
 for (const t of stream.getTracks()) t.stop();
-resolve(true);
 """
 
-# The layout of the call window of "me": stage, rail and tiles, with a picture of the window. args: width, height.
+# The layout of the call window: stage, rail and tiles.
 PRESENTING = """
-const [width, height] = args;
-const w = callWindows().find(x => !x.name.startsWith("alex-"));
-w.resizeTo(width, height);
 const d = w.document;
-await poll(() => w.outerWidth === width && w.outerHeight === height, 2000);
 await poll(() => [...d.querySelectorAll(".tile video")].every(v => !v.paused), 3000); // the moved tiles play again
-await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
 const box = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
-const grid = box(d.getElementById("grid"));
-const stage = d.querySelector("#grid > .tile.on-stage");
-const railEl = d.getElementById("rail");
-const rail = box(railEl);
-const inRail = [...railEl.querySelectorAll(".tile")];
-const canvas = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-canvas.width = w.innerWidth;
-canvas.height = w.innerHeight;
-canvas.getContext("2d").drawWindow(w, 0, 0, w.innerWidth, w.innerHeight, "rgb(0,0,0)");
-resolve({
-  presenting: d.getElementById("grid").classList.contains("presenting") && !railEl.hidden,
-  grid, rail,
-  railW: parseInt(w.getComputedStyle(d.getElementById("grid")).getPropertyValue("--rail-w")),
+const stage = $("#grid > .tile.on-stage");
+const rail = $("#rail");
+return {
+  presenting: $("#grid").classList.contains("presenting") && !rail.hidden,
+  grid: box($("#grid")), rail: box(rail),
+  railW: parseInt(w.getComputedStyle($("#grid")).getPropertyValue("--rail-w")),
   stage: stage ? { screen: stage.classList.contains("screen"), ...box(stage), track: !!stage.querySelector("video").srcObject?.getVideoTracks().length } : null,
-  tiles: inRail.map(t => ({ screen: t.classList.contains("screen"), ...box(t) })),
+  tiles: [...rail.querySelectorAll(".tile")].map(t => ({ screen: t.classList.contains("screen"), ...box(t) })),
   playing: [...d.querySelectorAll(".tile video")].every(v => !v.paused),
-  png: canvas.toDataURL("image/png").split(",")[1],
-});
+};
 """
+
+
+def share_screen(tb, mine, alex):
+    tb.page(alex, SHARE_SCREEN, int(mine.rsplit("=", 1)[1]))
+    assert tb.wait(mine, "return !!$('.tile.on-stage');")
+
+
+def picture(tb, page, name):
+    """A picture of the popup window, in devtest/run/e2e/."""
+    png = tb.chrome(
+        """
+const b = popupOf(args[0]);
+const bitmap = await b.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "black");
+const canvas = b.ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+canvas.width = bitmap.width;
+canvas.height = bitmap.height;
+canvas.getContext("2d").drawImage(bitmap, 0, 0);
+resolve(canvas.toDataURL("image/png").split(",")[1]);
+""",
+        page,
+    )
+    with open(os.path.join(E2E, name), "wb") as f:
+        f.write(base64.b64decode(png))
 
 
 def test_a_shared_screen_fills_the_stage_with_the_tiles_on_the_right(tb, no_calls):
-    dm = tb.js(CALL + "resolve(dm);")
-    tb.js(CALL + "acc.calls.start(dm, { video: true }); resolve(true);")
-    alex = tb.js(CALL + ALEX, dm, True)
-    wait_connected(tb)
-    tb.js(CALL + SHARE_SCREEN, alex)
-    wait_for(
-        tb, 'resolve(callWindows().find(w => !w.name.startsWith("alex-")).document.querySelector(".tile.on-stage"));'
-    )
-    os.makedirs(E2E, exist_ok=True)
+    mine = start_call(tb)
+    alex = alex_joins(tb)
+    wait_connected(tb, mine, alex)
+    share_screen(tb, mine, alex)
     for width, height in [(1100, 650), (640, 420)]:
-        r = tb.js(CALL + PRESENTING, width, height)
-        with open(os.path.join(E2E, f"call-presenting-{width}x{height}.png"), "wb") as f:
-            f.write(base64.b64decode(r.pop("png")))
+        resize(tb, mine, width, height)
+        r = tb.page(mine, PRESENTING)
+        picture(tb, mine, f"call-presenting-{width}x{height}.png")
         grid, rail, stage = r["grid"], r["rail"], r["stage"]
         assert r["presenting"] and r["playing"], r
         assert stage and stage["screen"] and stage["track"], r
@@ -406,15 +440,13 @@ def test_a_shared_screen_fills_the_stage_with_the_tiles_on_the_right(tb, no_call
         assert abs(rail["r"] - grid["r"]) < 1 and abs(rail["w"] - r["railW"]) < 1, r
         assert [t["screen"] for t in r["tiles"]] == [False, False], r
         assert all(t["l"] >= rail["l"] and abs(t["w"] / t["h"] - 16 / 9) < 0.05 for t in r["tiles"]), r
-    tb.js(CALL + UNSHARE_SCREEN, alex)
-    back = wait_for(
-        tb,
+    tb.page(alex, UNSHARE_SCREEN)
+    assert tb.wait(
+        mine,
         """
-const d = callWindows().find(w => !w.name.startsWith("alex-")).document;
-const grid = d.getElementById("grid");
-resolve(!grid.classList.contains("presenting") && d.getElementById("rail").hidden
+const grid = $("#grid");
+return !grid.classList.contains("presenting") && $("#rail").hidden
   && [...grid.children].filter(c => c.classList.contains("tile")).length === 2
-  && [...d.querySelectorAll(".tile video")].every(v => !v.paused));
+  && [...w.document.querySelectorAll(".tile video")].every(v => !v.paused);
 """,
     )
-    assert back is True

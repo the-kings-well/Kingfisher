@@ -1,7 +1,6 @@
 /*
  * The next meeting of a room: a calendar event in your calendars whose location is the room link (…/call/{token}).
- * EventService: one for each connection of an account (TalkAccount.events). The card in the participants pane is
- * talkUiMeeting.sys.mjs.
+ * EventService: one for each connection of an account (TalkSession.events). app/pane.mjs shows the card.
  *
  * Nextcloud DAV API (server apps/dav, Nextcloud 30 and later), the same request as Talk's web page:
  * - GET events/upcoming?location=…   {events: [{uri, recurrenceId, calendarUri, start, summary, location,

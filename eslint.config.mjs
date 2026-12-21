@@ -1,6 +1,6 @@
-// Lint rules for all add-ons. Thunderbird chrome code: ES modules (*.sys.mjs) with Mozilla globals. The core of an
-// add-on (core/*.mjs): web-standard modules. The WebExtension pages (background/, app/, options/): web-standard
-// modules with the WebExtension API.
+// Lint rules for all add-ons. The core of an add-on (core/): web-standard modules. The WebExtension pages (background/,
+// app/, call/, options/): web-standard modules with the WebExtension API. The Experiments (experiments/): Thunderbird
+// chrome scripts with Mozilla globals.
 import js from "@eslint/js";
 import globals from "globals";
 import nounsanitized from "eslint-plugin-no-unsanitized";
@@ -43,12 +43,7 @@ export default [
   {
     // Mozilla's rules for chrome code: no HTML from strings into the DOM (innerHTML, insertAdjacentHTML,
     // document.write, ...) unless it is escaped or sanitized. The add-on shows other people's chat content.
-    files: [
-      "addons/*/modules/**/*.mjs",
-      "addons/*/call/**/*.mjs",
-      "addons/*/api/**/*.js",
-      "addons/*/experiments/**/*.js",
-    ],
+    files: ["addons/*/experiments/**/*.js"],
     plugins: { "no-unsanitized": nounsanitized },
     rules: {
       "no-unsanitized/method": "error",
@@ -56,12 +51,8 @@ export default [
     },
   },
   {
-    files: ["addons/*/modules/**/*.mjs", "addons/*/call/**/*.mjs", "*.mjs"],
-    languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: { ...globals.browser, ...mozilla } },
-  },
-  {
-    // The core (addons/*/core): web-standard JavaScript only, so it runs in Thunderbird's chrome code and in
-    // extension pages. The platform comes in as an object: no chrome globals, no Thunderbird modules.
+    // The core (addons/*/core): web-standard JavaScript only, so it runs in
+    // each extension page. The platform comes in as an object: no chrome globals, no Thunderbird modules.
     files: ["addons/*/core/**/*.mjs"],
     plugins: { "no-unsanitized": nounsanitized },
     languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: globals.browser },
@@ -89,9 +80,9 @@ export default [
     },
   },
   {
-    // The WebExtension pages of the Space version (background, Talk page, settings): browser globals and the
+    // The WebExtension pages (background, Talk page, call windows, settings): browser globals and the
     // WebExtension API, no chrome globals, no HTML from strings.
-    files: ["addons/*/background/**/*.mjs", "addons/*/app/**/*.mjs", "addons/*/options/**/*.mjs"],
+    files: ["background", "app", "call", "options"].map(folder => `addons/*/${folder}/**/*.mjs`),
     plugins: { "no-unsanitized": nounsanitized },
     languageOptions: {
       ecmaVersion: "latest",
@@ -112,7 +103,7 @@ export default [
   },
   {
     // Experiment API scripts run as classic scripts: the API class is a global "var".
-    files: ["addons/*/api/**/*.js", "addons/*/experiments/**/*.js"],
+    files: ["addons/*/experiments/**/*.js"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "script",
@@ -121,10 +112,7 @@ export default [
     rules: {
       "no-var": "off",
       "no-redeclare": "off",
-      "no-unused-vars": [
-        "error",
-        { args: "none", caughtErrors: "none", varsIgnorePattern: "^(talkChat|kingfisherSpace)$" },
-      ],
+      "no-unused-vars": ["error", { args: "none", caughtErrors: "none", varsIgnorePattern: "^kingfisher[A-Z][a-z]+$" }],
     },
   },
   {
@@ -135,6 +123,6 @@ export default [
   {
     // Unit tests run in Node (node --test, tests/run.sh).
     files: ["addons/*/tests/**/*.mjs"],
-    languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: { ...globals.node, ...mozilla } },
+    languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: globals.node },
   },
 ];

@@ -1,8 +1,8 @@
 /*
  * Mentions (@name), as in Teams: type @ in the input box and pick a person (or everyone) from the list
- * (talkUiMention). The input box shows "@Name". The message goes out with Talk's form @"id": the server makes a
+ * (app/mentions.mjs). The input box shows "@Name". The message goes out with Talk's form @"id": the server makes a
  * mention of it ({mention-user1}: the person gets a notification, all Talk apps show the name).
- * MentionService: the suggestions, one for each connection of an account (TalkAccount.mentions).
+ * MentionService: the suggestions, one for each connection of an account (TalkSession.mentions).
  */
 import { TalkError } from "./talkApi.mjs";
 
@@ -17,13 +17,6 @@ const PREFIX = {
   teams: "team/",
   federated_users: "federated_user/",
 };
-
-/** The @word that you type at the cursor: {start, query} (start: the place of "@"), or null. */
-export function mentionAt(text, cursor) {
-  const before = String(text).slice(0, cursor);
-  const m = /(^|\s)@([^\s@"]{0,32})$/u.exec(before); // Nextcloud: a mention starts the text or follows a space
-  return m ? { start: before.length - m[2].length - 1, query: m[2] } : null;
-}
 
 /** One suggestion of Talk's mentions endpoint: {mentionId, label, source, id}, or null. */
 export function mentionItem(x) {

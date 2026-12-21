@@ -32,6 +32,11 @@ ACCEPTED = {
         "windows.openDefaultBrowser ",
         "background/background.mjs",
     ): "A Thunderbird API that Firefox does not have.",
+    (
+        "UNSUPPORTED_API",
+        "kingfisherMedia.enable ",
+        "call/call.mjs",
+    ): "The Experiment of the add-on (experiments/media/).",
 }
 
 

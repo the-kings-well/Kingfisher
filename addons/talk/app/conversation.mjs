@@ -1,7 +1,6 @@
 /*
  * The conversation of the Talk page: the messages in the view (app/view.html) and the input card
- * (app/composer.mjs). The view has the
- * elements and classes of the message view of the Chat tab, so that msgstyle/main.css applies:
+ * (app/composer.mjs). The view has the elements and classes of msgstyle/main.css:
  *
  * - A message: <div class="msg message incoming|outgoing delayed nick" data-remote-id>, with .av (the avatar) and
  *   .body (.head with the name and the time, then the bubble .bubble > .text > .ib-msg-txt). The next message of the
@@ -12,11 +11,11 @@
  * - A bubble shows the pictures of its message (app/decorate.mjs), custom emoji as images, and the reactions as
  *   pills. The hover bar (app/hoverbar.mjs) is above the message under the mouse.
  */
-import { bubbleTree } from "../core/talkMessageTree.mjs";
+import { bubbleTree, rawTree } from "../core/talkMessageTree.mjs";
 import { renderCustomEmoji } from "./customEmoji.mjs";
 import { addPictures, showReactions } from "./decorate.mjs";
 import { hoverBar } from "./hoverbar.mjs";
-import { initials } from "./list.mjs";
+import { initials } from "./avatar.mjs";
 import { renderTree } from "./render.mjs";
 
 const COMBINE_S = 300; // Thunderbird combines the messages of one person within 5 minutes
@@ -28,6 +27,8 @@ const TICKS = {
   failed: ["!", "Not sent. Right-click the line below the message to retry."],
 };
 const MENU_KINDS = new Set(["retry", "react", "reply", "edit", "delete", "thread", "copy", "more"]);
+const FIRST = 60; // messages that a conversation draws at once: more than a window shows
+const STEP = 25; // older messages that it adds in each frame after that
 const LINE_PX = 40; // ArrowUp and ArrowDown in the empty input box scroll the messages this far
 const OPEN_EXTERNAL = /^(https?|ftp):/i;
 
@@ -101,6 +102,7 @@ export class ConversationView {
   #roots = new Map(); // rid -> root element (.msg, .bubble.next or .status)
   #last = null; // {entry, block}: the last entry and the .msg block of the last message
   #lastDay = null; // {key, entry}: the day of the last message with a separator
+  #older = []; // the rids of the older messages that are not drawn yet, in order
   #today = "";
   #atEnd = true; // the view shows the newest message: it stays there when the view gets smaller
 
@@ -205,22 +207,73 @@ export class ConversationView {
   #clear() {
     this.#doc.getElementById("Chat").replaceChildren();
     this.#order = [];
+    this.#older = [];
     this.#roots.clear();
     this.#last = null;
     this.#lastDay = null;
   }
 
+  /**
+   * Draw the conversation: the newest messages at once, the older ones above them in small steps. A long history would
+   * stop the page for a time that you notice.
+   */
   #renderAll() {
     this.#clear();
     this.#today = new Date().toDateString();
-    const chat = this.#doc.getElementById("Chat");
-    const fragment = this.#doc.createDocumentFragment();
-    for (const entry of this.#conv.entries) {
-      this.#append(entry, fragment);
-    }
-    chat.append(fragment);
+    this.#older = this.#conv.entries.map(e => e.rid);
+    this.#drawOlder(FIRST);
     this.#scrollToBottom();
     this.#displayed();
+    this.#drawRest(this.#older);
+  }
+
+  /** Draw the rest of `older` in steps, one in each frame. A new drawing has another list: it ends this one. */
+  #drawRest(older) {
+    if (!older.length) {
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (this.#older === older) {
+        this.#drawOlder(STEP);
+        this.#drawRest(older);
+      }
+    });
+  }
+
+  /** Draw the newest `count` (or some more: only whole blocks) of the older messages above the others. */
+  #drawOlder(count) {
+    const older = this.#older;
+    if (!older.length) {
+      return;
+    }
+    const entryAt = i => this.#conv.entry(older[i]);
+    let start = Math.max(older.length - count, 0);
+    while (start > 0 && isNext(entryAt(start - 1), entryAt(start))) {
+      start--;
+    }
+    const rids = older.splice(start);
+    const newer = { order: this.#order, last: this.#last, lastDay: this.#lastDay };
+    this.#order = [];
+    this.#last = null;
+    this.#lastDay = this.#dayOf(older);
+    const fragment = this.#doc.createDocumentFragment();
+    for (const rid of rids) {
+      this.#append(this.#conv.entry(rid), fragment);
+    }
+    if (newer.order.length) {
+      this.#order.push(...newer.order);
+      this.#last = newer.last;
+      this.#lastDay = newer.lastDay;
+    }
+    const chat = this.#doc.getElementById("Chat");
+    const first = chat.firstElementChild;
+    const top = first?.getBoundingClientRect().top;
+    chat.prepend(fragment);
+    if (this.#atEnd) {
+      this.#scrollToBottom();
+    } else if (first) {
+      this.#scroller.scrollBy({ top: first.getBoundingClientRect().top - top, behavior: "instant" });
+    }
   }
 
   get #scroller() {
@@ -274,7 +327,7 @@ export class ConversationView {
     };
   }
 
-  /** A separator before the first message of a day (Talk messages only, as in the Chat tab). */
+  /** A separator before the first message of a day (Talk messages only). */
   #daySeparator(entry, root) {
     if (entry.kind !== "msg" || !entry.id || !entry.time) {
       return;
@@ -323,7 +376,13 @@ export class ConversationView {
 
   /** The text of a bubble: the message, its pictures and its custom emoji. */
   #text(entry) {
-    const tree = bubbleTree(entry, !!this.#conv.threadId);
+    let tree;
+    try {
+      tree = bubbleTree(entry, !!this.#conv.threadId);
+    } catch (e) {
+      this.#session.log.error("format a message", e); // the other messages of the conversation must still show
+      tree = rawTree(entry);
+    }
     const text = this.#el("div", "text", [this.#el("span", "ib-msg-txt", renderTree(this.#doc, tree))]);
     if (entry.images?.length) {
       addPictures(text, entry, this.#session, () => this.#atEnd && this.#scrollToBottom());
@@ -444,6 +503,12 @@ export class ConversationView {
 
   /** An entry left the view: its block is drawn again from its first message on. */
   #remove(rid) {
+    const waiting = this.#older.indexOf(rid);
+    if (waiting >= 0) {
+      this.#older.splice(waiting, 1);
+      return;
+    }
+    this.#drawOlder(Infinity); // its block can go into the messages that are not drawn yet
     const i = this.#order.indexOf(rid);
     if (i < 0) {
       return;
@@ -482,14 +547,18 @@ export class ConversationView {
     const last = this.#conv.entry(this.#order.at(-1));
     const root = last && this.#roots.get(last.rid);
     this.#last = last ? { entry: last, block: last.kind === "system" ? null : root.closest(".msg") } : null;
-    this.#lastDay = null;
-    for (let i = this.#order.length - 1; i >= 0; i--) {
-      const e = this.#conv.entry(this.#order[i]);
+    this.#lastDay = this.#dayOf(this.#order);
+  }
+
+  /** The day of the last Talk message of the rids, for #lastDay. */
+  #dayOf(rids) {
+    for (let i = rids.length - 1; i >= 0; i--) {
+      const e = this.#conv.entry(rids[i]);
       if (e?.kind === "msg" && e.id && e.time) {
-        this.#lastDay = { key: new Date(e.time * 1000).toDateString(), entry: e };
-        break;
+        return { key: new Date(e.time * 1000).toDateString(), entry: e };
       }
     }
+    return null;
   }
 
   /** The newest messages are seen: Talk gets the read marker (after a short time). */

@@ -1,5 +1,5 @@
 /*
- * Your Nextcloud status in the toolbar of the Talk page, as in the Chat tab: a button with the status dot and the
+ * Your Nextcloud status in the toolbar of the Talk page: a button with the status dot and the
  * message (else the status name). A click opens the status menu, as on the Nextcloud web page: the statuses, "Back
  * to …", the predefined messages, "Set a custom message…" and "Clear status message". The custom message is a panel
  * under the button: one emoji, the text (at most 80 characters) and when it clears. "Do not disturb" mutes the

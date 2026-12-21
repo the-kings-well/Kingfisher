@@ -8,7 +8,7 @@
  * Without a search text the picker shows the popular GIFs (GIPHY "trending"): for "server" through the app's own
  * trending endpoint, so again only the Nextcloud server contacts GIPHY.
  * A sent GIF is uploaded to the private attachment folder and shared from there: receivers never contact GIPHY.
- * GifService: one for each connection of an account (TalkAccount.gifs).
+ * GifService: one for each connection of an account (TalkSession.gifs).
  */
 import { TalkError } from "./talkApi.mjs";
 
@@ -17,9 +17,7 @@ export const gifFileName = item => `giphy-${item.id.toLowerCase()}.gif`;
 
 const PROVIDER = "giphy-search-gifs";
 /** The user accepted that searches and the IP address go to GIPHY. */
-export const GIPHY_CONSENT_PREF = "extensions.nctalk.giphy.consent";
-// Test runs only (e2e profile): the fake server instead of GIPHY.
-const BASE_PREF = "extensions.nctalk.test.giphyBase";
+export const GIPHY_CONSENT_PREF = "giphy.consent";
 const GIPHY = "https://api.giphy.com";
 const PAGE = 24;
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -111,11 +109,8 @@ export function serverTrending(data, server, cursor) {
   return { items, next: items.length ? (Number(cursor) || 0) + data.length : null };
 }
 
-/**
- * Search results of the GIPHY API: the fixed_width GIF of each result, only from GIPHY's media hosts.
- * testHost: in test runs (fake GIPHY), images from the fake server.
- */
-export function giphyGifs(json, offset, testHost = false) {
+/** Search results of the GIPHY API: the fixed_width GIF of each result, only from GIPHY's media hosts. */
+export function giphyGifs(json, offset) {
   const items = [];
   for (const g of json?.data || []) {
     const url = g?.images?.fixed_width?.url || "";
@@ -125,7 +120,7 @@ export function giphyGifs(json, offset, testHost = false) {
     } catch (err) {
       continue;
     }
-    const mediaHost = /^media[0-9]?\.giphy\.com$/.test(u.hostname) || testHost;
+    const mediaHost = /^media[0-9]?\.giphy\.com$/.test(u.hostname);
     if (u.protocol === "https:" && mediaHost && ID_RE.test(g.id || "")) {
       items.push({ source: "giphy", id: g.id, title: String(g.title || ""), url: u.href });
     }
@@ -145,7 +140,7 @@ export class GifService {
   #cache = new Map(); // page key -> {at, page}
 
   /**
-   * prefs: {bool, string} of the platform. settings: {giphyKey(), giphyRating()}. files: the FileService (the
+   * prefs: {bool, setBool} of the platform. settings: {giphyKey(), giphyRating()}. files: the FileService (the
    * upload of a sent GIF). media: the image cache of the platform. live(): true while the account is connected.
    */
   constructor({ client, prefs, settings, files, media, live }) {
@@ -175,15 +170,9 @@ export class GifService {
   }
 
   /**
-   * The host patterns of the direct GIPHY search and its images, for the permission of the add-on (a match pattern
-   * has no port).
+   * The host patterns of the direct GIPHY search and its images, for the permission of the add-on.
    */
   get giphyOrigins() {
-    const testBase = this.#prefs.string(BASE_PREF, "");
-    if (testBase) {
-      const url = new URL(testBase);
-      return [`${url.protocol}//${url.hostname}/*`];
-    }
     return ["https://api.giphy.com/*", "https://*.giphy.com/*"];
   }
 
@@ -284,8 +273,7 @@ export class GifService {
       throw new TalkError("client", 0, "GIPHY search is not enabled.");
     }
     const offset = Number(cursor) || 0;
-    const testBase = this.#prefs.string(BASE_PREF, "");
-    const url = new URL(`${testBase || GIPHY}/v1/gifs/${endpoint}`);
+    const url = new URL(`${GIPHY}/v1/gifs/${endpoint}`);
     for (const [k, v] of Object.entries({
       api_key: this.#giphyKey(),
       ...params,
@@ -299,7 +287,7 @@ export class GifService {
     if (!res.ok) {
       throw new TalkError("client", res.status, `GIPHY answered HTTP ${res.status}. Check your API key.`);
     }
-    return giphyGifs(await res.json(), offset, Boolean(testBase));
+    return giphyGifs(await res.json(), offset);
   }
 
   #load(item) {

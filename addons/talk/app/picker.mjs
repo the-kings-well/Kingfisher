@@ -28,7 +28,11 @@ const ROWS = [
 const CREDITS = ["gifs", "stickers"];
 const SHORT = { gifs: "GIPHY", stickers: "Noto (Google, CC BY 4.0)" };
 const SEARCH_MS = 200;
-const GAP = 4; // px between the button and the panel
+const GAP = 4; // the least distance (px) to the edges of the page
+// The place of the panel (px): above the button and left of its right side, as the popups of Thunderbird with their
+// shadow.
+const ABOVE = 12;
+const INSET = 16;
 
 /** The credits in the bottom bar. credits: mode -> [text, action]. The All tab: one short line, no "Turn off". */
 function renderCredits(footer, credits, mode) {
@@ -186,12 +190,12 @@ export class Picker {
     const p = this.#panel;
     const w = p.offsetWidth;
     const hgt = p.offsetHeight;
-    let top = r.top - hgt - GAP;
+    let top = r.top - hgt - ABOVE;
     if (top < GAP) {
-      top = Math.min(r.bottom + GAP, innerHeight - hgt - GAP);
+      top = Math.min(r.bottom + ABOVE, innerHeight - hgt - GAP);
     }
     p.style.top = `${Math.round(Math.max(GAP, top))}px`;
-    p.style.left = `${Math.round(Math.max(GAP, Math.min(r.right - w, innerWidth - w - GAP)))}px`;
+    p.style.left = `${Math.round(Math.max(GAP, Math.min(r.right - INSET - w, innerWidth - w - GAP)))}px`;
   }
 
   #listen() {

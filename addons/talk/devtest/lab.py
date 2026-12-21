@@ -5,6 +5,7 @@ Thunderbird profile or a real server. The add-on comes from the working tree or 
 (fake server, scripts) always comes from the working tree, so that two refs are measured in the same way.
 """
 
+import base64
 import glob
 import json
 import os
@@ -32,8 +33,6 @@ PREPARED = ["msgstyle/fonts", "msgstyle/emoji-font.css"]
 
 sys.path.insert(0, DEVTEST)
 from marionette import Marionette  # noqa: E402
-from measure import PRE  # noqa: E402
-from setup import prepare  # noqa: E402
 
 _ctx = ssl.create_default_context()
 _ctx.check_hostname = False
@@ -115,10 +114,9 @@ def commit_of(ref):
     return out.stdout.decode().strip()
 
 
-def build(out, ref=None, update_url="", space=False):
-    """Build the XPI into `out`, with the fake server as the organisation server. ref: build the add-on of this
-    commit, else (also WORKTREE) the working tree. space: the Space version (its organisation settings come from
-    the policies, see space.py). Returns the path of the XPI."""
+def build(out, ref=None, update_url=""):
+    """Build the XPI into `out`. ref: build the add-on of this commit, else (also WORKTREE) the working tree. Returns
+    the path of the XPI."""
     if ref == WORKTREE:
         ref = None
     src = ADDON
@@ -138,8 +136,7 @@ def build(out, ref=None, update_url="", space=False):
                 shutil.copy(here, there)
     try:
         shutil.rmtree(out, ignore_errors=True)
-        args = ["--space"] if space else ["--default-server", SERVER, "--emoji-folder", "Kingfisher/Emoji"]
-        args += ["--out", out]
+        args = ["--out", out]
         if update_url:
             args += ["--update-url", update_url]
         done = subprocess.run([sys.executable, "-I", os.path.join(src, "build.py"), *args], capture_output=True)
@@ -160,22 +157,16 @@ def make_profile(profile, xpi, prefs=None):
     with open(os.path.join(profile, "user.js"), "a") as f:
         for name, value in (prefs or {}).items():
             f.write(f"user_pref({json.dumps(name)}, {json.dumps(value)});\n")
-        # Google stickers and GIPHY: the fake server (the add-on reads these prefs only when they are set)
-        f.write(f'user_pref("extensions.nctalk.test.stickerBase", "{SERVER}/_test/noto");\n')
-        f.write(f'user_pref("extensions.nctalk.test.giphyBase", "{SERVER}/_test/giphy");\n')
     shutil.copy(xpi, os.path.join(profile, "extensions", ADDON_ID + ".xpi"))
 
 
 class Session:
-    """Run chrome JS in the test Thunderbird and drive the fake server."""
+    """The Marionette client of the test Thunderbird, and the control of the fake server."""
 
     def __init__(self, m, pid=None):
         self.m = m
         self.pid = pid
         self.history = []  # the request logs before the resets
-
-    def js(self, script, *args, timeout=60000):
-        return self.m.js(PRE + script, *args, timeout=timeout)
 
     def server(self, path, body=None):
         data = json.dumps(body).encode() if body is not None else None
@@ -190,30 +181,6 @@ class Session:
 
     def requests(self, n=3000):
         return self.server(f"/_test/log?n={n}")
-
-    def wait(self, script, *args, seconds=20):
-        """Run `script` (it resolves a value) in Thunderbird until the value is truthy, for at most `seconds`.
-        Returns the last value."""
-        loop = (
-            "const check = () => new Promise(async (resolve, reject) => {\ntry {\n"
-            + script
-            + "\n} catch (e) { reject(e); }\n});\n"
-            + f"resolve(await poll(check, {int(seconds * 1000)}, 50));"
-        )
-        return self.js(loop, *args, timeout=int(seconds * 1000) + 30000)
-
-    def open_chat(self, key):
-        """Select the conversation (token, or token/thread id) and wait until its messages show."""
-        self.js("await openChat(args[0]); resolve(0);", key)
-
-    def bubbles(self, key):
-        """The texts of the message bubbles of the conversation."""
-        return self.js("resolve(bubbleTexts(await select(args[0])));", key)
-
-    def wait_bubble(self, key, text, seconds=20):
-        """Wait until a message bubble of the conversation has `text`. Returns False at the timeout."""
-        script = "resolve(bubbleTexts(await select(args[0])).some(t => t.includes(args[1])));"
-        return bool(self.wait(script, key, text, seconds=seconds))
 
     def wait_request(self, match, seconds=10):
         """Wait until the request log has a request that `match` accepts. Returns it, or None."""
@@ -276,12 +243,20 @@ class Thunderbird:
         self.proc.wait(timeout=30)
 
 
-def connect(session):
-    """Trust the test certificate, make the test account and open the Chat tab. Stops if it does not connect."""
-    result = prepare(session.m)
-    if not result["connected"]:
-        raise RuntimeError(f"the test account did not connect: {result}")
-    return result
+def trust_certificate(m):
+    """Thunderbird accepts the certificate of the fake server."""
+    with open(os.path.join(RUN, "cert.pem")) as f:
+        der = ssl.PEM_cert_to_DER_cert(f.read())
+    m.js(
+        """
+const certdb = Cc["@mozilla.org/security/x509certdb;1"].getService(Ci.nsIX509CertDB);
+const cert = certdb.constructX509FromBase64(args[0]);
+const cos = Cc["@mozilla.org/security/certoverride;1"].getService(Ci.nsICertOverrideService);
+cos.rememberValidityOverride("127.0.0.1", 8443, {}, cert, false);
+resolve(true);
+""",
+        base64.b64encode(der).decode(),
+    )
 
 
 def contacted_hosts(m):
@@ -301,3 +276,7 @@ resolve(found);"""
         raise RuntimeError("the request observer (WATCH_HOSTS) is not installed")
     mozilla = re.compile(r"\.(mozilla\.(org|com|net)|firefox\.com|thunderbird\.net|mozaws\.net)(:\d+)?$")
     return {h: n for h, n in hosts.items() if not mozilla.search(h)}
+
+
+if __name__ == "__main__":
+    trust_certificate(Marionette())  # the Thunderbird of tb.sh

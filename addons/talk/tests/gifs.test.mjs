@@ -3,19 +3,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { office } from "./lib/office.mjs";
-import { fakeTalk } from "./lib/talk.mjs";
-import { googleStickersOn, notoStickerURL, notoStickers } from "../modules/talkStickers.sys.mjs";
+import { notoStickers } from "../core/talkStickers.mjs";
 import { giphyGifs, pickGifSource, serverGifs, serverTrending } from "../core/talkGifs.mjs";
 
 const otherHosts = talk => talk.requests.filter(r => r.host);
 
 test("stickers from Google: the list comes from the add-on; nothing loads before your consent", async () => {
-  const talk = fakeTalk();
+  const { session, talk } = await office();
   const list = await notoStickers();
   assert.ok(list.length > 800);
   assert.equal(list[0].emoji, "😀");
-  assert.ok(!googleStickersOn(), "off by default");
-  await assert.rejects(notoStickerURL("1f600"), /off/);
+  assert.ok(!session.stickers.on, "off by default");
+  await assert.rejects(session.stickers.imageURL("1f600"), /off/);
   assert.deepEqual(otherHosts(talk), []);
 });
 
@@ -95,7 +94,7 @@ test("GIFs of GIPHY: only GIPHY's media hosts", () => {
 });
 
 test("GIPHY: no request before your consent", async () => {
-  const { acc, talk } = await office({ options: { giphyKey: "k" } });
-  await assert.rejects(acc.gifs.search("giphy", "cat"), /not enabled/);
+  const { session, talk } = await office({ options: { giphyKey: "k" } });
+  await assert.rejects(session.gifs.search("giphy", "cat"), /not enabled/);
   assert.deepEqual(otherHosts(talk), []);
 });

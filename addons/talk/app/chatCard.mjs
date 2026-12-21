@@ -96,7 +96,7 @@ export class ChatCard {
       h("div", { class: "card-head" }, [
         h("div", { class: "card-icons" }, [
           icon,
-          h("img", { class: "card-status", alt: "", src: `../ui/icons/${STATUS_ICONS[card.status]}.svg` }),
+          h("img", { class: "card-status", alt: "", src: `icons/${STATUS_ICONS[card.status]}.svg` }),
         ]),
         h("div", { class: "card-names" }, [
           h("div", { class: "card-name" }, [name]),

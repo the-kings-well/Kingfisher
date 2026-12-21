@@ -1,7 +1,7 @@
 /*
  * Images: the avatars of rooms and people, and the images in messages. The platform keeps them in its image
  * cache (platform.media) and gives the URL that the view can show.
- * ImageService: one for each connection of an account (TalkAccount.images).
+ * ImageService: one for each connection of an account (TalkSession.images).
  */
 import { TalkError, TOKEN_RE, davPath } from "./talkApi.mjs";
 

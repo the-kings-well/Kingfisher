@@ -9,7 +9,7 @@ import { cell, hIn } from "./dom.mjs";
 import { setEmojiFace } from "./customEmoji.mjs";
 import { countLabel, hintOf } from "./decorate.mjs";
 import { emojiList, preloadEmojiFont } from "./emojiList.mjs";
-import { initials } from "./list.mjs";
+import { initials } from "./avatar.mjs";
 import { addRecentEmoji } from "./recent.mjs";
 
 // The bar overlaps the top edge of its message by this much: the mouse goes from the message straight onto the bar
@@ -66,7 +66,7 @@ export function headsFor(prev, cur, rect, pad = AIM_PAD) {
 
 const SVG = "http://www.w3.org/2000/svg";
 
-// Outline icons of the hover bar, in the style of ui/icons/*.svg (20 x 20, line 1.4, round ends). Paths with fill
+// Outline icons of the hover bar, in the style of app/icons/*.svg (20 x 20, line 1.4, round ends). Paths with fill
 // are dots.
 const ICONS = {
   // Smiley with a small plus (Teams' "More reactions")

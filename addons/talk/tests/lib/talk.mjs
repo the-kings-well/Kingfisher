@@ -7,7 +7,7 @@
 // request on.
 import { readFileSync } from "node:fs";
 import { clock } from "./clock.mjs";
-import { WebSocket, sockets } from "./globals.mjs";
+import { WebSocket, sockets } from "./sockets.mjs";
 
 export const SERVER = "https://cloud.example";
 const PUSH_URL = "wss://cloud.example/push/ws";

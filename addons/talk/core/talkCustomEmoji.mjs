@@ -1,20 +1,13 @@
 /*
  * Custom emoji (as in Teams): images in a shared folder of the user's Nextcloud files (account option
- * "emojiFolder", or the organisation's build setting). All users who can write the folder can add emoji.
+ * "emojiFolder"). All users who can write the folder can add emoji.
  * Talk has no custom emoji: messages and reactions carry the text ":name:". Kingfisher shows the image,
  * other Talk apps show the text.
  *   <folder>/<name>.<png|gif|webp|jpg>   the image
  *   <folder>/<name>.json                 {name, addedBy, addedAt}: who added it (only they get "Delete")
- * EmojiService: one for each connection of an account (TalkAccount.emoji).
+ * EmojiService: one for each connection of an account (TalkSession.emoji).
  */
 import { EMOJI_FILE_RE, TalkError, davPath } from "./talkApi.mjs";
-
-/**
- * Custom emoji are "coming soon": off unless this preference is true (the tests and previews set it). Off: no
- * request to the emoji folder, no custom emoji in the pickers or in messages (":name:" stays text), and the emoji
- * picker shows "Coming soon".
- */
-export const CUSTOM_EMOJI_PREF = "extensions.nctalk.customEmoji";
 
 export const EMOJI_NAME_RE = /^[a-z0-9_-]{2,32}$/;
 export const EMOJI_MAX_BYTES = 256 * 1024;
@@ -85,22 +78,23 @@ export class EmojiService {
   #client;
   #myId;
   #folder;
-  #prefs;
+  #enabled;
   #media;
   #shortcodes;
   #log;
   #list = null; // {root, at, items, missing}
 
   /**
-   * folder(): the setting emojiFolder. prefs: {bool} of the platform (CUSTOM_EMOJI_PREF). media: the image cache of
-   * the platform. shortcodes(): the gemoji short codes (a custom emoji never takes one of their names). log: the
-   * Logger of the account.
+   * enabled(): the setting customEmoji. Off: no request to the emoji folder, and no custom emoji in the pickers or in
+   * messages (":name:" stays text). folder(): the setting emojiFolder. media: the image cache of the platform.
+   * shortcodes(): the gemoji short codes (a custom emoji never takes one of their names). log: the Logger of the
+   * account.
    */
-  constructor({ client, myId, folder, prefs, media, shortcodes, log }) {
+  constructor({ client, myId, enabled, folder, media, shortcodes, log }) {
     this.#client = client;
     this.#myId = myId;
     this.#folder = folder;
-    this.#prefs = prefs;
+    this.#enabled = enabled;
     this.#media = media;
     this.#shortcodes = shortcodes;
     this.#log = log;
@@ -116,7 +110,7 @@ export class EmojiService {
   }
 
   available() {
-    return this.#prefs.bool(CUSTOM_EMOJI_PREF, false) && Boolean(this.#root());
+    return this.#enabled() && Boolean(this.#root());
   }
 
   /** True when the last load found no custom emoji folder in the user's files. */
@@ -158,7 +152,7 @@ export class EmojiService {
     return items;
   }
 
-  /** chrome:// URL of the emoji image (media cache; a new etag loads it again). */
+  /** The URL of the emoji image (media cache; a new etag loads it again). */
   imageURL(item) {
     const root = this.#root();
     return this.#media.url(`emoji:${this.#client.server}:${root}/${item.file}:${item.etag}`, () =>
@@ -167,7 +161,7 @@ export class EmojiService {
   }
 
   /**
-   * Add a custom emoji for everyone who uses the folder. bytes: the prepared image (see talkUiCustomEmoji).
+   * Add a custom emoji for everyone who uses the folder. bytes: the prepared image (see app/customEmoji.mjs).
    * Never overwrites: a name in use is refused.
    */
   async add(name, ext, bytes) {

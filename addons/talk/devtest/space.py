@@ -1,4 +1,4 @@
-"""The lab of the Space version (2.0): Thunderbird's policies, and the add-on pages in the test Thunderbird.
+"""The add-on in the test Thunderbird: Thunderbird's policies and the add-on pages.
 
 Marionette knows no tabs in Thunderbird. A script for an add-on page goes from the chrome context to Marionette's
 window actor of the page (MarionetteCommands). A click is a WebDriver action in the chrome context at the place of
@@ -31,6 +31,9 @@ async function poll(fn, ms = 5000, step = 50) {
   }
 }
 const tabOf = path => tabmail.tabInfo.find(t => t.browser?.currentURI?.spec.endsWith(path));
+// The page of a popup window (call, ring): the first one whose URL has `part`.
+const popupBrowsers = () => [...Services.wm.getEnumerator(null)].map(w => w.document.getElementById("requestFrame")).filter(Boolean);
+const popupOf = part => popupBrowsers().find(b => b.currentURI?.spec.includes(part));
 const spaceButton = () => [...doc.querySelectorAll("#spacesToolbar button")].find(b => b.title === TITLE);
 """.replace("TITLE", json.dumps(SPACE_TITLE))
 
@@ -73,7 +76,7 @@ def remove_policies():
 
 
 class Space:
-    """The test Thunderbird with the Space version: chrome scripts, page scripts, clicks."""
+    """The test Thunderbird with the add-on: chrome scripts, page scripts, clicks."""
 
     def __init__(self, session, restart=None):
         self.attach(session)
@@ -91,14 +94,15 @@ class Space:
         return self.m.js(CHROME + script, *args, timeout=timeout)
 
     def page(self, path, body, *args, timeout=30000):
-        """Run `body` in the add-on page whose URL ends with `path`. Returns its value."""
+        """Run `body` in the add-on page whose URL ends with `path` (a tab), or has it (a popup window). Returns its
+        value."""
         script = PAGE.replace("ARGS", json.dumps(json.dumps(list(args)))).replace("BODY", body)
         value = self.chrome(
             """
-const tab = await poll(() => tabOf(args[0]));
-if (!tab) throw new Error("no tab " + args[0]);
-await poll(() => tab.browser.browsingContext.currentWindowGlobal);
-const actor = tab.browser.browsingContext.currentWindowGlobal.getActor("MarionetteCommands");
+const browser = await poll(() => tabOf(args[0])?.browser || popupOf(args[0]));
+if (!browser) throw new Error("no page " + args[0]);
+await poll(() => browser.browsingContext.currentWindowGlobal);
+const actor = browser.browsingContext.currentWindowGlobal.getActor("MarionetteCommands");
 const r = await actor.executeScript(args[1], [], { async: true, timeout: args[2] });
 resolve(typeof r === "string" || r === null ? r : (r.serializedValue ?? r));
 """,
@@ -120,6 +124,12 @@ resolve(typeof r === "string" || r === null ? r : (r.serializedValue ?? r));
     def wait(self, path, body, *args, seconds=20):
         """Run `body` in the page until it gives a truthy value. Returns the last value."""
         return poll(lambda: self.page(path, body, *args), seconds, 0.2)
+
+    def popups(self, part=""):
+        """The addresses of the open popup windows (call, ring) that have `part`."""
+        return self.chrome(
+            "resolve(popupBrowsers().map(b => b.currentURI?.spec || '').filter(u => u.includes(args[0])));", part
+        )
 
     def tabs(self):
         return self.chrome("resolve(tabmail.tabInfo.map(t => t.browser?.currentURI?.spec || t.mode.name));")

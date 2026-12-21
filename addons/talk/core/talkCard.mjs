@@ -1,8 +1,7 @@
 /*
  * The texts of the chat card (the card of a conversation in the list) and of the meeting card (the next meeting of a
- * group, in the participants pane), for both versions: the Chat tab (modules/talkUiTooltip.sys.mjs,
- * modules/talkUiMeeting.sys.mjs) and the Talk page (app/chatCard.mjs, app/pane.mjs). No requests: the data comes
- * from the room list, the participants and the EventService (core/talkEvents.mjs).
+ * group, in the participants pane), of the Talk page (app/chatCard.mjs, app/pane.mjs). No requests:
+ * the data comes from the room list, the participants and the EventService (core/talkEvents.mjs).
  */
 import { ROOM_TYPE as T } from "./talkApi.mjs";
 import { plainText, stripBidi } from "./talkFormat.mjs";

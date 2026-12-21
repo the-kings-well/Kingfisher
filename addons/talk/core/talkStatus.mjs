@@ -1,8 +1,7 @@
 /*
  * Your Nextcloud user status: read it, change it, and the heartbeat (online / away) that tells Nextcloud you are
  * active, as the Nextcloud web page and the Talk apps do. StatusService: one for each connection of an account
- * (TalkAccount.userStatus). Also the texts of the status button and the status menu, for both versions: the status
- * bar of the Chat tab (modules/talkUiStatus.sys.mjs) and the status button of the Talk page (app/status.mjs).
+ * (TalkSession.userStatus). Also the texts of the status button and the status menu of the Talk page (app/status.mjs).
  *
  * Nextcloud user_status API (server apps/user_status):
  * - GET  user_status                 your status {status, statusIsUserDefined, message, messageId, icon, clearAt}

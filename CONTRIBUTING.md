@@ -25,8 +25,9 @@ flowchart TD
   tools --> unit
   subgraph addon["Each add-on"]
     unit["Unit tests: node --test"] --> build["Build the XPI"]
-    build --> repro["Reproducible builds: two builds of each version, compared"]
-    repro --> e2e["E2E tests: headless Thunderbird and the fake Nextcloud server,<br>hostile content, only the server contacted"]
+    build --> repro["Reproducible build: two builds, compared"]
+    repro --> linter["addons-linter: the validator of ATN"]
+    linter --> e2e["E2E tests: headless Thunderbird and the fake Nextcloud server,<br>hostile content, only the server contacted"]
   end
 ```
 
@@ -38,35 +39,69 @@ The tests use only the fake Nextcloud server. Never test with a real account.
 `sh addons/talk/tests/run.sh [files]` in the container. The tests import the modules directly. `tests/lib/` has the
 fakes:
 
-| File         | Function                                                                                               |
-| ------------ | ------------------------------------------------------------------------------------------------------ |
-| `talk.mjs`   | A fake Talk server behind `fetch()`, with new state for each test and a request log (`talk.requests`). |
-| `clock.mjs`  | A fake clock: timers run only at `clock.advance(ms)`. `settle()` lets the open promises finish.        |
-| `office.mjs` | Sample rooms and messages, and an account that is connected to the fake server.                        |
-| `chrome.mjs` | Fakes for the Thunderbird modules (`resource:` imports) and the chat core.                             |
+| File          | Function                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------ |
+| `talk.mjs`    | A fake Talk server behind `fetch()`, with new state for each test and a request log (`talk.requests`). |
+| `clock.mjs`   | A fake clock: timers run only at `clock.advance(ms)`. `settle()` lets the open promises finish.        |
+| `session.mjs` | A `TalkSession` with a fake platform (preferences, windows, idle time).                                |
+| `office.mjs`  | Sample rooms and messages, and a session that is connected to the fake server.                         |
+| `sockets.mjs` | A fake WebSocket, for push and the signaling server.                                                   |
+| `dom.mjs`     | The parts of the DOM that the modules of the pages use in the tests.                                   |
 
 A new module needs no entry in a list: `build.py` adds every file of its folders to the XPI, and `modules.test.mjs`
 loads every module.
 
-## The Space version (2.0)
+## Structure of Kingfisher Talk
 
-Kingfisher Talk 2.0 shows Talk in its own Thunderbird space. It is a second build of the same add-on, from the same
-folder:
+Kingfisher Talk shows Nextcloud Talk in its own Thunderbird space. The folder of the add-on is `addons/talk/`:
 
-| Path                  | Function                                                                                    |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `manifest.space.json` | The manifest of 2.0. `build.py --space` builds the XPI.                                     |
-| `background/`         | The session (`core/talkSession.mjs`), the Space button, the notifications and the settings. |
-| `app/`                | The Talk page in the space.                                                                 |
-| `options/`            | The setup and options page.                                                                 |
-| `experiments/space/`  | An Experiment that hides Thunderbird's address toolbar above the tabs of the add-on.        |
-| `devtest/e2e_space/`  | The e2e tests of 2.0. Thunderbird's policies give the organisation settings.                |
+| Path           | Function                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| `core/`        | The logic, as web-standard JavaScript: the session, the server API, the rooms and messages, the calls    |
+| `background/`  | The background page: the session, the Space button, the notifications, the settings, the windows         |
+| `app/`         | The Talk page in the space. The messages are in an iframe (`view.html`)                                  |
+| `call/`        | The call window and the ring window                                                                      |
+| `options/`     | The settings page. It is also the setup                                                                  |
+| `experiments/` | The Experiments. Each one has one function and its own namespace                                         |
+| `msgstyle/`    | The style of the messages, and the emoji fonts                                                           |
+| `data/`        | The list of the Google stickers                                                                          |
+| `atn/`         | The texts for addons.thunderbird.net                                                                     |
+| `tools/`       | Scripts that fetch the third-party files (`VENDOR.md`)                                                   |
+| `tests/`       | Unit tests                                                                                               |
+| `devtest/`     | The test lab: e2e tests, benchmark, UI parity check ([devtest/README.md](addons/talk/devtest/README.md)) |
 
-The pages use the session of the background page directly: `backgroundApp()` (`app/dom.mjs`) gets the API through
-`runtime.getBackgroundPage()`. A page removes its handlers when it closes (`track()`).
+```mermaid
+flowchart LR
+  subgraph pages["Pages"]
+    app["Talk page<br>app/"]
+    call["Call and ring windows<br>call/"]
+    options["Settings page<br>options/"]
+  end
+  subgraph bg["Background page"]
+    platform["Platform, notifications,<br>settings: background/"]
+    session["TalkSession<br>core/talkSession.mjs"]
+    client["TalkClient<br>core/talkClient.mjs"]
+  end
+  app --> session
+  call --> session
+  options --> platform
+  platform --> session
+  session --> client
+  client -->|"HTTPS"| server["Nextcloud"]
+```
 
-Each Experiment of 2.0 has one function and its own namespace in `experiments/`. An Experiment uses Thunderbird
-internals: its header comment lists them. Check them after each Thunderbird update with `devtest/e2e_space/`.
+- The pages use the session of the background page directly: `backgroundApp()` (`app/dom.mjs`) gets the API through
+  `runtime.getBackgroundPage()`. A page removes its handlers when it closes (`track()`).
+- A call has its own Nextcloud session. Its cookies stay in the `CookieJar` of the call. `background/sessionFetch.mjs`
+  puts them into the requests with `webRequest`.
+
+| Experiment        | Function                                                                                  |
+| ----------------- | ----------------------------------------------------------------------------------------- |
+| `kingfisherSpace` | Hides Thunderbird's address toolbar above the tabs of the add-on                          |
+| `kingfisherMedia` | Lets the call window use the camera, the microphone and WebRTC. Thunderbird has no prompt |
+
+An Experiment uses Thunderbird internals: its header comment lists them. Check them after each Thunderbird update with
+`devtest/e2e/`.
 
 ## Security
 
@@ -81,7 +116,7 @@ to find new CVEs.
 | ESLint `no-unsanitized`                            | HTML from strings into the DOM                                                          |
 | Hostile content (`addons/talk/tests/hostile.json`) | Scripts, bad links, HTML and direction overrides in messages, names and reactions       |
 | Privacy (e2e `test_zz_…`)                          | Requests to a host other than the Talk server                                           |
-| addons-linter (`tools/addons_lint.py`)             | Findings of the ATN validator in the Space version                                      |
+| addons-linter (`tools/addons_lint.py`)             | Findings of the ATN validator                                                           |
 
 ### Exceptions
 
@@ -123,7 +158,7 @@ Sign commits and tags on your local computer. Never put a private key into CI.
 ## The ATN package
 
 `addons/talk/atn/` has the texts for addons.thunderbird.net (ATN): the listing with the notes to reviewers
-(`listing.md`) and the privacy policy (`privacy-policy.md`). They describe the Space version.
+(`listing.md`) and the privacy policy (`privacy-policy.md`).
 
 - Change these texts together with each change of the features, the permissions, the hosts or the stored data.
 - ATN reviews the files in the XPI. Do not add a build step that changes code.
@@ -132,7 +167,8 @@ Sign commits and tags on your local computer. Never put a private key into CI.
 - The settings page lists the data that goes to the server (`options/options.html`).
 - The linter checks for Firefox. `ACCEPTED` in `tools/addons_lint.py` has the findings that do not apply to
   Thunderbird, each with its reason.
-- The Space version supports the current Thunderbird ESR (`strict_min_version` in `manifest.space.json`).
+- The add-on supports the current Thunderbird ESR (`strict_min_version` in `manifest.json`). CI runs the e2e tests
+  with the ESR and with the release version of Thunderbird.
 
 ## Release
 
@@ -146,7 +182,7 @@ Each add-on has its own version (`addons/<addon>/manifest.json`) and its own tag
 ```mermaid
 flowchart LR
   tag["Tag<br>talk-v1.0.1"] --> ci["CI: make check"]
-  ci --> xpi["Generic XPI<br>(no organisation settings)"]
+  ci --> xpi["XPI with the<br>update feed"]
   xpi --> rel["GitHub release<br>talk-v1.0.1 (immutable)"]
   rel --> feed["GitHub Pages<br>talk/updates.json"]
   feed -->|"checks every 24 h"| tb["Thunderbird<br>updates the add-on"]
@@ -192,23 +228,21 @@ These rules apply to all changes, also to changes made with AI tools. Review gen
 what is not necessary.
 
 - **Names:** Use clear names. The code is the primary documentation.
-- **Core:** `addons/<addon>/core/` is web-standard JavaScript, for Thunderbird's chrome code and for extension
-  pages. ESLint stops chrome globals (`Services`, `ChromeUtils`, …) and Thunderbird modules there. Give a platform
+- **Core:** `addons/<addon>/core/` is web-standard JavaScript, for all pages of the add-on. ESLint stops chrome globals (`Services`, `ChromeUtils`, …) and Thunderbird modules there. Give a platform
   function to the core as a parameter.
-- **Add-on pages:** `background/`, `app/` and `options/` have no chrome rights. ESLint stops chrome globals there.
+- **Add-on pages:** `background/`, `app/`, `call/` and `options/` have no chrome rights. ESLint stops chrome globals there.
 - **Requests:** Each request to the Nextcloud server goes through `TalkClient` (`addons/talk/core/talkClient.mjs`).
-- **Services:** A feature of an account is a class with `#private` state (`TalkSync`, `FileService`, …). It gets its
-  dependencies in the constructor. The window code uses only the public members of the account, its services and
-  its conversations.
+- **Services:** A feature of the session is a class with `#private` state (`TalkSync`, `FileService`, …). It gets its
+  dependencies in the constructor. The pages use only the public members of the session, its services and its
+  conversations.
 - **Module header:** Start each module with a short comment. It tells what the module does and why.
 - **Comments:** Tell why. Do not repeat the code. Do not tell its history or the discussions about it.
 - **Docs:** Write comments and docs in Simplified Technical English (STE). Write only what a reader needs.
 - **Tests:** Add a test for each fix. Make sure that the test checks the intended behaviour.
 - **Commits:** Use [Conventional Commits](https://www.conventionalcommits.org) (`feat(talk): …`, `fix(talk): …`).
   Sign each commit.
-- **Logs:** Never log message text, file names or credentials. Log through a `Logger` (`core/talkLog.mjs`): the
-  account log (`account.log`) or the log of the window code (`log` in `platformChrome.sys.mjs`). Give an error as
-  the second argument, not in the text: the logger writes only its safe part.
+- **Logs:** Never log message text, file names or credentials. Log through a `Logger` (`core/talkLog.mjs`):
+  `session.log` or a child of it. Give an error as the second argument, not in the text: the logger writes only its safe part.
 - **Diagrams:** Use Mermaid blocks in the Markdown files. Do not add image files.
 - **Logo:** The source is `media/logo/kingfisher-logo.svg`. Make the add-on images from it
   (`addons/talk/icons/kingfisher-*.png`, `addons/talk/msgstyle/kingfisher.png`), with a transparent background.

@@ -1,8 +1,7 @@
 // Paste into the input box: a picture goes into the card as a file; text stays text.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { onlyPathsOf, pastedName } from "../core/talkFiles.mjs";
-import { pasteFiles } from "../modules/talkUiDrop.sys.mjs";
+import { onlyNamesFiles, onlyPathsOf, pastedName } from "../core/talkFiles.mjs";
 
 test("the name of a pasted picture", () => {
   const at = new Date(2026, 11, 16, 9, 5, 7);
@@ -20,27 +19,12 @@ test("a copied file: its path or URI is not pasted as text", () => {
 });
 
 test("which paste goes into the card as a picture, and which stays text", () => {
-  const pasteInto = data => {
-    const added = [];
-    const view = {
-      _conv: { account: { protocol: { id: "prpl-nctalk" } }, target: { token: "t1" } },
-      _nctalkCard: { addFiles: f => (added.push(...f), true) },
-    };
-    const event = {
-      clipboardData: { files: [{ name: "image.png", type: "image/png" }], getData: t => data[t] || "" },
-      taken: false,
-      preventDefault() {
-        this.taken = true;
-      },
-    };
-    pasteFiles(view, event);
-    return event.taken && added.length === 1;
-  };
-  assert.ok(pasteInto({}), "a picture alone");
-  assert.ok(pasteInto({ "text/plain": "https://example.org/a/cat.png" }), "from a browser (its address)");
-  assert.ok(pasteInto({ "text/plain": "/home/me/Pictures/cat.png\n" }), "from an image viewer (its path)");
-  assert.ok(pasteInto({ "text/plain": '<meta charset="utf-8"><img src="https://x.org/c.png">' }), "an <img> tag");
-  assert.ok(pasteInto({ "text/plain": "data:image/png;base64,AAAA" }), "a data address");
-  assert.ok(!pasteInto({ "text/plain": "Total\t12\nNet\t10" }), "text from an office program stays text");
-  assert.ok(!pasteInto({ "text/plain": "see https://example.org" }), "text with an address stays text");
+  const isPicture = text => onlyNamesFiles(text, [{ name: "image.png", type: "image/png" }]);
+  assert.ok(isPicture(""), "a picture alone");
+  assert.ok(isPicture("https://example.org/a/cat.png"), "from a browser (its address)");
+  assert.ok(isPicture("/home/me/Pictures/cat.png\n"), "from an image viewer (its path)");
+  assert.ok(isPicture('<meta charset="utf-8"><img src="https://x.org/c.png">'), "an <img> tag");
+  assert.ok(isPicture("data:image/png;base64,AAAA"), "a data address");
+  assert.ok(!isPicture("Total\t12\nNet\t10"), "text from an office program stays text");
+  assert.ok(!isPicture("see https://example.org"), "text with an address stays text");
 });
