@@ -24,7 +24,7 @@ The add-ons are written in JavaScript because that just happens to be what Thund
 
 Claude writes all of the code and _I read the code only when I feel like I need to._ I don't particularly care what the code looks like as long as static analysis does not complain and benchmarking does not flag serious performance issues.
 
-I value my time and yours; if I commit documentation to this repository know that I have read and digested its content and I am not marely trying to pass on AI slop to you, dear reader.
+I value my time and yours; if I commit documentation to this repository know that I have read and digested its content and I am not merely trying to pass on AI slop to you, dear reader.
 
 ## Docs
 
