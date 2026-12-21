@@ -53,7 +53,7 @@ loads every module.
 
 ## Structure of Kingfisher Talk
 
-Kingfisher Talk shows Nextcloud Talk in its own Thunderbird space. The folder of the add-on is `addons/talk/`:
+The folder of the add-on is `addons/talk/`:
 
 | Path           | Function                                                                                                 |
 | -------------- | -------------------------------------------------------------------------------------------------------- |
@@ -95,13 +95,8 @@ flowchart LR
 - A call has its own Nextcloud session. Its cookies stay in the `CookieJar` of the call. `background/sessionFetch.mjs`
   puts them into the requests with `webRequest`.
 
-| Experiment        | Function                                                                                  |
-| ----------------- | ----------------------------------------------------------------------------------------- |
-| `kingfisherSpace` | Hides Thunderbird's address toolbar above the tabs of the add-on                          |
-| `kingfisherMedia` | Lets the call window use the camera, the microphone and WebRTC. Thunderbird has no prompt |
-
-An Experiment uses Thunderbird internals: its header comment lists them. Check them after each Thunderbird update with
-`devtest/e2e/`.
+The [notes to reviewers](addons/talk/atn/listing.md#notes-to-reviewers) explain each Experiment. An Experiment uses
+Thunderbird internals: its header comment lists them. Check them after each Thunderbird update with `devtest/e2e/`.
 
 ## Security
 
@@ -164,7 +159,9 @@ Sign commits and tags on your local computer. Never put a private key into CI.
 - ATN reviews the files in the XPI. Do not add a build step that changes code.
 - `addons/talk/VENDOR.md` is in the XPI. It has the version, the exact file address and the changes of each third-party
   file.
-- The settings page lists the data that goes to the server (`options/options.html`).
+- `privacy-policy.md` is the source of the privacy facts. "Your data" in `listing.md`, the note in the settings page
+  (`options/options.html`) and the notes in the picker (`app/pickerMedia.mjs`) are short versions of it. Change them
+  together.
 - The linter checks for Firefox. `ACCEPTED` in `tools/addons_lint.py` has the findings that do not apply to
   Thunderbird, each with its reason.
 - The add-on supports the current Thunderbird ESR (`strict_min_version` in `manifest.json`). CI runs the e2e tests
@@ -209,7 +206,6 @@ by hand.
 ### Reproducible builds
 
 The same source gives the same XPI, byte for byte: each entry in the XPI has a fixed time and fixed permissions.
-`make check` builds each add-on two times and compares the results.
 
 To check the XPI of a release, build it again from the tag in the dev container and compare the SHA-256:
 

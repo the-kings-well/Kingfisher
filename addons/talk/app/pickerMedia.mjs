@@ -217,8 +217,8 @@ export function stickerMode(ui) {
     if (!on()) {
       grid.append(
         kit.consent(
-          "Stickers come from Google (fonts.gstatic.com). When you use stickers, Google sees your IP address. " +
-            "Nothing else is sent. A sent sticker goes from your Nextcloud to the others.",
+          "Stickers come from Google (fonts.gstatic.com). Google sees your IP address and which stickers you look at " +
+            "or send. A sent sticker goes from your Nextcloud to the others.",
           "Enable stickers",
           async () => {
             const service = stickers();

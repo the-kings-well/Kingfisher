@@ -20,47 +20,28 @@ flowchart LR
   end
   google["Google stickers<br>(optional)"]
   giphy["GIPHY<br>(optional)"]
-  hpb["Signaling server and<br>media server (optional)"]
+  signaling["Signaling server<br>(optional)"]
+  media["Media server<br>(optional)"]
   stun["STUN and TURN servers"]
   peers["Other people in the call"]
   space --> session
   callwin --> session
-  session -->|"HTTPS, app password"| talk
-  session --> files
-  session --> presence
-  session --> giphyapp
-  session --> google
-  session --> giphy
-  callwin -->|"WSS, ticket"| hpb
+  session -->|"HTTPS and WSS, app password"| nextcloud
+  session -->|"HTTPS"| google
+  session -->|"HTTPS, your own API key"| giphy
+  giphyapp -->|"the admin's API key"| giphy
+  session -->|"WSS, ticket"| signaling
+  callwin -->|"WebRTC"| media
   callwin -->|"WebRTC"| stun
   callwin -->|"WebRTC (without a media server)"| peers
 ```
 
 ## Privacy
 
-The add-on connects only to your Nextcloud server. It connects to Google or GIPHY only after
-you enable them, and to the servers of a call only in a call.
+The add-on connects only to your Nextcloud server. It connects to Google or GIPHY only after you enable them, and to
+the servers of a call only in a call. Only your Nextcloud server gets your app password.
 
-| Service                    | When                                                 | Data sent                                                    |
-| -------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ |
-| Your Nextcloud server      | Always                                               | Messages, files, status, searches, call signaling            |
-| Google (fonts.gstatic.com) | After **Enable stickers**                            | The sticker images that you look at or send, your IP address |
-| GIPHY                      | With your own API key, after **Enable GIPHY search** | Your search words, your IP address                           |
-| Signaling server (HPB)     | In a call, when the admin installed an HPB           | A ticket from your server, call signaling, your IP address   |
-| Media server (HPB)         | In a call, when the HPB has a media server           | Your audio and video, your IP address                        |
-| STUN and TURN servers      | In a call                                            | Your IP address. TURN: your audio and video, encrypted       |
-| Other people in the call   | In a call without a media server                     | Your audio and video, your IP address                        |
-
-When the admin installs the GIPHY app on Nextcloud, the server sends the GIF searches to GIPHY with the admin's key.
-
-The admin sets the signaling, media, STUN and TURN servers in the Talk settings. They can be other hosts than your
-Nextcloud server. The default STUN server of Nextcloud is `stun.nextcloud.com`. The add-on sends your app password
-only to your Nextcloud server, never to these servers.
-
-A sticker or GIF that you send goes into your private attachment folder first. The other people load it from
-Nextcloud only.
-
-The full text is in the [privacy policy](atn/privacy-policy.md).
+The [privacy policy](atn/privacy-policy.md) lists the data that each service gets and the data on your computer.
 
 ## Safety
 
@@ -68,14 +49,7 @@ The full text is in the [privacy policy](atn/privacy-policy.md).
   secret, and text pasted from another chat. The setting **Sending** can limit sending to **Note to self**.
 - **Attachments:** The add-on uploads only to a private folder (default `Chat attachments`). It refuses a shared
   folder and never uploads to `Talk/`. It never overwrites a file.
-- **App password:** It is in your Thunderbird profile, not encrypted. You can revoke it in Nextcloud at any time.
-- **Logs:** Logs never contain message text, file names or credentials. The setting **Debug log** adds only counts and
-  times.
-- **Pictures:** Profile pictures and conversation pictures stay in the profile for at most 30 days. Pictures in
-  messages are only in memory.
-- **Camera and microphone:** The add-on uses them only while the call window is open. Closing the call window leaves
-  the call.
-- **Call session:** The cookies of a call stay in memory. The add-on deletes them when you leave the call.
+- **Calls:** Closing the call window leaves the call.
 
 ## Roadmap
 

@@ -40,13 +40,13 @@ call window is open. It does not record. All audio and video is encrypted on the
 The administrator of your Nextcloud server sets the servers of the calls. They can be on other hosts than your Nextcloud
 server.
 
-| Receiver                                           | When                           | Data                                                       | Purpose                |
-| -------------------------------------------------- | ------------------------------ | ---------------------------------------------------------- | ---------------------- |
-| Signaling server                                   | The administrator installed it | Your IP address, a ticket for the call, the call signaling | To set up the call     |
-| Media server                                       | The administrator installed it | Your IP address, your audio and video                      | To send them to others |
-| STUN server (default: `stun.nextcloud.com`)        | In each call                   | Your IP address                                            | To find a connection   |
-| TURN server                                        | A direct connection fails      | Your IP address, your audio and video (encrypted)          | To pass them on        |
-| The other people in the call, without media server | In each such call              | Your IP address, your audio and video                      | To talk to them        |
+| Receiver                                           | When                           | Data                                                                              | Purpose                |
+| -------------------------------------------------- | ------------------------------ | --------------------------------------------------------------------------------- | ---------------------- |
+| Signaling server                                   | The administrator installed it | Your IP address, a ticket for the call, the call signaling                        | To set up the call     |
+| Media server                                       | The administrator installed it | Your IP address, your audio and video                                             | To send them to others |
+| STUN server (default: `stun.nextcloud.com`)        | In each call                   | Your IP address                                                                   | To find a connection   |
+| TURN server                                        | The administrator set one      | Your IP address. When a direct connection fails: your audio and video (encrypted) | To pass them on        |
+| The other people in the call, without media server | In each such call              | Your IP address, your audio and video                                             | To talk to them        |
 
 These servers do not get your app password.
 
