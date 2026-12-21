@@ -6,6 +6,8 @@ FROM docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a23
 
 ARG TB_VERSION=162.0
 ARG TB_SHA256=aa0e884171621bd0ffc13d57214f41b51cf811ce412cadbc6b547dd0141872bf
+ARG ESR_VERSION=153.9.0esr
+ARG ESR_SHA256=f9ae0254d81c319172bada5b49b7aed1c63af881c31be0d8795c7fa0fa3f4f21
 ARG GITLEAKS_VERSION=8.30.1
 ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 ARG TRIVY_VERSION=0.77.0
@@ -19,12 +21,16 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
       fonts-noto-core fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
 
-# Thunderbird from Mozilla, checked against the published SHA-256.
+# Thunderbird from Mozilla, the release version and the ESR, checked against the published SHA-256.
 RUN curl -fsSL -o /tmp/tb.tar.xz \
       "https://archive.mozilla.org/pub/thunderbird/releases/${TB_VERSION}/linux-x86_64/en-US/thunderbird-${TB_VERSION}.tar.xz" \
     && echo "${TB_SHA256}  /tmp/tb.tar.xz" | sha256sum -c - \
     && tar -xJf /tmp/tb.tar.xz -C /opt && rm /tmp/tb.tar.xz \
     && ln -s /opt/thunderbird/thunderbird /usr/local/bin/thunderbird
+RUN curl -fsSL -o /tmp/tb.tar.xz \
+      "https://archive.mozilla.org/pub/thunderbird/releases/${ESR_VERSION}/linux-x86_64/en-US/thunderbird-${ESR_VERSION}.tar.xz" \
+    && echo "${ESR_SHA256}  /tmp/tb.tar.xz" | sha256sum -c - \
+    && mkdir /opt/thunderbird-esr && tar -xJf /tmp/tb.tar.xz -C /opt/thunderbird-esr --strip-components=1 && rm /tmp/tb.tar.xz
 
 # gitleaks (secret scan), checked against the published SHA-256.
 RUN curl -fsSL -o /tmp/gl.tgz \
@@ -46,7 +52,7 @@ ENV PATH=/opt/py/bin:$PATH
 
 # The e2e tests make Thunderbird's distribution folder with a policies.json (organisation
 # settings of the add-on), and remove it after the tests.
-RUN chown node:node /opt/thunderbird
+RUN chown node:node /opt/thunderbird /opt/thunderbird-esr
 
 # The user "node" (uid 1000) is the host user with podman --userns=keep-id:uid=1000,gid=1000 (tools/dev.sh).
 USER node

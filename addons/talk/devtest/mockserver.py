@@ -9,9 +9,10 @@ as another person (threadTitle: the message starts a thread).
 GET /_test/log returns the request log (method, path, query, ms, request and answer bytes). POST /_test/reset clears
 the request log and the recorded mentions and edits (the e2e tests do it before each test). POST /_test/fail
 {"method", "path", "status", "count"} answers the next `count` requests of that method and path with the status.
+--demo: the data of the pictures for the ATN listing (demo.py).
 --bench: the fixed data of the benchmark and the parity check (bench.py, parity.py): the history has fixed times
 (before midnight of today, UTC), and "Bench Room" has 200 messages with quotes, code, reactions and a thread.
-Run: python3 -I devtest/mockserver.py [--delay-ms 120] [--bench]
+Run: python3 -I devtest/mockserver.py [--delay-ms 120] [--bench | --demo]
 """
 
 import argparse
@@ -100,7 +101,7 @@ def png(color, w=64, h=64):
 
 
 class State:
-    def __init__(self):
+    def __init__(self, rooms=True):
         self.next_id = 1000
         self.rooms = {}
         self.msgs = {}  # token -> [message]
@@ -150,6 +151,10 @@ class State:
             },
         }
         self.backup = None  # your saved status while an automatic one (calendar, call) is active
+        if rooms:
+            self.add_test_rooms()
+
+    def add_test_rooms(self):
         self.add_room("NoteSelf01", 6, "me", "Notiz an mich")
         self.add_room("GroupTeam1", 2, "team", "Project Team", members=["alex", "bo", "chris"], fav=True)
         self.add_room("GroupFin02", 2, "finance", "Finance", members=["dana", "eli"])
@@ -457,6 +462,7 @@ def dav_props(path):
 
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    avatar = None  # --demo: (id, name) -> SVG
 
     def log_message(self, *a):
         pass
@@ -927,6 +933,8 @@ class H(BaseHTTPRequestHandler):
             )
         if p.startswith("/index.php/avatar/"):
             uid = p.split("/")[3]
+            if self.avatar:
+                return self.send(200, raw=self.avatar(uid, PEOPLE.get(uid, uid)), ctype="image/svg+xml")
             crc = zlib.crc32(uid.encode())  # the same colour in each run (screenshots)
             return self.send(200, raw=png([(crc >> s) & 255 for s in (0, 8, 16)]), ctype="image/png")
         if p == SP4 + "/room/note-to-self":
@@ -984,6 +992,8 @@ class H(BaseHTTPRequestHandler):
         if p.startswith(SP1 + "/room/") and p.endswith("/avatar"):
             tok = parts[-2]
             r = S.rooms.get(tok)
+            if r and self.avatar:
+                return self.send(200, raw=self.avatar(tok, r["displayName"]), ctype="image/svg+xml")
             if r and r["type"] == 2:
                 return self.send(200, raw=png([90, 140, 200]), ctype="image/png")
             return self.send(200, raw=b"<svg xmlns='http://www.w3.org/2000/svg'/>", ctype="image/svg+xml")
@@ -1234,6 +1244,7 @@ def main():
     ap.add_argument("--delay-ms", type=int, default=80, help="added to every answer, like a real server")
     ap.add_argument("--port", type=int, default=8443)
     ap.add_argument("--bench", action="store_true", help="the fixed data of bench.py and parity.py")
+    ap.add_argument("--demo", action="store_true", help="the data of the pictures for the listing (demo.py)")
     a = ap.parse_args()
     DELAY = a.delay_ms / 1000
     if a.bench:
@@ -1241,6 +1252,14 @@ def main():
         S = State()
         S.add_bench_room()
         FROZEN_NOW = None
+    if a.demo:
+        import demo
+
+        PEOPLE.clear()
+        PEOPLE.update(demo.PEOPLE)
+        S = State(rooms=False)
+        demo.fill(S, NOW())
+        H.avatar = staticmethod(demo.avatar)
     mockcall.setup(S, NOTIFS, notify_call, ws_send, PEOPLE)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

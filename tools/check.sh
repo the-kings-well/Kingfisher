@@ -59,8 +59,10 @@ for addon in addons/*/; do
   step "$name: addons-linter"
   python3 -I tools/addons_lint.py "$repro"/a/*.xpi
   if [ "$E2E" = 1 ] && [ -d "$addon/devtest/e2e" ]; then
-    step "$name: e2e tests"
-    pytest -q "$addon/devtest/e2e"
+    for tb in /opt/thunderbird /opt/thunderbird-esr; do
+      step "$name: e2e tests ($("$tb/thunderbird" --version))"
+      TB_DIR=$tb pytest -q "$addon/devtest/e2e"
+    done
   fi
 done
 step "all checks passed"

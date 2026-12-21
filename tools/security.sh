@@ -44,15 +44,18 @@ python3 -I tools/trivy_gate.py "$OUT/npm.json" "$OUT/pip.json" "$OUT/containerfi
 echo "zizmor: GitHub workflows"
 zizmor --offline --no-progress .github/ || status=1
 
-# Thunderbird in the image: a newer release has security fixes. A warning: the add-on's minimum version and the
-# image move together (manifest.json strict_min_version).
-tb=$(sed -n 's/^ARG TB_VERSION=//p' container/Containerfile)
-latest=$(curl -fsS -m 10 https://product-details.mozilla.org/1.0/thunderbird_versions.json 2>/dev/null |
-  python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("LATEST_THUNDERBIRD_VERSION", ""))' 2>/dev/null ||
-  true)
-if [ -n "$latest" ] && [ "$latest" != "$tb" ]; then
-  echo "WARNING: the image has Thunderbird $tb, the latest release is $latest (container/Containerfile TB_VERSION)."
-fi
+# Thunderbird in the image, the release version and the ESR: a newer version has security fixes. A warning.
+versions=$(curl -fsS -m 10 https://product-details.mozilla.org/1.0/thunderbird_versions.json 2>/dev/null || true)
+check_thunderbird() { # ARG in the Containerfile, key in the version list
+  pinned=$(sed -n "s/^ARG $1=//p" container/Containerfile)
+  latest=$(printf '%s' "$versions" |
+    python3 -I -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$2" 2>/dev/null || true)
+  if [ -n "$latest" ] && [ "$latest" != "$pinned" ]; then
+    echo "WARNING: the image has Thunderbird $pinned, the latest version is $latest (container/Containerfile $1)."
+  fi
+}
+check_thunderbird TB_VERSION LATEST_THUNDERBIRD_VERSION
+check_thunderbird ESR_VERSION THUNDERBIRD_ESR
 
 # The base image: Dependabot may not read a file named Containerfile. A newer image under the same tag has
 # security fixes: a warning, then update the digest in container/Containerfile.

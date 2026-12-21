@@ -11,6 +11,7 @@ profile or a real Nextcloud account.
 | `mockserver.py` | The fake Talk server on `https://127.0.0.1:8443`, with test people, rooms and messages.                              |
 | `mockcall.py`   | Calls in the fake server: conversation sessions, call flags, Talk signaling and a fake HPB with a fake media server. |
 | `bench.py`      | The benchmark: start, open, send, receive, idle cost, load, memory and draw time. See below.                         |
+| `demo.py`       | The pictures for the ATN listing, with the data of a small office (`mockserver.py --demo`).                          |
 | `parity.py`     | The UI parity check: pictures and a layout record of fixed UI states, and the comparison of two records.             |
 | `tb.sh`         | Starts a test Thunderbird (profile `run/profile`, Marionette port 2829).                                             |
 | `stop.sh`       | Stops the test Thunderbird.                                                                                          |
@@ -23,6 +24,13 @@ pytest addons/talk/devtest/e2e
 
 `make check` also runs these tests. They write the organisation settings to
 `/opt/thunderbird/distribution/policies.json`, so they run only in the dev container.
+
+The container has the release version and the ESR of Thunderbird. `make check` runs the tests with both. To run them with
+the ESR:
+
+```sh
+TB_DIR=/opt/thunderbird-esr pytest addons/talk/devtest/e2e
+```
 
 The tests of a run use one Thunderbird, in the order of the files. `test_basics.py` sets up the account: a run of one
 file must include it, for example `pytest test_basics.py test_chat.py`. `test_zz.py` checks the whole session: only the

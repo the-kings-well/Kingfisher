@@ -12,7 +12,7 @@ from lab import poll
 
 # Thunderbird reads the policies (organisation settings) at its start. The dev container lets the test user make
 # this folder.
-POLICIES = "/opt/thunderbird/distribution/policies.json"
+POLICIES = os.path.join(os.environ.get("TB_DIR", "/opt/thunderbird"), "distribution", "policies.json")
 APP = "/app/app.html"
 OPTIONS = "/options/options.html"
 SPACE_TITLE = "Kingfisher Talk"
