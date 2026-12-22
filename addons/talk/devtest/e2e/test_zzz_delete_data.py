@@ -43,7 +43,8 @@ def test_disconnect_and_delete_data(tb):
     assert tb.page(OPTIONS, LEFT) == before, "Cancel deletes nothing"
     tb.click(OPTIONS, "#delete-data")
     assert tb.wait(OPTIONS, "return $('#delete-dialog').open;")
-    tb.click(OPTIONS, "#delete-ok")
+    # The page loads again when everything is deleted.
+    assert tb.wait_reload(OPTIONS, lambda: tb.click(OPTIONS, "#delete-ok"))
     assert tb.wait(OPTIONS, "return $('#delete-data')?.hidden && $('#state').dataset.state === 'offline';")
     left = tb.page(OPTIONS, LEFT)
     assert left["login"] == [None, None, None] and left["pollSeconds"] == 7, left

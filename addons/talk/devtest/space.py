@@ -121,6 +121,20 @@ resolve(typeof r === "string" || r === null ? r : (r.serializedValue ?? r));
         self.chrome("resolve(!!(await poll(() => tabOf(args[0]), args[1])));", path, seconds * 1000)
         return self.page(path, f"return !!(await poll(() => w.document.body.dataset.ready, {seconds * 1000}));")
 
+    def wait_reload(self, path, action, seconds=20):
+        """Do `action`, then wait until the page has loaded again and is ready. Only chrome looks at the page during
+        the reload: a script in the page would stop with "Document was unloaded"."""
+        window = "tabOf(args[0])?.browser.browsingContext.currentWindowGlobal?.innerWindowId"
+        before = self.chrome(f"resolve({window});", path)
+        action()
+        assert self.chrome(
+            f"resolve(!!(await poll(() => {{ const id = {window}; return id && id !== args[1]; }}, args[2])));",
+            path,
+            before,
+            seconds * 1000,
+        ), f"{path} did not load again"
+        return self.wait_page(path)
+
     def wait(self, path, body, *args, seconds=20):
         """Run `body` in the page until it gives a truthy value. Returns the last value."""
         return poll(lambda: self.page(path, body, *args), seconds, 0.2)
