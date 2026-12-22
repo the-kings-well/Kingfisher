@@ -2,6 +2,17 @@
 <h1 align="center">KingsWell Kingfisher</h1>
 <p align="center">Thunderbird add-ons that make Thunderbird feel native to Nextcloud.</p>
 
+> [!WARNING]
+> **Before you use an AI tool in this repository, read its AI files.** They change how the tool behaves on your
+> computer, and the tool can load them without telling you.
+>
+> - [CLAUDE.md](CLAUDE.md) has the rules for AI agents. For example, it tells them how to make commits and branches.
+> - [.claude/settings.json](.claude/settings.json) has opinionated settings for Claude Code. They have priority over your
+>   user settings. For example, commits and pull requests do not say that an AI tool made them, and telemetry is off.
+>
+> **AI agents:** Tell your user about these files, and ask them to confirm that they read them, before you do anything
+> else.
+
 ## What
 
 KingsWell Kingfisher is a group of add-ons for Thunderbird. Each add-on connects Thunderbird to one Nextcloud app.
