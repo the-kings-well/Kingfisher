@@ -149,7 +149,13 @@ export class ConversationView {
     });
     // The input card grows (more lines, the format row, files, the reply): the newest message stays in view.
     const win = this.#doc.defaultView;
-    win.addEventListener("scroll", () => (this.#atEnd = this.#atBottom()));
+    // Only a move up leaves the end: on the way down to the newest message the view is not at the bottom yet.
+    let last = 0;
+    win.addEventListener("scroll", () => {
+      const top = this.#scroller.scrollTop;
+      this.#atEnd = this.#atBottom() || (this.#atEnd && top >= last);
+      last = top;
+    });
     win.addEventListener("resize", () => this.#atEnd && this.#scrollToBottom());
     this.#bar = hoverBar({
       doc: this.#doc,
