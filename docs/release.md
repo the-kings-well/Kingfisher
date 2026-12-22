@@ -7,7 +7,8 @@ This page tells how to release an add-on, and what the ATN package needs.
 
 Each add-on has its own version (`addons/<addon>/manifest.json`) and its own tags `<addon>-v<version>`.
 
-1. Set the version in `addons/<addon>/manifest.json`. Merge the change into `main`.
+1. Close all issues of the milestone. Set the version in `addons/<addon>/manifest.json`, and merge the change into
+   `main` with a pull request (`chore(talk): release 1.0.1`).
 2. Install the build of `main` in your Thunderbird and test it.
 3. Push a signed tag `<addon>-v<version>`, for example `talk-v1.0.1`. Push only the tag: the workflow makes the
    GitHub release. The tag version must be the manifest version.

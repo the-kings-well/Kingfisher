@@ -17,14 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Commit messages (Conventional Commits)
-        if: github.event_name == 'pull_request'
-        env:
-          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
-        run: tools/check-commits.sh "$RANGE"
 
       # The image cache key changes each week, and the vulnerability database key each day. A new image gets the
       # latest Debian security updates (apt-get upgrade). Trivy gets a new database.

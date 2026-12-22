@@ -31,6 +31,7 @@ a tool with `tools/dev.sh run CMD`.
   User docs go into `README.md`. Developer docs go into `CONTRIBUTING.md` or the topic files in `docs/`.
 
 - **Commits:** Use Conventional Commits (`feat(talk): …`). The body lists only what the commit adds or changes, in
-  short items. Do not add AI attribution. Commits are signed on the host, so commit only when the user asks. Commit
-  on `main`.
+  short items. Do not add AI attribution. Commits are signed on the host, so commit only when the user asks.
+- **Branches:** Never commit on `main`. Work on a branch `<type>/<issue>-<short-name>` and give the text for the pull
+  request ([docs/workflow.md](docs/workflow.md)).
 - **Releases:** A pushed tag `<addon>-v<version>` starts a release. Push and tag only when the user asks.

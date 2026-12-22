@@ -4,6 +4,7 @@ This page has the setup and the coding standards. Each of these pages has one to
 
 | Page                                         | Content                                                          |
 | -------------------------------------------- | ---------------------------------------------------------------- |
+| [docs/workflow.md](docs/workflow.md)         | Branches, issues, pull requests and milestones                   |
 | [docs/architecture.md](docs/architecture.md) | The folders of Kingfisher Talk, and how its parts connect        |
 | [docs/testing.md](docs/testing.md)           | The steps of `make check`, and the unit tests                    |
 | [docs/security.md](docs/security.md)         | Security checks, exceptions, pinned dependencies, signing        |
@@ -63,3 +64,4 @@ what is not necessary.
 
 - Use [Conventional Commits](https://www.conventionalcommits.org) (`feat(talk): …`, `fix(talk): …`).
 - Sign each commit.
+- Do not commit on `main`. Use a branch and a pull request ([docs/workflow.md](docs/workflow.md)).

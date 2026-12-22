@@ -1,0 +1,16 @@
+name: Feature
+description: A new function, or a change to one.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: The need, before the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: When is it done?
+      description: What a user can see or do when the work is complete.
