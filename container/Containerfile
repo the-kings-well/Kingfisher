@@ -39,7 +39,7 @@ RUN curl -fsSL -o /tmp/gl.tgz \
     && tar -xzf /tmp/gl.tgz -C /usr/local/bin gitleaks && rm /tmp/gl.tgz
 
 # Trivy (CVE scan), checked against the pinned SHA-256. Verify the signature of a new version before you pin it
-# (CONTRIBUTING.md, Update Trivy).
+# (docs/security.md, Update Trivy).
 RUN curl -fsSL -o /tmp/trivy.tgz \
       "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
     && echo "${TRIVY_SHA256}  /tmp/trivy.tgz" | sha256sum -c - \

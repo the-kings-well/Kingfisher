@@ -30,7 +30,9 @@ I value my time and yours; if I commit documentation to this repository know tha
 
 - Install, set up and use: [Kingfisher Talk](addons/talk/README.md)
 - Status: the add-ons are not on addons.thunderbird.net (ATN) yet. See the [roadmap](addons/talk/README.md#roadmap).
-- Development, checks, security and releases: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Development setup and coding standards: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Developer topics: [architecture](docs/architecture.md), [tests](docs/testing.md), [security](docs/security.md),
+  [releases](docs/release.md)
 
 ## Licence
 

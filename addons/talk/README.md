@@ -78,7 +78,7 @@ gh attestation verify kingfisher-talk-1.0.2.xpi --repo the-kings-well/Kingfisher
 ```
 
 The builds are reproducible: you can build the XPI of a release again and compare it. See
-[CONTRIBUTING.md](../../CONTRIBUTING.md#reproducible-builds).
+[Reproducible builds](../../docs/release.md#reproducible-builds).
 
 ## Set up
 
@@ -212,4 +212,7 @@ To delete an emoji that you added, right-click it in the ★ tab.
 ## Development
 
 - Test environment and fake server: [devtest/README.md](devtest/README.md)
-- Checks, security and releases: [CONTRIBUTING.md](../../CONTRIBUTING.md)
+- Setup and coding standards: [CONTRIBUTING.md](../../CONTRIBUTING.md)
+- Structure of the add-on: [docs/architecture.md](../../docs/architecture.md)
+- Checks, security and releases: [testing](../../docs/testing.md), [security](../../docs/security.md),
+  [releases](../../docs/release.md)
