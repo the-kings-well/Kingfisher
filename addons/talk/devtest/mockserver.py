@@ -449,15 +449,25 @@ GIPHY_PROXY = "/index.php/apps/integration_giphy/private/gif/direct"
 GIPHY_PUBLIC = "/index.php/apps/integration_giphy/gif/direct"
 
 
+def file_id(path):
+    """The file id of a WebDAV path."""
+    return str(40000 + zlib.crc32(path.encode()) % 1000000)
+
+
 def dav_props(path):
     data = DAV[path]
     etag = hashlib.sha1(data).hexdigest()[:12] if data is not None else "dir"
     size = f"<d:getcontentlength>{len(data)}</d:getcontentlength>" if data is not None else ""
     return (
         f"<d:response><d:href>{quote(path)}{'/' if data is None else ''}</d:href><d:propstat><d:prop>"
-        f"<d:getetag>&quot;{etag}&quot;</d:getetag>{size}<oc:share-types/><oc:permissions>RGDNVCK</oc:permissions>"
+        f"<d:getetag>&quot;{etag}&quot;</d:getetag>{size}<oc:fileid>{file_id(path)}</oc:fileid><oc:share-types/><oc:permissions>RGDNVCK</oc:permissions>"
         "<nc:mount-type></nc:mount-type></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
     )
+
+
+# A custom emoji that was copied into the folder: a large image, and a capital letter in the name.
+LARGE_EMOJI = ME_DAV + "/Kingfisher/Emoji/e2eLarge.png"
+DAV[LARGE_EMOJI] = png([90, 90, 200], 512, 512) + bytes(1400 * 1024)
 
 
 class H(BaseHTTPRequestHandler):

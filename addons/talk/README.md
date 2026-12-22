@@ -198,8 +198,16 @@ Custom emoji are off by default.
 2. In the settings of the add-on, select **Custom emoji**. For another folder, set **Custom emoji folder**.
 3. In the emoji picker, open the ★ tab and click **＋**. Select an image and type a name.
 
-All users of the same folder see the same emoji. Kingfisher shows the image. Other Talk apps show the text `:name:` in
-messages, and 🦩 as the reaction. To delete an emoji that you added, right-click it in the ★ tab.
+You can also copy images into the folder. The file name is the name of the emoji: 2 to 30 letters, digits, `_` and `-`,
+with the extension `.png`, `.gif`, `.webp` or `.jpg`. The maximum size of a GIF is 8 MB.
+
+All users of the same folder see the same emoji. In other Talk apps:
+
+- **Messages:** Talk in the browser shows the image to people who can open the folder. A GIF does not move.
+  Notifications and phone apps may show a link.
+- **Reactions:** Talk shows 🦩.
+
+To delete an emoji that you added, right-click it in the ★ tab.
 
 ## Development
 

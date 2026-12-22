@@ -8,6 +8,7 @@
 import { FORMATS, shortcutLabel, shortcutOf } from "../core/talkRichText.mjs";
 import { ATTACH_MAX, PICTURE_EXT, attachName, onlyNamesFiles, sizeLabel } from "../core/talkFiles.mjs";
 import { MEDIA_MAX } from "../core/talkImages.mjs";
+import { loadCustomImage } from "./customEmoji.mjs";
 import { h } from "./dom.mjs";
 import { MentionList } from "./mentions.mjs";
 import { Picker } from "./picker.mjs";
@@ -103,6 +104,7 @@ export class Composer {
         this.#showFormats();
       },
       askLink,
+      emoji: { known: () => session.emoji?.now() || new Map(), load: img => loadCustomImage(img, session) },
     });
     this.#mentions = new MentionList({
       el: els.mentionList,
@@ -131,7 +133,8 @@ export class Composer {
       [els.gifButton, "gifs"],
       [els.stickerButton, "stickers"],
     ]) {
-      button.addEventListener("click", () => this.#conv && this.#picker.open(button, this.#conv, mode, this.#box.el));
+      const focus = () => this.#box.focus();
+      button.addEventListener("click", () => this.#conv && this.#picker.open(button, this.#conv, mode, focus));
     }
     els.attachButton.addEventListener("click", () => els.picker.click());
     els.picker.addEventListener("change", () => {

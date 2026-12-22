@@ -2,25 +2,36 @@
  * Custom emoji on the Talk page: the image for ":name:" in messages, reaction pills and pickers, and the "Add
  * emoji" form. The session side (folder, list, upload) is EmojiService (core/talkCustomEmoji.mjs).
  */
-import { EMOJI_MAX_BYTES, EMOJI_NAME_MAX, emojiNameProblem, splitCustomEmoji } from "../core/talkCustomEmoji.mjs";
+import {
+  EMOJI_MAX_BYTES,
+  EMOJI_NAME_MAX,
+  customName,
+  emojiNameProblem,
+  splitCustomEmoji,
+} from "../core/talkCustomEmoji.mjs";
 import { cell, hIn } from "./dom.mjs";
 
-const CUSTOM_RE = /^:([a-z0-9_-]{2,32}):$/;
 const SIZE = 128; // px: still images are scaled to this size
 const SKIP = "code, pre, a, script, style, .nctalk-reactions, .nctalk-custom-emoji";
 
-/** The custom emoji name in a reaction or picker value (":name:"), or "". */
-export function customName(value) {
-  return CUSTOM_RE.exec(String(value))?.[1] || "";
+/** The attributes of the <img> of a custom emoji. */
+export const customAttrs = name => ({ class: "nctalk-custom-emoji", alt: `:${name}:`, title: `:${name}:` });
+
+/** Load the source of an <img> of customAttrs() in the background (image cache). */
+export function loadCustomImage(img, session) {
+  const item = session.emoji.now().get(customName(img.alt));
+  if (item) {
+    session.emoji
+      .imageURL(item)
+      .then(url => (img.src = url))
+      .catch(() => img.classList.add("failed"));
+  }
 }
 
-/** An <img> for a known custom emoji. The source loads in the background (image cache). */
+/** An <img> for a known custom emoji. */
 export function customImage(doc, session, item) {
-  const img = hIn(doc, "img", { class: "nctalk-custom-emoji", alt: `:${item.name}:`, title: `:${item.name}:` });
-  session.emoji
-    .imageURL(item)
-    .then(url => (img.src = url))
-    .catch(() => img.classList.add("failed"));
+  const img = hIn(doc, "img", customAttrs(item.name));
+  loadCustomImage(img, session);
   return img;
 }
 

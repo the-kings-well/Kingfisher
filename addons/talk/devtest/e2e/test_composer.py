@@ -217,6 +217,60 @@ def test_typed_markdown_becomes_the_format(tb):
     assert sent(tb, "NoteSelf01", "print(1)")["raw"] == "```python\nprint(1)\n```"
 
 
+def test_a_custom_emoji_shows_as_its_image_in_the_input_box(tb):
+    """A custom emoji that you type, pick or edit shows as its image, but not in code. Ctrl+Z gives the text back.
+    A large image loads as a preview of the server."""
+    open_card(tb, "NoteSelf01")
+    images = "const imgs = [...box.querySelectorAll('img')].filter(i => i.naturalWidth > 0).map(i => i.alt);"
+    tb.page(
+        APP,
+        "await app.settings.set({ customEmoji: true });"
+        "return !!(await poll(() => app.session.emoji.now().has('e2eLarge'), 5000));",
+    )
+    try:
+        typed(tb, "Look :e2eLarge", ":e2eLarge")
+        tb.type(":")
+        assert tb.wait(APP, BOX + images + "return imgs.length === 1 && !text().includes(':');"), "typed"
+        previews = [
+            r for r in tb.session.requests() if r["p"] == "/index.php/core/preview" and r["q"].get("x") == "128"
+        ]
+        assert previews and not [r for r in tb.session.requests() if r["p"].endswith("e2eLarge.png")], previews
+        tb.press("z", (CTRL,))
+        assert tb.wait(APP, BOX + "return !box.querySelector('img') && text() === 'Look :e2eLarge:';"), "undo"
+
+        clear(tb)
+        typed(tb, "Look `:e2eLarge:` ", ":e2eLarge: ")
+        assert not tb.page(APP, BOX + "return !!box.querySelector('img');"), "no image in code"
+        tb.click(APP, "#emojiButton")
+        cell = '#nctalk-emoji-panel .nctalk-custom[title=":e2eLarge:"]'
+        assert tb.wait(APP, "return !!$('#nctalk-emoji-panel .nctalk-emoji-tab[data-cat=\"custom\"]');")
+        tb.click(APP, '#nctalk-emoji-panel .nctalk-emoji-tab[data-cat="custom"]')
+        assert tb.wait(APP, f"return $('{cell}')?.querySelector('img').naturalWidth > 0;"), "the picker"
+        tb.click(APP, cell)
+        assert tb.wait(APP, BOX + images + "return imgs.length === 1;"), "picked"
+        typed(tb, " party")
+        tb.press(ENTER)
+        msg = sent(tb, "NoteSelf01", "party")
+        assert msg["raw"] == "Look `:e2eLarge:` :e2eLarge: party", msg
+        body = tb.page(
+            APP,
+            "const r = await app.session.client.api.ocs('GET', '/ocs/v2.php/apps/spreed/api/v1/chat/NoteSelf01',"
+            " { query: { lookIntoFuture: 0, limit: 5 } }); return r.data.find(m => m.id === args[0])?.message;",
+            msg["id"],
+        )
+        image = r"!\[:e2eLarge:\]\(https://127\.0\.0\.1:8443/index\.php/core/preview\?fileId=\d+&x=64&y=64&a=1\)"
+        assert re.fullmatch(rf"Look `:e2eLarge:` {image} party", body), body
+
+        tb.context_menu(APP, f'[data-remote-id="{msg["id"]}"]', "Edit message", frame="#view")
+        assert tb.wait(APP, BOX + images + "return imgs.length === 1 && text().endsWith('party');"), "edit"
+        tb.press(ESCAPE)
+        tb.page(APP, BOX + "const dt = new w.DataTransfer(); dt.setData('text/plain', 'a :e2eLarge: b'); paste(dt);")
+        assert tb.wait(APP, BOX + images + "return imgs.length === 1 && text() === 'a  b';"), "paste"
+        clear(tb)
+    finally:
+        tb.page(APP, "await app.settings.set({ customEmoji: false });")
+
+
 def test_format_buttons_show_the_format_at_the_cursor(tb):
     """A format button is selected while its format is on at the cursor, also before you type."""
     open_card(tb, "NoteSelf01")

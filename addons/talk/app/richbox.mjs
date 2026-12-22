@@ -2,8 +2,10 @@
  * The input box of the Talk page, as in Teams: it shows the formatting (bold, lists, quotes, code, mentions) and no
  * Markdown signs. The box is a contenteditable <div>; its value is the Markdown of what it shows
  * (core/talkRichText.mjs). Markdown that you type becomes its format at once. The edit commands keep each change
- * in the undo history: Ctrl+Z gives the signs back.
+ * in the undo history: Ctrl+Z gives the signs back. A known custom emoji (":name:") shows as its image, with the
+ * text as its alt text.
  */
+import { splitCustomEmoji } from "../core/talkCustomEmoji.mjs";
 import {
   blockShortcut,
   fenceOf,
@@ -12,28 +14,40 @@ import {
   mentionNode,
   parseMarkdown,
 } from "../core/talkRichText.mjs";
+import { customAttrs } from "./customEmoji.mjs";
 
 const BLOCKS = new Set(["div", "p", "blockquote", "ul", "ol", "li", "pre"]);
 // Keys that scroll the messages when the box is empty.
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"]);
 
-/** The DOM of a tree of parseMarkdown. Text goes in as text nodes, attributes as attributes. */
-function build(n) {
+// No emoji images in these elements (span: a mention).
+const NO_EMOJI = new Set(["code", "pre", "a", "span"]);
+const NONE = new Map();
+const emojiTree = name => ({ tag: "img", attrs: customAttrs(name), children: [] });
+
+/**
+ * The DOM nodes of a tree of parseMarkdown. Text goes in as text nodes, attributes as attributes. known: the custom
+ * emoji that become images (RichBox loads the pictures).
+ */
+function build(n, known = NONE) {
   if (typeof n === "string") {
-    return document.createTextNode(n);
+    const parts = splitCustomEmoji(n, known);
+    return parts.some(p => p.emoji)
+      ? parts.flatMap(p => build(p.emoji ? emojiTree(p.emoji) : p.text))
+      : [document.createTextNode(n)];
   }
   const el = document.createElement(n.tag);
   for (const [k, v] of Object.entries(n.attrs || {})) {
     el.setAttribute(k, v);
   }
-  el.append(...n.children.map(build));
-  return el;
+  el.append(...n.children.flatMap(c => build(c, NO_EMOJI.has(n.tag) ? NONE : known)));
+  return [el];
 }
 
 /** The HTML of trees of parseMarkdown, for execCommand("insertHTML"): the DOM escapes the text. */
-function htmlOf(trees) {
+function htmlOf(trees, known = NONE) {
   const holder = document.createElement("div");
-  holder.append(...trees.map(build));
+  holder.append(...trees.flatMap(t => build(t, known)));
   return holder.innerHTML;
 }
 
@@ -90,13 +104,15 @@ export class RichBox {
   #onScrollKey;
   #onChange;
   #askLink;
+  #emoji;
 
   /**
    * el: the contenteditable element. labels(): the names of the people that are mentioned (the @ list).
    * onEnter(): Enter (send). onPaste(event): files of a paste; true when it took them. onScrollKey(key): a scroll
    * key in the empty box. onChange(): the text changed. askLink(text): Promise of the address of a link, or "".
+   * emoji: the custom emoji {known(): Map with the names, load(img): load the picture of an image}.
    */
-  constructor(el, { labels, onEnter, onPaste, onScrollKey, onChange, askLink }) {
+  constructor(el, { labels, onEnter, onPaste, onScrollKey, onChange, askLink, emoji }) {
     this.el = el;
     this.#labels = labels;
     this.#onEnter = onEnter;
@@ -104,6 +120,7 @@ export class RichBox {
     this.#onScrollKey = onScrollKey;
     this.#onChange = onChange;
     this.#askLink = askLink;
+    this.#emoji = emoji;
     this.#ensureLine();
     el.addEventListener("input", e => this.#input(e));
     el.addEventListener("keydown", e => this.#key(e));
@@ -124,7 +141,9 @@ export class RichBox {
   /** Show Markdown in the box, the cursor at the end. */
   set value(md) {
     const box = this.el;
-    box.replaceChildren(...(md ? parseMarkdown(md, this.#labels()).map(build) : []));
+    const known = this.#emoji.known();
+    box.replaceChildren(...(md ? parseMarkdown(md, this.#labels()).flatMap(t => build(t, known)) : []));
+    this.#loadEmoji();
     this.#ensureLine();
     this.#markEmpty();
     this.#range = null;
@@ -135,17 +154,30 @@ export class RichBox {
 
   /** Focus the box and put the cursor back where it was: a click on a button can take the focus. */
   focus() {
-    const box = this.el;
-    box.focus();
-    if (this.#range && !this.#rangeIn() && box.contains(this.#range.startContainer)) {
-      select(this.#range);
+    const range = this.#range; // the focus event clears it
+    this.el.focus();
+    if (range && this.el.contains(range.startContainer)) {
+      select(range);
     }
   }
 
-  /** Insert text at the cursor, as if typed. */
+  /** Insert text at the cursor, as if typed. Known custom emoji become images. */
   insertText(text) {
     this.focus();
-    document.execCommand("insertText", false, text);
+    const code = text.includes("`") || this.#noEmojiAt(this.#rangeIn()?.startContainer);
+    const known = code ? NONE : this.#emoji.known();
+    const parts = splitCustomEmoji(text, known);
+    if (!parts.some(p => p.emoji)) {
+      document.execCommand("insertText", false, text);
+      return;
+    }
+    for (const p of parts) {
+      if (p.emoji) {
+        document.execCommand("insertHTML", false, htmlOf([emojiTree(p.emoji)]));
+      } else {
+        document.execCommand("insertText", false, p.text);
+      }
+    }
   }
 
   /**
@@ -159,7 +191,7 @@ export class RichBox {
     const trees = parseMarkdown(md, this.#labels());
     this.focus();
     const inline = trees.length === 1 && trees[0].tag === "div";
-    document.execCommand("insertHTML", false, htmlOf(inline ? trees[0].children : trees));
+    document.execCommand("insertHTML", false, htmlOf(inline ? trees[0].children : trees, this.#emoji.known()));
   }
 
   /** Insert a mention (a unit with the person's name) in place of range: the @word that you typed. */
@@ -285,6 +317,18 @@ export class RichBox {
     }
   }
 
+  /** True when text at node n shows no emoji images: code and links. */
+  #noEmojiAt(n) {
+    return [...NO_EMOJI].some(tag => within(this.el, n, tag));
+  }
+
+  /** Load the pictures of the new custom emoji. The images come from HTML, which has only their names. */
+  #loadEmoji() {
+    for (const img of this.el.querySelectorAll("img.nctalk-custom-emoji:not([src])")) {
+      this.#emoji.load(img);
+    }
+  }
+
   #markEmpty() {
     this.el.toggleAttribute("empty", !this.value && !this.el.querySelector("li, pre, blockquote"));
   }
@@ -371,13 +415,14 @@ export class RichBox {
   #input(e) {
     this.#autoFormat(e);
     this.#ensureLine(); // after "select all" and Delete
+    this.#loadEmoji();
     this.#markEmpty();
     this.#onChange();
   }
 
   /**
    * Markdown that you typed becomes its format, as in Teams: "**bold**" when you type the last sign, "- ", "1. "
-   * and "> " at the start of a line.
+   * and "> " at the start of a line. The last ":" of a custom emoji makes its image.
    */
   #autoFormat(e) {
     if (!/^insert(Composition)?Text$/.test(e.inputType || "")) {
@@ -403,7 +448,18 @@ export class RichBox {
         return;
       }
     }
-    const found = inlineShortcut(n.nodeValue.slice(0, r.endOffset));
+    const before = n.nodeValue.slice(0, r.endOffset);
+    const openCode = before.split("`").length % 2 === 0; // "`:name:" becomes code with the next "`"
+    const name = openCode || this.#noEmojiAt(n) ? "" : /:([\w-]+):$/.exec(before)?.[1];
+    if (name && this.#emoji.known().has(name)) {
+      const text = document.createRange();
+      text.setStart(n, before.length - name.length - 2);
+      text.setEnd(n, r.endOffset);
+      select(text);
+      document.execCommand("insertHTML", false, htmlOf([emojiTree(name)]));
+      return;
+    }
+    const found = inlineShortcut(before);
     if (found) {
       const signs = document.createRange();
       signs.setStart(n, found.start);

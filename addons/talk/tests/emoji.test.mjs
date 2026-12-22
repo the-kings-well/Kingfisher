@@ -1,15 +1,17 @@
 // Emoji: the emoji data and its search, and custom emoji in a shared folder of the user's Nextcloud.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FIN, office } from "./lib/office.mjs";
-import { settle } from "./lib/clock.mjs";
-import { fakeTalk, isReaction } from "./lib/talk.mjs";
+import { FIN, office, yes } from "./lib/office.mjs";
+import { clock, settle } from "./lib/clock.mjs";
+import { fakeTalk, isReaction, ocs } from "./lib/talk.mjs";
 import { loadEmoji, searchEmoji } from "../core/talkEmojiData.mjs";
 import {
   emojiNameProblem,
   fromReaction,
+  messageReader,
   parseEmojiList,
   splitCustomEmoji,
+  toMessage,
   toReaction,
 } from "../core/talkCustomEmoji.mjs";
 
@@ -38,19 +40,21 @@ test("the custom emoji list: images only, sorted, with the etag; known names in 
   const xml =
     '<d:multistatus xmlns:d="DAV:">' +
     `<d:response><d:href>${FOLDER}/</d:href></d:response>` +
-    `<d:response><d:href>${FOLDER}/parrot.gif</d:href><d:propstat><d:prop><d:getetag>&quot;e1&quot;</d:getetag></d:prop></d:propstat></d:response>` +
+    `<d:response><d:href>${FOLDER}/parrot.gif</d:href><d:propstat><d:prop><d:getetag>&quot;e1&quot;</d:getetag>` +
+    "<d:getcontentlength>1400000</d:getcontentlength><oc:fileid>77</oc:fileid></d:prop></d:propstat></d:response>" +
+    `<d:response><d:href>${FOLDER}/cwdParty.png</d:href></d:response>` +
     `<d:response><d:href>${FOLDER}/parrot.json</d:href></d:response>` +
     `<d:response><d:href>${FOLDER}/Read%20me.txt</d:href></d:response>` +
     `<d:response><d:href>${FOLDER}/blob.png</d:href></d:response>` +
     "</d:multistatus>";
   const list = parseEmojiList(xml);
-  assert.deepEqual([...list.keys()], ["blob", "parrot"]);
-  assert.equal(list.get("parrot").etag, "e1");
-  assert.deepEqual(splitCustomEmoji("hi :parrot: and :unknown: :blob:", list), [
+  assert.deepEqual([...list.keys()], ["blob", "cwdParty", "parrot"]);
+  assert.deepEqual(list.get("parrot"), { name: "parrot", file: "parrot.gif", etag: "e1", id: "77", size: 1400000 });
+  assert.deepEqual(splitCustomEmoji("hi :parrot: and :unknown: :cwdParty:", list), [
     { text: "hi " },
     { emoji: "parrot" },
     { text: " and :unknown: " },
-    { emoji: "blob" },
+    { emoji: "cwdParty" },
   ]);
 });
 
@@ -99,6 +103,28 @@ test("custom emoji: add the record first, then the image; never an existing name
   assert.ok(talk.files.has(`${FOLDER}/kfblob.png`));
 });
 
+test("custom emoji images: a large still image as a preview, a GIF and a small image as the file", async () => {
+  const { session, talk } = await emojiOffice();
+  emojiFiles(talk);
+  const large = new Uint8Array(1400 * 1024);
+  const file = (name, id, data) => talk.files.set(`${FOLDER}/${name}`, { bytes: data, type: "image/png", id });
+  file("cwdParty.png", 71, large);
+  file("dance.gif", 72, large);
+  file("other.png", 73, large);
+  file("small.png", 74, bytes("p"));
+  const list = await session.emoji.list(true);
+  const asked = async name => {
+    const from = talk.requests.length;
+    await session.emoji.imageURL(list.get(name));
+    return talk.requests.slice(from).map(r => (r.query.fileId ? `preview ${r.query.fileId}` : r.path.split("/").pop()));
+  };
+  assert.deepEqual(await asked("cwdParty"), ["preview 71"]);
+  assert.deepEqual(await asked("dance"), ["dance.gif"], "a preview has no animation");
+  assert.deepEqual(await asked("small"), ["small.png"]);
+  talk.route("GET", "/index.php/core/preview", () => ocs(404));
+  assert.deepEqual(await asked("other"), ["preview 73", "other.png"], "no preview on the server: the file");
+});
+
 test("a missing custom emoji folder is remembered: one request, not one for each message", async () => {
   const { session, talk } = await emojiOffice("/Team/Missing/");
   const finds = () => talk.requests.filter(r => r.method === "PROPFIND").length;
@@ -133,7 +159,7 @@ test("custom emoji: the settings apply at once, without a new connection", async
 });
 
 test("a custom emoji as a reaction: one emoji for Nextcloud, with the name in it", () => {
-  for (const name of ["ok", "party_parrot-2", "x".repeat(30)]) {
+  for (const name of ["ok", "party_parrot-2", "cwdParty", "x".repeat(30)]) {
     const reaction = toReaction(`:${name}:`);
     assert.ok(isReaction(reaction), name);
     assert.ok(reaction.startsWith("🦩"), "other Talk apps show the flamingo");
@@ -161,4 +187,62 @@ test("a custom emoji as a reaction: add it, see who reacted, remove it", async (
   await conv.react(id, ":kfparrot:", true);
   await settle();
   assert.equal(conv.message(id).reactions[":kfparrot:"], undefined);
+});
+
+test("a custom emoji in a message: an image for Talk, and the name again for Kingfisher", () => {
+  const server = "https://cloud.example/nc";
+  const known = new Map([
+    ["parrot", { id: "7" }],
+    ["noid", { id: "" }],
+  ]);
+  const image = "![:parrot:](https://cloud.example/nc/index.php/core/preview?fileId=7&x=64&y=64&a=1)";
+  const read = messageReader(server);
+  assert.equal(toMessage("Hi :parrot::parrot: **:parrot:**", known, server), `Hi ${image}${image} **${image}**`);
+  assert.equal(read(`Hi ${image}${image} **${image}**`), "Hi :parrot::parrot: **:parrot:**");
+  for (const text of [
+    "`:parrot:` and ```\n:parrot:\n```",
+    ":noid: :unknown: 10:30:15",
+    "https://site.example/:parrot:/x",
+    image,
+  ]) {
+    assert.equal(toMessage(text, known, server), text, "no change");
+  }
+  for (const text of [
+    image.replace("cloud.example", "other.example"),
+    image.replace("&a=1", "&a=1&b=2"),
+    image.replace(":parrot:", "a picture"),
+    "![:parrot:](https://cloud.example/nc/index.php/logout)",
+  ]) {
+    assert.equal(read(text), text, "another link stays");
+  }
+  assert.equal(read(undefined), undefined);
+});
+
+test("a custom emoji in a message, an edit and a caption: Kingfisher shows the name in all places", async () => {
+  const { session, talk, open } = await emojiOffice();
+  emojiFiles(talk);
+  talk.files.get(`${FOLDER}/kfparrot.gif`).id = 9;
+  await session.emoji.list(true);
+  const conv = await open(FIN);
+  const image = toMessage(":kfparrot:", session.emoji.now(), session.client.server);
+  assert.match(image, /fileId=9&/);
+  await conv.send("Party :kfparrot:", { confirm: yes });
+  await settle();
+  assert.equal(talk.feed[FIN].at(-1).message, `Party ${image}`, "Talk has the image");
+  const mine = conv.entries.at(-1);
+  assert.deepEqual([mine.text, mine.raw, mine.plain], Array(3).fill("Party :kfparrot:"));
+
+  conv.startEdit(mine.id);
+  assert.equal(conv.editing.text, "Party :kfparrot:");
+  await conv.saveEdit("New :kfparrot:", [], { confirm: yes });
+  await settle();
+  assert.equal(talk.feed[FIN].find(m => m.id === mine.id).message, `New ${image}`);
+
+  const parent = talk.feed[FIN].find(m => m.id === mine.id);
+  talk.say(FIN, `Yes ${image}`, { actorId: "bob", actorDisplayName: "Bob", parent });
+  await clock.advance(15000);
+  const answer = conv.entries.at(-1);
+  assert.equal(answer.text, "Yes :kfparrot:");
+  assert.equal(answer.quote.snippet, "New :kfparrot:");
+  assert.equal(session.rooms.get(FIN).lastMessage.message, "Yes :kfparrot:", "the last message of the room");
 });

@@ -647,7 +647,7 @@ export class Conversation extends Emitter {
     const session = this.#session;
     try {
       const posted = await session.sync.post(this.token, {
-        message: text,
+        message: session.emoji.toMessage(text),
         referenceId,
         threadId: this.threadId,
         replyTo: replyTo && this.#cache.has(replyTo) ? replyTo : 0,
@@ -822,7 +822,7 @@ export class Conversation extends Emitter {
       return false;
     }
     try {
-      await session.sync.edit(this.token, id, text);
+      await session.sync.edit(this.token, id, session.emoji.toMessage(text));
     } catch (e) {
       session.log.warn(`edit ${this.token}/${id}`, e);
       this.systemLine(`Not edited: ${editRefusal(e)}`, { error: true });
@@ -937,7 +937,7 @@ export class Conversation extends Emitter {
       meta.threadId = this.threadId;
     }
     if (caption) {
-      meta.caption = mentionText(caption, mentions);
+      meta.caption = session.emoji.toMessage(mentionText(caption, mentions));
     }
     if (replyTo) {
       meta.replyTo = replyTo;

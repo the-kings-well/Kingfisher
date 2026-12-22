@@ -166,8 +166,8 @@ export const OPTIONS = Object.freeze({
     group: "media",
     label: "Custom emoji",
     help:
-      "For messages and reactions. People without Kingfisher Talk see the name in messages, such as :name:, and 🦩 as " +
-      "the reaction.",
+      "For messages and reactions. In Nextcloud's own Talk, people see the image in messages if they can open the " +
+      "emoji folder, and 🦩 as the reaction. Notifications and phone apps may show a link.",
     type: "bool",
     default: false,
     managed: true,

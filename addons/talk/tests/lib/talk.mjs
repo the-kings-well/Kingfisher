@@ -69,6 +69,8 @@ const clone = o => JSON.parse(JSON.stringify(o));
 function folderXml(entries) {
   const props = e =>
     `<d:propstat><d:prop><d:getetag>&quot;${e.etag || "e"}&quot;</d:getetag>` +
+    (e.bytes ? `<d:getcontentlength>${e.bytes.length}</d:getcontentlength>` : "") +
+    (e.id ? `<oc:fileid>${e.id}</oc:fileid>` : "") +
     `<oc:share-types>${(e.shareTypes || []).map(t => `<oc:share-type>${t}</oc:share-type>`).join("")}</oc:share-types>` +
     `<oc:permissions>${e.permissions ?? "RGDNVCK"}</oc:permissions><nc:mount-type>${e.mount || ""}</nc:mount-type>` +
     `</d:prop></d:propstat>`;

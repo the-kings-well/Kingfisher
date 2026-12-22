@@ -151,8 +151,8 @@ export class Picker {
   }
 
   /**
-   * Open the panel above anchor for the conversation conv, on a tab (mode: all, emoji, gifs, stickers). focus: gets
-   * the focus back when the panel closes. A second open from the same button closes it.
+   * Open the panel above anchor for the conversation conv, on a tab (mode: all, emoji, gifs, stickers). focus():
+   * gives the focus back when the panel closes. A second open from the same button closes it.
    */
   open(anchor, conv, mode, focus) {
     if (this.isOpen && this.#anchor === anchor) {
@@ -182,9 +182,7 @@ export class Picker {
     this.#ac = null;
     this.#conv = null;
     this.#anchor = null;
-    if (this.#focus?.isConnected) {
-      this.#focus.focus();
-    }
+    this.#focus?.();
   }
 
   #place() {

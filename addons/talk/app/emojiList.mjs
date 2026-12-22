@@ -9,7 +9,8 @@
  */
 import { loadEmoji, searchEmoji } from "../core/talkEmojiData.mjs";
 import { cell, hIn } from "./dom.mjs";
-import { customCells, customName, setEmojiFace } from "./customEmoji.mjs";
+import { customName } from "../core/talkCustomEmoji.mjs";
+import { customCells, setEmojiFace } from "./customEmoji.mjs";
 import { recentEmoji } from "./recent.mjs";
 
 export const CAT_ICONS = ["😀", "👋", "🐶", "🍕", "✈️", "⚽", "💡", "❤️", "🏁"];

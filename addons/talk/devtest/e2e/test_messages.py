@@ -577,11 +577,15 @@ return gifs >= 3 && { gifs, heads: [...p.querySelectorAll(".nctalk-all-head > sp
 
 
 def test_an_emoji_goes_into_the_input_box_at_the_cursor(tb):
+    open_chat(tb, "GroupZed05")
+    assert tb.wait(APP, "return w.document.activeElement.id === 'input';")
+    tb.type("ab")
+    tb.press("\ue012")  # Left: the cursor is between a and b
     open_picker(tb, "GroupZed05", "emojiButton")
     tb.type("thumbs")
     first = tb.wait(APP, "const e = $('#nctalk-emoji-panel .nctalk-all-emoji .nctalk-emoji'); return e?.dataset.emoji;")
     tb.press("\ue007")  # Enter: the first emoji
-    assert tb.wait(APP, "return $('#nctalk-emoji-panel').hidden && $('#input').textContent;") == first
+    assert tb.wait(APP, "return $('#nctalk-emoji-panel').hidden && $('#input').textContent;") == f"a{first}b"
     assert tb.page(APP, "return w.document.activeElement.id;") == "input"
     tb.press("a", ("\ue009",))
     tb.press("\ue003")

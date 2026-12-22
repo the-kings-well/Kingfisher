@@ -64,10 +64,10 @@ export const ROOM_TYPE = Object.freeze({
 
 // Talk tokens: ISecureRandom::CHAR_HUMAN_READABLE (letters of both cases and digits), 8 to 30 characters.
 export const TOKEN_RE = /^[A-Za-z0-9]{4,64}$/;
-/** A file in the custom emoji folder: the emoji name, then the image or its .json record. */
 /** The GIF image route of the Nextcloud app integration_giphy (see talkGifs). */
 const GIPHY_PROXY_RE = /^(\/index\.php)?\/apps\/integration_giphy\/private\/gif\/direct(\/[A-Za-z0-9._%-]+){6}$/;
-export const EMOJI_FILE_RE = /^[a-z0-9_-]{2,32}\.(png|gif|webp|jpg|json)$/;
+/** A file in the custom emoji folder: the emoji name, then the image or its .json record. */
+export const EMOJI_FILE_RE = /^[A-Za-z0-9_-]{2,32}\.(png|gif|webp|jpg|json)$/;
 export function checkToken(token) {
   if (!TOKEN_RE.test(String(token))) {
     throw new TalkError("client", 0, "Refused: invalid conversation token.");

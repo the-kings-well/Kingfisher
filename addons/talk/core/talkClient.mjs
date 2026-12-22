@@ -4,11 +4,12 @@
  * - Each token and message id in a path is checked first (checkToken, checkId): a value can never change a path.
  * - Reading a chat never sets the read marker, never marks notifications as read and never changes the user
  *   status: only setReadMarker() moves the read marker.
+ * - The text of each message has ":name:" for a custom emoji (messageReader in talkCustomEmoji.mjs).
  * - The methods give the data of the answer. Errors are TalkError (talkApi.mjs).
  * - opts of the methods: {signal, background}. background: the request waits for a free background slot
  *   (TalkApi._fetch).
  */
-import { fromReactions, toReaction } from "./talkCustomEmoji.mjs";
+import { fromReactions, messageReader, toReaction } from "./talkCustomEmoji.mjs";
 import { CookieJar, ROOM_TYPE, TalkApi, TalkError, TOKEN_RE, checkId, checkToken, userAvatarPath } from "./talkApi.mjs";
 
 const SPREED1 = "/ocs/v2.php/apps/spreed/api/v1";
@@ -32,6 +33,20 @@ export class TalkClient {
   constructor({ server, user, password, sessionFetch = null }) {
     this.api = new TalkApi(server, user, password, { sessionFetch });
     this.server = this.api.server;
+    this._text = messageReader(this.server);
+  }
+
+  /** A message from the server, also its parent, with the text of _text(). */
+  _message(m) {
+    if (!m || typeof m !== "object" || Array.isArray(m)) {
+      return m;
+    }
+    const parent = m.parent ? { parent: this._message(m.parent) } : {};
+    return { ...m, message: this._text(m.message), ...parent };
+  }
+
+  _room(room) {
+    return room?.lastMessage ? { ...room, lastMessage: this._message(room.lastMessage) } : room;
   }
 
   /** The number of requests that wait for an answer now. */
@@ -84,7 +99,10 @@ export class TalkClient {
       query.modifiedSince = modifiedSince;
     }
     const res = await this.api.ocs("GET", `${SPREED4}/room`, { query, ...pick(opts) });
-    return { rooms: list(res.data), modifiedBefore: res.headers.get("X-Nextcloud-Talk-Modified-Before") };
+    return {
+      rooms: list(res.data).map(r => this._room(r)),
+      modifiedBefore: res.headers.get("X-Nextcloud-Talk-Modified-Before"),
+    };
   }
 
   async participants(token, { includeStatus = false, ...opts } = {}) {
@@ -99,7 +117,7 @@ export class TalkClient {
     if (!room || !TOKEN_RE.test(String(room.token))) {
       throw new TalkError("client", 0, "unexpected answer from the server");
     }
-    return room;
+    return this._room(room);
   }
 
   async setFavorite(token, on) {
@@ -141,7 +159,7 @@ export class TalkClient {
 
   async _chat(token, query, opts) {
     const res = await this.api.ocs("GET", `${SPREED1}/chat/${checkToken(token)}`, { query, ...pick(opts) });
-    return res.status === 304 ? [] : list(res.data);
+    return res.status === 304 ? [] : list(res.data).map(m => this._message(m));
   }
 
   /** Post a message. Gives the posted message. */
@@ -153,18 +171,19 @@ export class TalkClient {
     if (replyTo) {
       body.replyTo = checkId(replyTo);
     }
-    return (await this.api.ocs("POST", `${SPREED1}/chat/${checkToken(token)}`, { body })).data;
+    return this._message((await this.api.ocs("POST", `${SPREED1}/chat/${checkToken(token)}`, { body })).data);
   }
 
   /** Gives the system message of the edit ({parent}: the message with the new text). */
   async edit(token, id, message) {
     const path = `${SPREED1}/chat/${checkToken(token)}/${checkId(id)}`;
-    return (await this.api.ocs("PUT", path, { body: { message } })).data;
+    return this._message((await this.api.ocs("PUT", path, { body: { message } })).data);
   }
 
   /** Gives the system message of the deletion ({parent}: the deleted message). */
   async deleteMessage(token, id) {
-    return (await this.api.ocs("DELETE", `${SPREED1}/chat/${checkToken(token)}/${checkId(id)}`)).data;
+    const path = `${SPREED1}/chat/${checkToken(token)}/${checkId(id)}`;
+    return this._message((await this.api.ocs("DELETE", path)).data);
   }
 
   async setReadMarker(token, id) {
