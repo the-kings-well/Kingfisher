@@ -14,6 +14,7 @@ from common import (
     ESCAPE,
     PAGE_UP,
     SHIFT,
+    STILL,
     UP,
     VIEW,
     open_chat,
@@ -500,6 +501,7 @@ def test_keys_move_the_cursor_and_scroll_the_messages_from_the_empty_box(tb):
     clear(tb)
     scroll = (
         VIEW
+        + STILL
         + "const s = d.scrollingElement; return { top: s.scrollTop, bottom: s.scrollHeight - s.scrollTop - s.clientHeight < 10, focus: w.document.activeElement.id };"
     )
     before = tb.page(APP, scroll)
@@ -557,3 +559,30 @@ def test_the_newest_message_stays_in_view_when_the_card_grows(tb):
     after = tb.wait(APP, end, before["height"])
     assert after, (before, tb.page(APP, view))
     clear(tb)
+
+
+def test_the_newest_message_stays_in_view_when_the_card_grows_during_the_scroll(tb):
+    """The view scrolls smoothly to the newest message. When the view gets smaller again before this scroll ends, it
+    still goes to the newest message."""
+    open_card(tb, "GroupFin02")
+    left = tb.page(
+        APP,
+        VIEW
+        + STILL
+        + """
+const s = d.scrollingElement;
+const left = () => Math.round(s.scrollHeight - s.scrollTop - s.clientHeight);
+const start = left();
+const frame = () => new Promise(r => w.requestAnimationFrame(r));
+const height = $("#view").getBoundingClientRect().height;
+$("#view").style.flex = "none";
+for (let k = 1; k <= 8; k++) {
+  $("#view").style.height = `${height - 25 * k}px`;
+  for (let i = 0; i < 4; i++) await frame();
+}
+await poll(() => left() < 10, 3000);
+const end = left();
+$("#view").style.flex = $("#view").style.height = "";
+return [start, end];""",
+    )
+    assert left[0] < 10 and left[1] < 10, left
