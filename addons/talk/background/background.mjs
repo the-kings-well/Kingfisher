@@ -141,12 +141,10 @@ async function start() {
   return app;
 }
 
-// The first install opens the setup, and also the update from version 1: its login is in a chat account, which the
-// add-on cannot read. The listener must be there at the start of the page.
-browser.runtime.onInstalled.addListener(async ({ reason, previousVersion }) => {
+// The first install opens the setup. The listener must be there at the start of the page.
+browser.runtime.onInstalled.addListener(async ({ reason }) => {
   const app = await globalThis.kingfisher;
-  const first = reason === "install" || previousVersion?.startsWith("1.");
-  if (first && !app.session.configured) {
+  if (reason === "install" && !app.session.configured) {
     app.openOptions();
   }
 });

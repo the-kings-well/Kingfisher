@@ -87,16 +87,6 @@ The builds are reproducible: you can build the XPI of a release again and compar
 4. Click **Connect** and allow the access to your server.
 5. Click the Kingfisher button in the Spaces toolbar.
 
-### Update from version 1
-
-Version 1 used a chat account in the Thunderbird Chat tab. Version 2 cannot read its login.
-
-1. Set up the add-on again, as above.
-2. Open **Account Settings** and select the old account. Its name starts with `prpl-nctalk`.
-3. Click **Delete**. This also deletes its app password from Thunderbird.
-
-Deleting the account does not change your chats on the server.
-
 ## Settings for an organisation
 
 An organisation can set these values for all users with

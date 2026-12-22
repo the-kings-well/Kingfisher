@@ -1,6 +1,6 @@
 # Privacy policy of KingsWell Kingfisher Talk
 
-This policy applies only to the Thunderbird add-on KingsWell Kingfisher Talk (version 2).
+This policy applies only to the Thunderbird add-on KingsWell Kingfisher Talk.
 
 ## Summary
 
