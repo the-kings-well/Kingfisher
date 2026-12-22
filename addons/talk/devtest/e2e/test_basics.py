@@ -25,7 +25,8 @@ def test_the_setup_opens_after_the_install(tb):
     fields = tb.page(OPTIONS, FIELDS)
     assert fields["server"] == {"value": SERVER, "locked": True}
     assert fields["emojiFolder"] == {"value": ORG["emojiFolder"], "locked": True}
-    assert fields["libraryFolder"] == {"value": "", "locked": False}
+    assert fields["libraryFolder"] == {"value": "Talk/GIFs", "locked": False}
+    assert fields["gifsStickers"] == fields["customEmoji"] == {"value": False, "locked": False}
     assert fields["user"] == {"value": "", "locked": False}
     assert fields["autoConnect"] == {"value": True, "locked": False}
 
@@ -140,6 +141,7 @@ set("#opt-notificationInfo", "name");
         " return s.pollSeconds === 5 && [s.pollSeconds, s.showChangelog, s.notificationInfo];",
     )
     assert saved == [5, True, "name"]
+    assert tb.page(OPTIONS, "return $('#opt-pollSeconds-saved').textContent;") == "Saved"
     locked = tb.page(
         OPTIONS,
         "return { changed: await app.settings.set({ server: 'https://other.example', emojiFolder: 'Other' }),"

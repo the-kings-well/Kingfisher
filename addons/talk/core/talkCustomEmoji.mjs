@@ -1,8 +1,8 @@
 /*
  * Custom emoji (as in Teams): images in a shared folder of the user's Nextcloud files (account option
  * "emojiFolder"). All users who can write the folder can add emoji.
- * Talk has no custom emoji: messages and reactions carry the text ":name:". Kingfisher shows the image,
- * other Talk apps show the text.
+ * Talk has no custom emoji: messages carry the text ":name:". Kingfisher shows the image, other Talk apps show the
+ * text. Nextcloud accepts only one standard emoji as a reaction: see toReaction().
  *   <folder>/<name>.<png|gif|webp|jpg>   the image
  *   <folder>/<name>.json                 {name, addedBy, addedAt}: who added it (only they get "Delete")
  * EmojiService: one for each connection of an account (TalkSession.emoji).
@@ -10,6 +10,8 @@
 import { EMOJI_FILE_RE, TalkError, davPath } from "./talkApi.mjs";
 
 export const EMOJI_NAME_RE = /^[a-z0-9_-]{2,32}$/;
+/** The longest name of a new emoji: Nextcloud keeps 32 characters of a reaction, and toReaction() adds 2. */
+export const EMOJI_NAME_MAX = 30;
 export const EMOJI_MAX_BYTES = 256 * 1024;
 const LIST_TTL = 2 * 60 * 1000;
 const MISSING = "The custom emoji folder does not exist in your Nextcloud files.";
@@ -20,8 +22,8 @@ const PROPFIND_LIST =
 
 /** Why this name cannot be used, or "" when it can. Standard :shortcodes: stay standard emoji. */
 export function emojiNameProblem(name, shortcodes, existing) {
-  if (!EMOJI_NAME_RE.test(name)) {
-    return "Use 2 to 32 characters: a to z, 0 to 9, _ and -.";
+  if (!EMOJI_NAME_RE.test(name) || name.length > EMOJI_NAME_MAX) {
+    return "Use 2 to 30 characters: a to z, 0 to 9, _ and -.";
   }
   if (shortcodes?.has(name)) {
     return `:${name}: is a standard emoji.`;
@@ -53,6 +55,38 @@ export function parseEmojiList(xml) {
   }
   return new Map([...list].sort(([a], [b]) => a.localeCompare(b)));
 }
+
+const REACTION_BASE = "🦩";
+const TAG = 0xe0000; // the Unicode tag characters: ASCII + TAG, not visible
+const TAG_END = "\u{e007f}";
+const REACTION_RE = /^🦩([\u{e0020}-\u{e007e}]+)\u{e007f}$/u;
+const shift = (text, by) => String.fromCodePoint(...Array.from(text, c => c.codePointAt(0) + by));
+
+/**
+ * The reaction that Talk gets for an emoji. ":name:" becomes a flamingo with the name in tag characters, as in the
+ * flag of Scotland: for Nextcloud it is one standard emoji, and other Talk apps show the flamingo.
+ */
+export function toReaction(emoji) {
+  const name = /^:(.*):$/.exec(emoji)?.[1];
+  if (name === undefined) {
+    return emoji;
+  }
+  if (!EMOJI_NAME_RE.test(name) || name.length > EMOJI_NAME_MAX) {
+    throw new TalkError("client", 0, `the name of a custom emoji in a reaction has 2 to ${EMOJI_NAME_MAX} characters`);
+  }
+  return REACTION_BASE + shift(name, TAG) + TAG_END;
+}
+
+/** The emoji of a reaction from Talk: ":name:" for a custom emoji (toReaction()), else the reaction itself. */
+export function fromReaction(reaction) {
+  const tags = REACTION_RE.exec(reaction)?.[1];
+  const name = tags ? shift(tags, -TAG) : "";
+  return EMOJI_NAME_RE.test(name) ? `:${name}:` : reaction;
+}
+
+/** An object with a key for each reaction from Talk, with the keys of fromReaction(). */
+export const fromReactions = byReaction =>
+  Object.fromEntries(Object.entries(byReaction || {}).map(([r, value]) => [fromReaction(r), value]));
 
 /** The text split into plain parts and known custom emoji: [{text} | {emoji: name}]. */
 export function splitCustomEmoji(text, known) {
@@ -118,9 +152,10 @@ export class EmojiService {
     return Boolean(this.#list?.missing && this.#list.root === this.#root());
   }
 
-  /** The last loaded list (may be empty), for code that cannot wait. */
+  /** The last loaded list of the folder (may be empty), for code that cannot wait. Empty when the setting is off. */
   now() {
-    return this.#list?.items || new Map();
+    const current = this.available() && this.#list?.root === this.#root();
+    return current ? this.#list.items : new Map();
   }
 
   /**

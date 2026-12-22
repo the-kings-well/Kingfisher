@@ -2,7 +2,7 @@
  * The GIFs and Stickers tabs of the picker (app/picker.mjs). A click puts the picture into the input card (as in
  * Teams): it goes out when you send. All send checks still apply (safe mode, public conversations, closed
  * conversations).
- * Sources:
+ * Both tabs show only with the setting gifsStickers. Sources:
  *   Stickers: your library (setting libraryFolder), and the Noto stickers from Google after you enable them.
  *   GIFs:     your library, and GIF search (your Nextcloud server's GIPHY app, or GIPHY with your own key).
  * Nothing goes to Google or GIPHY before you enable it here. The consent also asks Thunderbird for the permission

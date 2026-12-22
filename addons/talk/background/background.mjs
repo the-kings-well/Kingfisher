@@ -57,6 +57,8 @@ async function start() {
     emojiData: loadEmoji,
   });
 
+  settings.onChange(names => session.settingsChanged(names).catch(e => log.error("settings", e)));
+
   const space = new Space(browser.spaces);
   try {
     await space.init();

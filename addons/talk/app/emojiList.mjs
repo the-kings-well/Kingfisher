@@ -193,7 +193,9 @@ export function emojiList(opts) {
     if (session.emoji.missing()) {
       const folder = String(session.setting("emojiFolder") || "");
       return kit.section(CUSTOM, "Custom emoji", [
-        hint(`The folder “${folder}” is not in your Nextcloud files. Ask your admin to share it with you.`),
+        hint(
+          `The folder “${folder}” is not in your Nextcloud files. Create it there, or ask its owner to share it with you.`,
+        ),
       ]);
     }
     const add = onAdd ? [cell(doc, "nctalk-emoji nctalk-add", "Add a custom emoji", onAdd, ["＋"])] : [];
@@ -210,21 +212,22 @@ export function emojiList(opts) {
     return s;
   };
 
-  // Custom emoji are experimental: when the setting is off, the emoji picker of the input card says "Coming soon".
-  const soon = () => Boolean(onAdd) && !session.setting("customEmoji");
-  const soonSection = () =>
-    kit.section(CUSTOM, "Custom emoji", [hint("Coming soon: your own emoji, shared with your team.")]);
   const customOn = () => !!session.emoji?.available();
+  /** The recent emoji, without the custom emoji that the list does not offer. */
+  const recentHere = () => {
+    const known = customOn() ? session.emoji.now() : new Map();
+    return recentEmoji().filter(e => !customName(e) || known.has(customName(e)));
+  };
 
   /** The full list; at: a category to scroll to (else the top). */
   const showList = async (at = null) => {
     const data = await loadEmoji();
     grid.classList.add("nctalk-emoji-list");
     const byEmoji = new Map(data.list.map(e => [e.emoji, e]));
-    const recent = recentEmoji().map(e => byEmoji.get(e) || { emoji: e, name: e });
+    const recent = recentHere().map(e => byEmoji.get(e) || { emoji: e, name: e });
     sections = [
       ...(recent.length ? [kit.section(RECENT, "Recently used", cells(recent))] : []),
-      ...(customOn() ? [customSection()] : soon() ? [soonSection()] : []),
+      ...(customOn() ? [customSection()] : []),
       ...categories(data),
     ];
     grid.replaceChildren(...sections);
@@ -283,10 +286,10 @@ export function emojiList(opts) {
     };
     tabs.replaceChildren(
       tab("🕘", RECENT, "Recently used"),
-      ...(customOn() || soon() ? [tab("★", CUSTOM, soon() ? "Custom emoji: coming soon" : "Custom emoji")] : []),
+      ...(customOn() ? [tab("★", CUSTOM, "Custom emoji")] : []),
       ...CAT_ICONS.map((icon, i) => tab(icon, i, data.categories[i] || "")),
     );
   };
 
-  return { showList, search, buildTabs, found, cells };
+  return { showList, search, buildTabs, found, cells, recent: recentHere };
 }

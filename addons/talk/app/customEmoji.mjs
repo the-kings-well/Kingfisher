@@ -2,7 +2,7 @@
  * Custom emoji on the Talk page: the image for ":name:" in messages, reaction pills and pickers, and the "Add
  * emoji" form. The session side (folder, list, upload) is EmojiService (core/talkCustomEmoji.mjs).
  */
-import { EMOJI_MAX_BYTES, emojiNameProblem, splitCustomEmoji } from "../core/talkCustomEmoji.mjs";
+import { EMOJI_MAX_BYTES, EMOJI_NAME_MAX, emojiNameProblem, splitCustomEmoji } from "../core/talkCustomEmoji.mjs";
 import { cell, hIn } from "./dom.mjs";
 
 const CUSTOM_RE = /^:([a-z0-9_-]{2,32}):$/;
@@ -124,7 +124,7 @@ export function nameFromFile(fileName) {
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "_")
     .replace(/^_+|_+$/g, "")
-    .slice(0, 32);
+    .slice(0, EMOJI_NAME_MAX);
 }
 
 /** The "Add emoji" form, in place of the picker grid. done(name) after an add, done(null) on cancel. */

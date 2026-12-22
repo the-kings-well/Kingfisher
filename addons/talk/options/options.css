@@ -17,7 +17,7 @@ body {
 }
 
 main {
-  max-width: 48rem;
+  max-width: 52rem;
   margin: 0 auto;
   padding: 1.5rem;
 }
@@ -65,7 +65,7 @@ h2 {
 
 .row {
   display: grid;
-  grid-template-columns: 18rem 1fr;
+  grid-template-columns: 18rem 1fr 4.5rem;
   align-items: center;
   gap: 0.25rem 0.75rem;
 }
@@ -77,9 +77,15 @@ h2 {
   font-size: 0.9rem;
 }
 
+.saved {
+  grid-column: 3;
+  grid-row: 1;
+  color: var(--ok);
+  font-size: 0.9rem;
+}
+
 .row.check {
-  grid-template-columns: auto 1fr;
-  justify-content: start;
+  grid-template-columns: auto 1fr 4.5rem;
 }
 
 input:not([type="checkbox"]),
@@ -122,11 +128,16 @@ button {
 
 @media (max-width: 40rem) {
   .row {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 4.5rem;
     gap: 0.25rem;
   }
 
-  .row:not(.check) .help {
+  .row:not(.check) > :not(.saved) {
     grid-column: 1;
+  }
+
+  .row:not(.check) .saved {
+    grid-column: 2;
+    grid-row: 2;
   }
 }

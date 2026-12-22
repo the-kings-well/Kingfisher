@@ -1,7 +1,7 @@
 /*
  * The setup and options page. The account part is the setup: server, login name and app password, then "Connect"
  * asks Thunderbird for the permission to reach the server and connects. The other options are saved at each
- * change. An option that the organisation sets (policies) shows its value, greyed out.
+ * change, and "Saved" shows next to the option. An option that the organisation sets (policies) shows its value, greyed out.
  */
 import { normalizeServer } from "../core/talkApi.mjs";
 import { OPTIONS, hostPattern } from "../background/settings.mjs";
@@ -52,6 +52,9 @@ function field(name) {
   if (help) {
     input.setAttribute("aria-describedby", `${id}-help`);
     children.push(h("p", { class: "help", id: `${id}-help` }, [help]));
+  }
+  if (!LOGIN.includes(name)) {
+    children.push(h("span", { class: "saved", id: `${id}-saved`, role: "status" }));
   }
   return h("div", { class: option.type === "bool" ? "row check" : "row" }, children);
 }
@@ -130,7 +133,30 @@ showState();
 
 // --- the options: saved at each change ---
 
+const SAVED_MS = 2500;
+const timers = new Map(); // option -> the timer that hides its "Saved"
+
+async function save(name) {
+  const mark = $(`opt-${name}-saved`);
+  let text;
+  try {
+    text = (await settings.set({ [name]: valueOf(name) })).length ? "Saved" : "";
+  } catch (e) {
+    text = "Not saved";
+  }
+  // The value in use: a number in its limits, the default for an empty folder.
+  if (["int", "folder"].includes(OPTIONS[name].type)) {
+    $(`opt-${name}`).value = String(settings.get(name));
+  }
+  mark.textContent = text;
+  clearTimeout(timers.get(name));
+  timers.set(
+    name,
+    setTimeout(() => (mark.textContent = ""), SAVED_MS),
+  );
+}
+
 for (const name of Object.keys(OPTIONS).filter(n => !LOGIN.includes(n))) {
-  $(`opt-${name}`).addEventListener("change", () => settings.set({ [name]: valueOf(name) }));
+  $(`opt-${name}`).addEventListener("change", () => save(name));
 }
 document.body.dataset.ready = "1";

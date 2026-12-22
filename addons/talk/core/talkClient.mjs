@@ -8,6 +8,7 @@
  * - opts of the methods: {signal, background}. background: the request waits for a free background slot
  *   (TalkApi._fetch).
  */
+import { fromReactions, toReaction } from "./talkCustomEmoji.mjs";
 import { CookieJar, ROOM_TYPE, TalkApi, TalkError, TOKEN_RE, checkId, checkToken, userAvatarPath } from "./talkApi.mjs";
 
 const SPREED1 = "/ocs/v2.php/apps/spreed/api/v1";
@@ -181,20 +182,20 @@ export class TalkClient {
 
   // --- reactions
 
-  /** Add (on) or remove a reaction. Gives all reactions of the message: {emoji: [actor, ...]}. */
+  /** Add (on) or remove a reaction (an emoji or ":name:"). Gives all reactions of the message: {emoji: [actor, ...]}. */
   async react(token, id, emoji, on) {
     const path = `${SPREED1}/reaction/${checkToken(token)}/${checkId(id)}`;
+    const reaction = toReaction(emoji);
     const res = on
-      ? await this.api.ocs("POST", path, { body: { reaction: emoji } })
-      : await this.api.ocs("DELETE", path, { query: { reaction: emoji } });
-    return res.data || {};
+      ? await this.api.ocs("POST", path, { body: { reaction } })
+      : await this.api.ocs("DELETE", path, { query: { reaction } });
+    return fromReactions(res.data);
   }
 
   /** The people who reacted with one emoji: {emoji: [actor, ...]}. */
   async reactors(token, id, emoji, opts) {
-    return (
-      (await this._get(`${SPREED1}/reaction/${checkToken(token)}/${checkId(id)}`, { reaction: emoji }, opts)) || {}
-    );
+    const path = `${SPREED1}/reaction/${checkToken(token)}/${checkId(id)}`;
+    return fromReactions(await this._get(path, { reaction: toReaction(emoji) }, opts));
   }
 
   // --- your user status

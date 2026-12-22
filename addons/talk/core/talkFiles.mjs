@@ -306,10 +306,11 @@ export class FileService {
     if (!this.#live()) {
       throw new TalkError("network", 0, "not connected");
     }
-    if (!force && this.#library && Date.now() - this.#library.at < LIBRARY_TTL) {
-      return this.#library.items;
-    }
     const folder = this.#libraryFolder();
+    const cached = this.#library;
+    if (!force && cached?.folder === folder && Date.now() - cached.at < LIBRARY_TTL) {
+      return cached.items;
+    }
     if (!folder) {
       this.#library = { at: Date.now(), items: [], folder, found: false };
       return [];

@@ -167,6 +167,25 @@ export class TalkSession extends Emitter {
     return this.#settings.get(name);
   }
 
+  /**
+   * Settings changed. The session reads most of them when it needs them. The running connection must act on these: your
+   * online status, and the custom emoji ("emoji" event: the messages on screen show them again).
+   */
+  async settingsChanged(names) {
+    if (!this.connected) {
+      return;
+    }
+    if (names.includes("reportPresence")) {
+      this.userStatus.presenceChanged();
+    }
+    if (names.includes("customEmoji") || names.includes("emojiFolder")) {
+      if (this.emoji.available()) {
+        await this.emoji.list(true).catch(e => this.#log.warn("custom emoji", e));
+      }
+      this.emit("emoji");
+    }
+  }
+
   /** The number of messages that a conversation shows when it opens. */
   historyCount() {
     return Math.min(Math.max(this.#int("historyCount") || 100, 1), HISTORY_MAX);

@@ -18,6 +18,7 @@
  * unseen () (the count of new messages that the page did not show yet changed).
  * Nothing here logs message text or file names.
  */
+import { fromReaction, fromReactions } from "./talkCustomEmoji.mjs";
 import { ROOM_TYPE as T, TOKEN_RE, randomReferenceId } from "./talkApi.mjs";
 import { Emitter } from "./talkEmitter.mjs";
 import * as fmt from "./talkFormat.mjs";
@@ -323,8 +324,8 @@ export class Conversation extends Emitter {
       params,
       markdown: !!m.markdown,
       quote: this.#quoteOf(m),
-      reactions: m.reactions || {},
-      reactionsSelf: m.reactionsSelf || [],
+      reactions: fromReactions(m.reactions),
+      reactionsSelf: (m.reactionsSelf || []).map(fromReaction),
       threadTitle: threadOf(m) === m.id ? m.threadTitle || "Thread" : "",
       threadReplies: m.threadReplies || 0,
       images: deleted ? [] : imagesOf(m),

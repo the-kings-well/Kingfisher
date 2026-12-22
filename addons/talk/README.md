@@ -105,12 +105,13 @@ An organisation can set these values for all users with
 [Thunderbird's policies](https://thunderbird.github.io/policy-templates/). A value that a policy sets is locked in the
 settings of the add-on.
 
-| Setting         | Function                                                                                  |
-| --------------- | ----------------------------------------------------------------------------------------- |
-| `server`        | The Nextcloud server.                                                                     |
-| `libraryFolder` | The sticker and GIF library, a folder in each user's Nextcloud files.                     |
-| `customEmoji`   | `true`: custom emoji are on (experimental).                                               |
-| `emojiFolder`   | The custom emoji folder in each user's Nextcloud files. All users must have write access. |
+| Setting         | Function                                                                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `server`        | The Nextcloud server.                                                                                                   |
+| `gifsStickers`  | `true`: GIFs and stickers are on.                                                                                       |
+| `libraryFolder` | The sticker and GIF library, a folder in each user's Nextcloud files. Default: `Talk/GIFs`.                             |
+| `customEmoji`   | `true`: custom emoji are on.                                                                                            |
+| `emojiFolder`   | The custom emoji folder in each user's Nextcloud files. All users must have write access. Default: `Talk/CustomEmojis`. |
 
 Example of a `policies.json`:
 
@@ -121,9 +122,10 @@ Example of a `policies.json`:
       "Extensions": {
         "talk@kingfisher": {
           "server": "https://cloud.example.com",
+          "gifsStickers": true,
           "libraryFolder": "Talk/GIFs",
           "customEmoji": true,
-          "emojiFolder": "Kingfisher/Emoji"
+          "emojiFolder": "Talk/CustomEmojis"
         }
       }
     }
@@ -170,6 +172,8 @@ allows edits for 24 hours after the message was sent. In **Note to self**, there
 
 ## Stickers and GIFs
 
+GIFs and stickers are off by default. To use them, select **GIFs and stickers** in the settings of the add-on.
+
 - **Stickers:** the Noto animated emoji (Google, CC BY 4.0). Enable them with **Enable stickers**.
 - **GIF search:** through your Nextcloud server, when the admin installs the GIPHY app (`integration_giphy`).
   Without the app, set your own GIPHY API key in the settings of the add-on.
@@ -183,19 +187,19 @@ To make a library:
    python3 -I gifs/gifkit.py --library ~/Nextcloud/Talk/GIFs add FILE.gif
    ```
 
-2. In the settings of the add-on, set **GIF and sticker library** to the folder.
+2. If the folder is not `Talk/GIFs`, set **GIF and sticker library** in the settings of the add-on.
 
-## Custom emoji (experimental)
+## Custom emoji
 
-Custom emoji are off by default. The emoji picker shows "Coming soon".
+Custom emoji are off by default.
 
-1. Make a folder that all users can write, for example the Team folder `Kingfisher/Emoji`.
-2. In the settings of the add-on, set **Custom emoji folder** to the folder.
-3. Select **Custom emoji (experimental)**.
-4. In the emoji picker, open the ★ tab and click **＋**. Select an image and type a name.
+1. In your Nextcloud files, make the folder `Talk/CustomEmojis`. Share it with the people who use the emoji, with write
+   access.
+2. In the settings of the add-on, select **Custom emoji**. For another folder, set **Custom emoji folder**.
+3. In the emoji picker, open the ★ tab and click **＋**. Select an image and type a name.
 
-All users of the same folder see the same emoji. Messages and reactions contain the text `:name:`. Kingfisher shows
-the image. Other Talk apps show `:name:`. To delete an emoji that you added, right-click it in the ★ tab.
+All users of the same folder see the same emoji. Kingfisher shows the image. Other Talk apps show the text `:name:` in
+messages, and 🦩 as the reaction. To delete an emoji that you added, right-click it in the ★ tab.
 
 ## Development
 

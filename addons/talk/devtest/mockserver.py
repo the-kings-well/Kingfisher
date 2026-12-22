@@ -442,8 +442,8 @@ CTYPES = {
     ".json": "application/json",
 }
 ME_DAV = "/remote.php/dav/files/me"
-# The user's files (WebDAV, in memory): path -> bytes, or None for a folder. The custom emoji folder is the one that
-# the e2e build sets (--emoji-folder Kingfisher/Emoji).
+# The user's files (WebDAV, in memory): path -> bytes, or None for a folder. The custom emoji folder is the one
+# of the organisation settings in the e2e tests.
 DAV = {ME_DAV: None, ME_DAV + "/Kingfisher": None, ME_DAV + "/Kingfisher/Emoji": None}
 GIPHY_PROXY = "/index.php/apps/integration_giphy/private/gif/direct"
 GIPHY_PUBLIC = "/index.php/apps/integration_giphy/gif/direct"
@@ -1002,6 +1002,8 @@ class H(BaseHTTPRequestHandler):
             b = self.body()
             r = S.reactions.setdefault((tok, mid), {})
             e = b.get("reaction") or q.get("reaction")
+            if m == "POST" and (len(e or "") > 32 or re.search("[a-z:]", e or ":", re.I)):
+                return self.send(400, None)  # as Nextcloud: a reaction is one standard emoji
             if m == "POST":
                 r.setdefault(e, [])
                 if "me" not in r[e]:

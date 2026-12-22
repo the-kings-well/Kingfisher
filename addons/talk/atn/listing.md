@@ -95,4 +95,4 @@ changes, the toolbar shows again and the add-on still works.
 3. Point to a message to reply or react.
 4. Select "Audio call" or "Video call" above the messages. The call window opens. A second account in the same
    conversation can join the call in the web version of Nextcloud Talk.
-5. Select the sticker button. The add-on contacts Google only after "Enable stickers".
+5. In the settings, select "GIFs and stickers". Then select the sticker button below the messages. The add-on contacts Google only after "Enable stickers".

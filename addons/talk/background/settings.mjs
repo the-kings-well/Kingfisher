@@ -2,7 +2,7 @@
  * The settings of the add-on: the login, the options and the organisation settings.
  * - The values of the user are in storage.local ("settings").
  * - Organisation settings come from Thunderbird's policies (storage.managed): in policies.json,
- *   {"policies": {"3rdparty": {"Extensions": {"talk@kingfisher": {"server": "https://…", "libraryFolder": "…",
+ *   {"policies": {"3rdparty": {"Extensions": {"talk@kingfisher": {"server": "https://…", "customEmoji": true,
  *   "emojiFolder": "…"}}}}}. A value there is locked: the add-on always uses it, and the options page shows it
  *   greyed out.
  */
@@ -17,8 +17,8 @@ export function hostPattern(server) {
 }
 
 /**
- * The options, in the order of the settings page. type: "string", "password", "int" (min, max), "bool" or "list"
- * (values). managed: an organisation can set it. group: the section of the settings page. help: the text below the
+ * The options, in the order of the settings page. type: "string", "folder" (empty: the default), "password", "int"
+ * (min, max), "bool" or "list" (values). managed: an organisation can set it. group: the section of the settings page. help: the text below the
  * input, for an effect or a condition that the label does not show.
  */
 export const OPTIONS = Object.freeze({
@@ -122,17 +122,27 @@ export const OPTIONS = Object.freeze({
     help:
       "Files that you send are stored in this folder in your Nextcloud Files. So are GIFs and stickers, except those " +
       "from your library. Sending fails if the folder is shared.",
-    type: "string",
+    type: "folder",
     default: "Chat attachments",
+  },
+  gifsStickers: {
+    group: "media",
+    label: "GIFs and stickers",
+    help:
+      "Adds GIFs and stickers to the picker. If your Nextcloud has a GIF search, it sends your search words to GIPHY. " +
+      "The picker asks you before it uses Google stickers or your own GIPHY key.",
+    type: "bool",
+    default: false,
+    managed: true,
   },
   libraryFolder: {
     group: "media",
     label: "GIF and sticker library",
     help:
-      "Optional. A folder in your Nextcloud Files with your own GIFs and stickers for the picker. Add them with " +
-      "gifkit (see the README): it makes the index that the picker reads.",
-    type: "string",
-    default: "",
+      "A folder in your Nextcloud Files with your own GIFs and stickers. Add them with gifkit (see the README): it " +
+      "makes the index that the picker reads.",
+    type: "folder",
+    default: "Talk/GIFs",
     managed: true,
   },
   giphyKey: {
@@ -154,8 +164,10 @@ export const OPTIONS = Object.freeze({
   },
   customEmoji: {
     group: "media",
-    label: "Custom emoji (experimental)",
-    help: "Needs the folder below. People without Kingfisher Talk see the name, such as :name:, not the image.",
+    label: "Custom emoji",
+    help:
+      "For messages and reactions. People without Kingfisher Talk see the name in messages, such as :name:, and 🦩 as " +
+      "the reaction.",
     type: "bool",
     default: false,
     managed: true,
@@ -166,8 +178,8 @@ export const OPTIONS = Object.freeze({
     help:
       "A folder in your Nextcloud Files, shared with everyone who uses the emoji. They need write access to add " +
       "their own.",
-    type: "string",
-    default: "",
+    type: "folder",
+    default: "Talk/CustomEmojis",
     managed: true,
   },
   pollSeconds: {
@@ -198,7 +210,7 @@ export function coerce(name, value) {
       return Boolean(value);
     case "int": {
       const n = Math.trunc(Number(value));
-      return Number.isFinite(n) && n >= 0 ? n : undefined;
+      return Number.isFinite(n) && n >= 0 ? Math.min(Math.max(n, option.min ?? 0), option.max ?? Infinity) : undefined;
     }
     case "list":
       return Object.hasOwn(option.values, value) ? value : undefined;
@@ -249,7 +261,8 @@ export class Settings {
       return this.#managed[name];
     }
     const value = coerce(name, this.#values[name]);
-    return value === undefined ? OPTIONS[name]?.default : value;
+    const unset = value === undefined || (value === "" && OPTIONS[name].type === "folder");
+    return unset ? OPTIONS[name]?.default : value;
   }
 
   /** True when the organisation sets the option. */

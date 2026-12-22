@@ -14,6 +14,12 @@ const PUSH_URL = "wss://cloud.example/push/ws";
 const ADDON = new URL("../../", import.meta.url);
 const SPREED = "/ocs/v2.php/apps/spreed/api";
 const US = "/ocs/v2.php/apps/user_status/api/v1";
+/** The check of Nextcloud (EmojiHelper::isValidSingleEmoji) and the length of its database column. */
+export const isReaction = text =>
+  [...new Intl.Segmenter("en").segment(text)].length === 1 &&
+  /^[\p{Emoji}\p{Emoji_Component}\p{Extended_Pictographic}]{1,32}$/u.test(text) &&
+  !/^[\d#*]$/.test(text);
+
 const HIDDEN = new Set(["message_edited", "message_deleted", "reaction", "reaction_deleted", "reaction_revoked"]);
 const PNG = Uint8Array.from(
   atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="),
@@ -414,6 +420,9 @@ function chatRoutes(talk) {
           return json(404, null);
         }
         const emoji = req.body?.reaction || req.query.reaction;
+        if (req.method === "POST" && !isReaction(emoji)) {
+          return json(400, null); // as Nextcloud: a reaction is one standard emoji
+        }
         // The people of each emoji: Bob for the reactions that the test data has, then yours.
         m._reactors ||= Object.fromEntries(
           Object.entries(m.reactions).map(([e, n]) => [

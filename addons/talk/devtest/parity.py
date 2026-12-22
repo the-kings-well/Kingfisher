@@ -354,6 +354,7 @@ def record(ref):
         sp.wait_page(OPTIONS)
         if not sp.setup_account("me", "test-password-not-real", lab.SERVER):
             raise RuntimeError("the test account did not connect")
+        sp.page(OPTIONS, "await app.settings.set({ gifsStickers: true });")
         sp.close_tab(OPTIONS)
         sp.chrome(f"win.resizeTo({WIDTH}, {HEIGHT}); await sleep(800); resolve(true);")
         sp.open_space()

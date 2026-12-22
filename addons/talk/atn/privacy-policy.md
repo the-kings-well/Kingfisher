@@ -55,10 +55,10 @@ These servers do not get your app password.
 These services are off. The add-on contacts a service only after you enable it in the picker and Thunderbird asks you
 for the permission.
 
-| Service                                     | You enable it with                                 | Data                                                                | Purpose            |
-| ------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------- | ------------------ |
-| Google (`fonts.gstatic.com`)                | "Enable stickers"                                  | Your IP address, and which stickers you look at or send             | To load stickers   |
-| GIPHY (`api.giphy.com`, `media*.giphy.com`) | Your own GIPHY API key, then "Enable GIPHY search" | Your IP address, your API key, your search words, the GIFs you view | To search for GIFs |
+| Service                                     | You enable it with                                                                  | Data                                                                | Purpose            |
+| ------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------ |
+| Google (`fonts.gstatic.com`)                | The setting "GIFs and stickers", then "Enable stickers"                             | Your IP address, and which stickers you look at or send             | To load stickers   |
+| GIPHY (`api.giphy.com`, `media*.giphy.com`) | The setting "GIFs and stickers", your own GIPHY API key, then "Enable GIPHY search" | Your IP address, your API key, your search words, the GIFs you view | To search for GIFs |
 
 The add-on sends no cookies and no login to these services. "Turn off" in the picker stops the requests. A sticker or
 GIF that you send goes to your Nextcloud first: the other people load it from there.

@@ -231,6 +231,7 @@ function update() {
     closeChat();
   }
   callBar.update();
+  $("gifButton").hidden = $("stickerButton").hidden = !session.setting("gifsStickers");
   showEmpty();
   document.body.dataset.state = session.state;
 }
@@ -294,6 +295,7 @@ track(session.on("state", update));
 track(session.on("rooms", update));
 track(session.on("calls", () => list.update()));
 track(session.on("open-chat", () => wantChat(app.takeWantedChat())));
+track(session.on("emoji", () => view.refresh()));
 track(app.settings.onChange(update));
 window.addEventListener("pagehide", () => {
   if (open) {

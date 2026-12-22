@@ -3,14 +3,14 @@
  * grid, and a bottom bar (the conversation of a GIF or sticker, the credits). A panel above its button, at the end
  * of the button. This file is the frame, the All tab (one row of each kind, with "See all") and the Emoji tab (the
  * emoji list with "Add" and "Delete" for custom emoji). The GIFs and Stickers tabs are in app/pickerMedia.mjs.
- * A click outside, Escape or a second click on its button closes the panel.
+ * Without the setting gifsStickers, it is only the Emoji tab. A click outside, Escape or a second click on its button closes the panel.
  */
 import { loadEmoji } from "../core/talkEmojiData.mjs";
 import { h } from "./dom.mjs";
 import { addEmojiForm } from "./customEmoji.mjs";
 import { emojiList, preloadEmojiFont } from "./emojiList.mjs";
 import { gifMode, stickerMode } from "./pickerMedia.mjs";
-import { addRecentEmoji, recentEmoji } from "./recent.mjs";
+import { addRecentEmoji } from "./recent.mjs";
 
 const MODES = [
   ["all", "All"],
@@ -108,7 +108,7 @@ function emojiMode(ui) {
       }
       const data = await loadEmoji();
       const byEmoji = new Map(data.list.map(e => [e.emoji, e]));
-      const recent = recentEmoji().map(e => byEmoji.get(e) || { emoji: e, name: e });
+      const recent = list.recent().map(e => byEmoji.get(e) || { emoji: e, name: e });
       const more = data.list.filter(e => e.cat === 0 && !recent.some(r => r.emoji === e.emoji));
       return list.cells([...recent, ...more].slice(0, count));
     },
@@ -164,7 +164,9 @@ export class Picker {
     this.#anchor = anchor;
     this.#focus = focus;
     this.#panel.hidden = false;
-    this.#setMode(mode || this.#mode);
+    const media = !!this.#session.setting("gifsStickers");
+    this.#els.modes.hidden = !media;
+    this.#setMode(media ? mode || this.#mode : "emoji");
     this.#place();
     this.#listen();
     this.#shown.forEach(fn => fn());

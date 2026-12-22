@@ -59,6 +59,7 @@ def talk_page(tb):
     """The Talk page is open. GIPHY and the stickers go to the fake server."""
     tb.open_space()
     tb.page(APP, FAKE_HOSTS, SERVER)
+    tb.page(APP, "await app.settings.set({ gifsStickers: true });")
 
 
 def say(tb, token, actor, text, **more):
@@ -401,28 +402,33 @@ def test_push_brings_a_reaction_in_another_chat_at_once(tb):
 # --- custom emoji ---
 
 
-def test_custom_emoji_are_coming_soon(tb):
-    """Off by default: the emoji picker says "Coming soon", and nothing goes to the emoji folder."""
+def test_gifs_stickers_and_custom_emoji_are_off_by_default(tb):
+    """Off: the picker has only the standard emoji, and nothing goes to the emoji folder. On: it applies at once."""
     before = len([x for x in tb.session.requests() if "/Emoji" in x["p"]])
-    open_picker(tb, "GroupBet04", "emojiButton")
-    tb.click(APP, '#nctalk-emoji-panel .nctalk-mode[data-mode="emoji"]')
-    r = tb.wait(
-        APP,
-        """
-const soon = $('#nctalk-emoji-panel .nctalk-emoji-section[data-cat="custom"]');
-return soon && { text: soon.textContent, tab: $('#nctalk-emoji-panel .nctalk-emoji-tab[data-cat="custom"]')?.title || "",
-  on: app.session.emoji.available() };""",
-    )
-    close_picker(tb)
-    assert "Coming soon" in r["text"] and "coming soon" in r["tab"] and not r["on"], r
-    assert len([x for x in tb.session.requests() if "/Emoji" in x["p"]]) == before, "no request to the emoji folder"
+    tb.page(APP, "await app.settings.set({ gifsStickers: false });")
+    look = """
+const p = $("#nctalk-emoji-panel");
+return p.querySelector(".nctalk-emoji-tab") && { modes: !p.querySelector(".nctalk-modes").hidden,
+  gif: !$("#gifButton").hidden, sticker: !$("#stickerButton").hidden,
+  custom: !!p.querySelector('.nctalk-emoji-tab[data-cat="custom"]') };"""
+    try:
+        open_picker(tb, "GroupBet04", "emojiButton")
+        r = tb.wait(APP, look)
+        close_picker(tb)
+        assert r == {"modes": False, "gif": False, "sticker": False, "custom": False}, r
+        assert len([x for x in tb.session.requests() if "/Emoji" in x["p"]]) == before, "no request to the emoji folder"
+    finally:
+        tb.page(APP, "await app.settings.set({ gifsStickers: true });")
+    assert tb.page(APP, "return !$('#gifButton').hidden && !$('#stickerButton').hidden;")
 
 
 def test_custom_emoji_in_a_message_and_as_a_reaction(tb):
+    """The setting applies at once: the image shows in messages that are on screen, and the text comes back when it is
+    off. A reaction from More reactions goes to the server as one emoji, and shows as the image."""
     open_chat(tb, "GroupBet04")
     r = tb.page(
         APP,
-        VIEW
+        HOVER
         + """
 const s = app.session;
 await app.settings.set({ customEmoji: true });
@@ -431,23 +437,35 @@ const list = await s.emoji.add("e2e_party", "gif", bytes);
 const c = s.conversation("GroupBet04");
 await c.send("Party :e2e_party: time", { confirm: async () => true });
 let img = null, id = "";
+const last = () => [...d.querySelectorAll("#Chat [data-remote-id]")].pop();
 await poll(() => {
-  const b = [...d.querySelectorAll("#Chat [data-remote-id]")].pop();
-  id = b?.dataset.remoteId || "";
-  img = b?.querySelector("img.nctalk-custom-emoji");
-  return img && /^\\d+$/.test(id);
+  id = last()?.dataset.remoteId || "";
+  img = last()?.querySelector("img.nctalk-custom-emoji");
+  return img?.getAttribute("src") && /^\\d+$/.test(id);
 }, 12000);
-await c.react(Number(id), ":e2e_party:", false);
-const pill = await poll(() => d.querySelector(`[data-remote-id="${id}"] .nctalk-pill img.nctalk-custom-emoji`), 12000);
+const alt = img?.alt, src = img?.getAttribute("src") || "";
 const mine = await s.emoji.isMine("e2e_party");
+over(last().querySelector(".text"));
+await poll(() => !bar().hidden, 1000);
+bar().querySelector(".more-reactions").click();
+await poll(() => d.querySelectorAll(".nctalk-pop-grid .nctalk-emoji").length > 1000, 5000);
+const custom = await poll(() => d.querySelector('.nctalk-pop-grid .nctalk-custom[title=":e2e_party:"]'), 3000);
+custom?.click();
+const pill = await poll(() => last()?.querySelector(".nctalk-pill img.nctalk-custom-emoji"), 5000);
+const error = [...d.querySelectorAll("#Chat .status")].some(x => x.textContent.includes("Reaction failed"));
 await app.settings.set({ customEmoji: false });
-return { listed: list.has("e2e_party"), alt: img?.alt, src: img?.getAttribute("src") || "", pill: !!pill, mine };""",
+const text = await poll(() => !d.querySelector("img.nctalk-custom-emoji") && last()?.textContent.includes(":e2e_party:"), 3000);
+await app.settings.set({ customEmoji: true });
+const again = await poll(() => last()?.querySelector("img.nctalk-custom-emoji"), 3000);
+await app.settings.set({ customEmoji: false });
+return { listed: list.has("e2e_party"), alt, src, mine, pill: !!pill, error, text: !!text, again: !!again };""",
         GIF_B64,
     )
     assert r["listed"] and r["mine"], r
     assert r["alt"] == ":e2e_party:" and r["src"].startswith("blob:"), r
-    assert r["pill"], r
-    assert [x for x in tb.session.requests() if "/reaction/" in x["p"]], "the reaction went to the server"
+    assert r["pill"] and not r["error"], r
+    assert [x for x in tb.session.requests() if x["m"] == "POST" and "/reaction/" in x["p"]], "it went to the server"
+    assert r["text"] and r["again"], "the messages on screen follow the setting"
 
 
 # --- threads ---

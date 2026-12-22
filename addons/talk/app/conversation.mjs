@@ -172,6 +172,14 @@ export class ConversationView {
     this.#composer.show(conv);
   }
 
+  /** Draw the messages again (the custom emoji changed). */
+  refresh() {
+    if (this.#conv) {
+      this.#bar.reset();
+      this.#renderAll();
+    }
+  }
+
   /** No conversation in the view. The text in the input box stays for the next show. */
   hide() {
     const conv = this.#conv;

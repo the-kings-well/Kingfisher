@@ -28,6 +28,8 @@ test("values of the right type only", () => {
   assert.equal(coerce("pollSeconds", "15"), 15);
   assert.equal(coerce("pollSeconds", "-3"), undefined);
   assert.equal(coerce("pollSeconds", "x"), undefined);
+  assert.equal(coerce("pollSeconds", "1"), 5, "the minimum");
+  assert.equal(coerce("historyCount", "5000"), 1000, "the maximum");
   assert.equal(coerce("allDirect", 0), false);
   assert.equal(coerce("sendMode", "note-to-self"), "note-to-self");
   assert.equal(coerce("sendMode", "everything"), undefined);
@@ -40,7 +42,7 @@ test("the policy: only the options that an organisation can set, with a value", 
   assert.deepEqual(managedValues(policy), { server: "https://cloud.example", emojiFolder: "Team/Emoji" });
   assert.deepEqual(
     Object.keys(OPTIONS).filter(name => OPTIONS[name].managed),
-    ["server", "libraryFolder", "customEmoji", "emojiFolder"],
+    ["server", "gifsStickers", "libraryFolder", "customEmoji", "emojiFolder"],
   );
 });
 
@@ -87,4 +89,12 @@ test("the settings page has a section for each group of options, and no empty se
   const html = readFileSync(new URL("../options/options.html", import.meta.url), "utf8");
   const sections = [...html.matchAll(/data-group="([^"]+)"/g)].map(m => m[1]);
   assert.deepEqual(sections, [...new Set(Object.values(OPTIONS).map(o => o.group))]);
+});
+
+test("an empty folder is the default folder", async () => {
+  const settings = await Settings.load(fakeStorage());
+  await settings.set({ libraryFolder: "My GIFs" });
+  assert.equal(settings.get("libraryFolder"), "My GIFs");
+  await settings.set({ libraryFolder: " " });
+  assert.equal(settings.get("libraryFolder"), "Talk/GIFs");
 });

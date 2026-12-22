@@ -368,6 +368,13 @@ export class StatusService {
 
   // --- heartbeat: online while Thunderbird is open, away when the computer is idle ---
 
+  /** The setting changed: start or stop the heartbeat. Without it, the server ends the automatic status. */
+  presenceChanged() {
+    if (!this.#stopped) {
+      this.#startPresence();
+    }
+  }
+
   #startPresence() {
     this.#stopPresence();
     if (!this.#presenceOn()) {

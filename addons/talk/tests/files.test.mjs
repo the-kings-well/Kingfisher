@@ -53,6 +53,14 @@ test("library: the index of the folder, without items outside it or of other typ
   assert.equal(talk.requests.length, count, "no folder: no request");
 });
 
+test("library: another folder in the settings applies at once", async () => {
+  const { session, talk, values } = await withLibrary();
+  assert.equal((await session.files.libraryIndex()).length, 1);
+  values.libraryFolder = "Other";
+  assert.deepEqual(await session.files.libraryIndex(), []);
+  assert.equal(talk.got(`${ME}/Other/index.json`).length, 1);
+});
+
 test("library: a sticker is shared only into the selected conversation", async () => {
   const { session, talk, open } = await withLibrary({ sendMode: "note-to-self" });
   const [sticker] = await session.files.libraryIndex(true);

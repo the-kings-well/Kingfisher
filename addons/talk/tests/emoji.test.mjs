@@ -1,10 +1,17 @@
 // Emoji: the emoji data and its search, and custom emoji in a shared folder of the user's Nextcloud.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { office } from "./lib/office.mjs";
-import { fakeTalk } from "./lib/talk.mjs";
+import { FIN, office } from "./lib/office.mjs";
+import { settle } from "./lib/clock.mjs";
+import { fakeTalk, isReaction } from "./lib/talk.mjs";
 import { loadEmoji, searchEmoji } from "../core/talkEmojiData.mjs";
-import { emojiNameProblem, parseEmojiList, splitCustomEmoji } from "../core/talkCustomEmoji.mjs";
+import {
+  emojiNameProblem,
+  fromReaction,
+  parseEmojiList,
+  splitCustomEmoji,
+  toReaction,
+} from "../core/talkCustomEmoji.mjs";
 
 const FOLDER = "/remote.php/dav/files/me/Team/Emoji";
 const bytes = text => new TextEncoder().encode(text);
@@ -67,8 +74,8 @@ test("custom emoji: no folder, or the setting off: none, and no request", async 
   assert.ok(!session.emoji.available());
   assert.equal((await session.emoji.list()).size, 0);
   assert.equal(talk.requests.filter(r => r.path.startsWith("/remote.php/dav/")).length, 0);
-  const soon = await office({ options: { emojiFolder: "/Team/Emoji/" } });
-  assert.ok(!soon.session.emoji.available(), "coming soon: the setting is off by default");
+  const off = await office({ options: { emojiFolder: "/Team/Emoji/" } });
+  assert.ok(!off.session.emoji.available(), "the setting is off by default");
 });
 
 test("custom emoji: add the record first, then the image; never an existing name; delete only your own", async () => {
@@ -107,4 +114,51 @@ test("a missing custom emoji folder is remembered: one request, not one for each
   assert.equal(finds(), 1, "the start asked one time");
   assert.deepEqual(answers, [404, 404, 404]);
   assert.ok(session.emoji.missing());
+});
+
+test("custom emoji: the settings apply at once, without a new connection", async () => {
+  const { session, talk, values } = await office({ options: { emojiFolder: "/Team/Emoji/" } });
+  emojiFiles(talk);
+  let events = 0;
+  session.on("emoji", () => events++);
+  values.customEmoji = true;
+  await session.settingsChanged(["customEmoji"]);
+  assert.deepEqual([...session.emoji.now().keys()], ["kfblob", "kfparrot"]);
+  values.emojiFolder = "/Team/Missing/";
+  assert.equal(session.emoji.now().size, 0, "no emoji of the other folder");
+  values.customEmoji = false;
+  await session.settingsChanged(["customEmoji"]);
+  assert.equal(session.emoji.now().size, 0);
+  assert.equal(events, 2);
+});
+
+test("a custom emoji as a reaction: one emoji for Nextcloud, with the name in it", () => {
+  for (const name of ["ok", "party_parrot-2", "x".repeat(30)]) {
+    const reaction = toReaction(`:${name}:`);
+    assert.ok(isReaction(reaction), name);
+    assert.ok(reaction.startsWith("🦩"), "other Talk apps show the flamingo");
+    assert.equal(fromReaction(reaction), `:${name}:`);
+  }
+  assert.ok(!isReaction(":parrot:"), "the text is refused");
+  for (const emoji of ["👍", "🦩", "❤️", "🏴󠁧󠁢󠁳󠁣󠁴󠁿"]) {
+    assert.equal(toReaction(emoji), emoji);
+    assert.equal(fromReaction(emoji), emoji);
+  }
+  assert.throws(() => toReaction(`:${"x".repeat(31)}:`), /30/);
+  assert.match(emojiNameProblem("x".repeat(31), new Map()), /30/);
+});
+
+test("a custom emoji as a reaction: add it, see who reacted, remove it", async () => {
+  const { session, talk, open } = await emojiOffice();
+  const conv = await open(FIN);
+  const { id } = conv.entries.findLast(e => e.kind === "msg" && e.id);
+  await conv.react(id, ":kfparrot:", false);
+  await settle();
+  assert.equal(talk.sent("/reaction/").at(-1).body.reaction, toReaction(":kfparrot:"));
+  assert.equal(conv.message(id).reactions[":kfparrot:"], 1);
+  assert.deepEqual(conv.message(id).reactionsSelf, [":kfparrot:"]);
+  assert.equal((await session.sync.reactors(conv.token, id, ":kfparrot:")).length, 1);
+  await conv.react(id, ":kfparrot:", true);
+  await settle();
+  assert.equal(conv.message(id).reactions[":kfparrot:"], undefined);
 });

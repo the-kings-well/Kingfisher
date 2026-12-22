@@ -78,6 +78,20 @@ test("the heartbeat: online at start, away when the computer is idle, nothing wi
   assert.equal(off.platform.idleWatchers.size, 0);
 });
 
+test("the setting of the online status applies at once, on and off", async () => {
+  const { session, talk, platform, values } = await withStatus({ reportPresence: false });
+  values.reportPresence = true;
+  await session.settingsChanged(["reportPresence"]);
+  await settle();
+  assert.deepEqual(
+    talk.sent("/heartbeat").map(r => r.body.status),
+    ["online"],
+  );
+  values.reportPresence = false;
+  await session.settingsChanged(["reportPresence"]);
+  assert.equal(platform.idleWatchers.size, 0);
+});
+
 test("an automatic status of the calendar: Back to the saved status", async () => {
   const { session, talk } = await withStatus();
   Object.assign(talk.status, { status: "busy", statusIsUserDefined: true, icon: "📅", message: "In a meeting" });
