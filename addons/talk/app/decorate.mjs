@@ -19,54 +19,117 @@ export function pillParts(reactions, self) {
     .map(([emoji, n]) => ({ emoji, count: n > 1 ? String(n) : "", n, mine: mine.has(emoji) }));
 }
 
+const MAX_PX = 280; // the largest side of a picture in a bubble, and of a sticker (msgstyle/main.css)
+const STICKER_PX = 160;
+const UNKNOWN_SIZE = [160, 120]; // the place of a picture whose size Talk does not tell
+
+/** The box that waits for a picture: as large as the picture, without its name. */
+function waitingBox(doc, f, sticker) {
+  const max = sticker ? STICKER_PX : MAX_PX;
+  const [w, h] = f.width > 0 && f.height > 0 ? [f.width, f.height] : UNKNOWN_SIZE;
+  const scale = Math.min(1, max / w, max / h);
+  const box = hIn(doc, "span", { class: "nctalk-media-wait", role: "img", "aria-label": f.name });
+  box.style.width = `${Math.round(w * scale)}px`;
+  box.style.height = `${Math.round(h * scale)}px`;
+  return box;
+}
+
+/**
+ * One picture of a message: node is the box that waits, then the <img>. The <img> goes into the page when it can be
+ * drawn: before that, a browser shows its file name. f and link can change while the picture stays (a new state of
+ * the message, or the server's copy of a picture that you sent).
+ */
+class Picture {
+  constructor(doc, f, session, onLoad) {
+    this.f = f;
+    this.link = null;
+    const sticker = /\/stickers\//i.test(f.path) || (f.width > 0 && f.width <= 200);
+    this.node = waitingBox(doc, f, sticker);
+    this.#load(doc, session, sticker, onLoad);
+  }
+
+  async #load(doc, session, sticker, onLoad) {
+    try {
+      const { f } = this;
+      const url = await (session.images?.messageImage(f) ?? Promise.reject(new Error("not connected")));
+      const img = hIn(doc, "img", { class: "nctalk-media", src: url });
+      img.classList.toggle("sticker", sticker);
+      await img.decode();
+      img.alt = this.f.name;
+      if (f.width > 0 && f.height > 0) {
+        img.style.aspectRatio = `${f.width} / ${f.height}`;
+      }
+      img.addEventListener("click", e => {
+        e.preventDefault();
+        e.stopPropagation();
+        openViewer(doc, session, this.f, img, this.link);
+      });
+      this.node.replaceWith(img);
+      this.node = img;
+      onLoad();
+    } catch (e) {
+      this.failed = true;
+      this.#showLink();
+    }
+  }
+
+  /** Put the picture at the place of its file link a ("📎 name"), or at the end of body. */
+  place(body, a) {
+    this.link = a;
+    if (this.failed) {
+      this.#showLink(body);
+      return;
+    }
+    if (!a) {
+      body.append(this.node);
+      return;
+    }
+    const prev = a.previousSibling;
+    if (prev?.nodeType === Node.TEXT_NODE && prev.data.endsWith("📎 ")) {
+      prev.data = prev.data.slice(0, -"📎 ".length);
+      this.clip = prev;
+    }
+    a.classList.add("nctalk-media-link");
+    a.after(this.node);
+  }
+
+  /** The picture cannot load: its link or its name shows, so the message is never empty. */
+  #showLink(body = null) {
+    if (this.link) {
+      this.link.classList.remove("nctalk-media-link");
+      if (this.clip) {
+        this.clip.data += "📎 ";
+        this.clip = null;
+      }
+      this.node.remove();
+    } else {
+      const name = `📎 ${this.f.name}`;
+      body ? body.append(name) : this.node.replaceWith(name);
+    }
+  }
+}
+
+const pictures = new WeakMap(); // .text element -> its Picture objects
+
 /**
  * The pictures of a message in its text. A picture takes the place of its file link ("📎 name"); the link stays
- * (hidden) for "Open in Nextcloud". A picture that cannot load gives the link back, so the message is never empty.
- * onLoad(): a picture is on screen (the view stays at the bottom).
+ * (hidden) for "Open in Nextcloud". onLoad(): a picture is on screen (the view stays at the bottom). old: the text
+ * element that this one replaces. Its pictures move to the new text, so they do not load again. sent: old is your
+ * message on its way and entry is the server's copy, so the files have other ids.
  */
-export function addPictures(text, entry, session, onLoad) {
-  const doc = text.ownerDocument;
+export function addPictures(text, entry, session, onLoad, { old = null, sent = false } = {}) {
   const body = text.querySelector(":scope > .ib-msg-txt") || text;
-  for (const f of entry.images || []) {
+  const before = pictures.get(old) || [];
+  const list = (entry.images || []).map((f, i) => {
     const a = [...body.querySelectorAll("a")].find(x => x.getAttribute("href") === f.link && f.link) || null;
-    const img = hIn(doc, "img", { class: "nctalk-media", alt: f.name });
-    img.dataset.nctalkFile = f.id;
-    if (/\/stickers\//i.test(f.path) || (f.width && f.width <= 200)) {
-      img.classList.add("sticker");
-    }
-    if (f.width > 0 && f.height > 0) {
-      img.style.aspectRatio = `${f.width} / ${f.height}`; // keeps its place while it loads: the view does not jump
-    }
-    let prevText = null;
-    if (a) {
-      const prev = a.previousSibling;
-      if (prev?.nodeType === Node.TEXT_NODE && prev.data.endsWith("📎 ")) {
-        prevText = prev;
-        prev.data = prev.data.slice(0, -"📎 ".length);
-      }
-      a.classList.add("nctalk-media-link");
-      a.after(img);
-    } else {
-      body.append(img);
-    }
-    img.addEventListener("click", e => {
-      e.preventDefault();
-      e.stopPropagation();
-      openViewer(doc, session, f, img, a);
-    });
-    img.addEventListener("load", onLoad);
-    (session.images?.messageImage(f) ?? Promise.reject(new Error("not connected")))
-      .then(url => (img.src = url))
-      .catch(() => {
-        img.remove();
-        if (a) {
-          a.classList.remove("nctalk-media-link");
-          if (prevText) {
-            prevText.data += "📎 ";
-          }
-        }
-      });
-  }
+    const same = before.find((p, j) => (sent ? i === j : p.f.id === f.id && p.f.etag === f.etag));
+    const picture = same && !same.failed ? same : new Picture(text.ownerDocument, f, session, onLoad);
+    picture.f = f;
+    picture.clip = null;
+    picture.place(body, a);
+    return picture;
+  });
+  pictures.set(text, list);
 }
 
 /**

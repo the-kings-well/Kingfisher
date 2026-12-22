@@ -22,11 +22,11 @@ import { fromReaction, fromReactions } from "./talkCustomEmoji.mjs";
 import { ROOM_TYPE as T, TOKEN_RE, randomReferenceId } from "./talkApi.mjs";
 import { Emitter } from "./talkEmitter.mjs";
 import * as fmt from "./talkFormat.mjs";
-import { ATTACH_MAX, safeFileName } from "./talkFiles.mjs";
-import { imagesOf } from "./talkImages.mjs";
+import { ATTACH_MAX, pictureTypeOf, safeFileName, sizeLabel } from "./talkFiles.mjs";
+import { MEDIA_MAX, imagesOf } from "./talkImages.mjs";
 import { editDraft, mentionText } from "./talkMentions.mjs";
 import { messageTree, roomName } from "./talkMessageTree.mjs";
-import { isHidden, isOneToOne, isThreadReply, sameId, threadOf } from "./talkSync.mjs";
+import { isHidden, isOneToOne, isThreadReply, runPool, sameId, threadOf } from "./talkSync.mjs";
 
 export const HISTORY_STEP = 100;
 export const HISTORY_MAX = 1000;
@@ -35,7 +35,8 @@ const SEEN_MAX = 3000;
 const READ_DELAY_MS = 1500;
 const DELAYED_MS = 120000; // a message older than this when it arrives is history (class "delayed")
 export const EDIT_MAX_AGE_S = 24 * 3600; // Talk refuses edits of older messages
-const PENDING_PICTURE_MS = 60 * 1000; // a picture on its way: its local copy goes when the server's copy is not seen
+const PENDING_FILE_MS = 60 * 1000; // a shared file: its local copy goes when the server's copy is not seen
+const UPLOADS = 3; // files of a send that upload at the same time
 
 let localIds = 0;
 
@@ -77,6 +78,17 @@ function bounded(map, key, value, max) {
   }
 }
 
+/** The picture of a file on its way (an entry of images), or null when it is no picture that the chat can show. */
+function pendingImage(rid, file) {
+  const type = pictureTypeOf(safeFileName(file.name));
+  if (!type || (!file.ready && file.blob.size > MEDIA_MAX)) {
+    return null;
+  }
+  const { name, size = 0, width = 0, height = 0 } = file;
+  const source = file.ready ? { url: file.thumb || "" } : { blob: file.blob };
+  return { id: rid, name, path: "", link: "", etag: "local", mimetype: type, size, width, height, ...source };
+}
+
 export class Conversation extends Emitter {
   /** The messages in the view, in order. */
   entries = [];
@@ -110,6 +122,7 @@ export class Conversation extends Emitter {
   #loading = null;
   #displayedMax = 0;
   #readTimer = null;
+  #sharing = Promise.resolve(); // the files of one send after the files of the send before
   #posting = Promise.resolve(); // Talk numbers the messages in the order they arrive: one post after the other
 
   constructor(session, room, threadId = 0, threadTitle = "") {
@@ -349,17 +362,14 @@ export class Conversation extends Emitter {
 
   /** A message of this conversation (history or new). Each id one time. */
   handle(m, extra = {}) {
-    if (m?.referenceId && this.pending.size) {
-      this.dropPending(m.referenceId); // the server's copy of a message you sent from here takes its place
-    }
-    if (this.pending.size && m?.actorType === "users" && sameId(m.actorId, this.#session.myId)) {
-      this.#dropPendingPicture(m);
-    }
+    const pending = this.pending.size ? this.#pendingOf(m) : ""; // the server's copy takes the place of this one
     if (!m?.id || this.#seen.has(m.id) || isHidden(m)) {
+      this.#dropPendingRid(pending);
       return;
     }
     this.#markSeen(m.id);
     if (!this.#filling && m.id <= this.#loadedUpTo) {
+      this.#dropPendingRid(pending);
       return; // older than the history in the view (a request that started before the history came)
     }
     const delayed = extra.delayed ?? Date.now() - m.timestamp * 1000 > DELAYED_MS;
@@ -382,7 +392,10 @@ export class Conversation extends Emitter {
       this.unseen++;
       this.emit("unseen");
     }
-    this.#add(entry);
+    if (!this.#takePlace(pending, entry)) {
+      this.#dropPendingRid(pending);
+      this.#add(entry);
+    }
   }
 
   /** The new state of a message (edit, delete, reaction). */
@@ -513,14 +526,15 @@ export class Conversation extends Emitter {
   // --- sending: every write goes through session.guard() ---
 
   /**
-   * Show a message you send before the server has it (only here, never logged). picture: a GIF or a sticker that you
-   * send ({path, size, type, name}), shown from its local copy.
+   * Show a message you send before the server has it (only here, never logged). file: a file that you send (sendFiles):
+   * a picture shows from your computer, another file with its name and size.
    */
-  #showPending(text, referenceId, replyTo, picture = null) {
+  #showPending(text, referenceId, replyTo, file = null) {
     const rid = `p${referenceId}`;
     const parent = replyTo ? this.#cache.get(replyTo) : null;
-    const path = picture ? String(picture.path).replace(/^\/+/, "") : "";
-    this.pending.set(rid, { state: "sending", path });
+    const image = file && pendingImage(rid, file);
+    const label = file && `${file.name}${file.size ? ` (${sizeLabel(file.size)})` : ""}`;
+    this.pending.set(rid, { state: "sending", path: "" });
     this.#add({
       kind: "msg",
       rid,
@@ -537,16 +551,14 @@ export class Conversation extends Emitter {
       deleted: false,
       edited: false,
       text,
-      params: {},
+      params: file && !image ? { file: { type: "file", name: label } } : {},
       markdown: true,
       quote: parent ? { name: parent.alias || parent.who, snippet: parent.snippet || "" } : null,
       reactions: {},
       reactionsSelf: [],
       threadTitle: "",
       threadReplies: 0,
-      images: picture
-        ? [{ id: rid, name: picture.name, path, link: "", etag: "local", mimetype: picture.type, size: picture.size }]
-        : [],
+      images: image ? [image] : [],
       raw: text,
       plain: text,
       snippet: "",
@@ -555,20 +567,51 @@ export class Conversation extends Emitter {
 
   /** The server's copy is shown (or the message is gone): remove the local one. */
   dropPending(referenceId) {
-    const rid = `p${referenceId}`;
+    this.#dropPendingRid(`p${referenceId}`);
+  }
+
+  #dropPendingRid(rid) {
     if (this.pending.delete(rid)) {
       this.#remove(rid);
     }
   }
 
-  /** A picture of yours arrived without its referenceId (an older Talk): its file path finds the local copy. */
-  #dropPendingPicture(m) {
-    const paths = new Set(imagesOf(m).map(f => f.path.replace(/^\/+/, "")));
-    for (const [rid, p] of this.pending) {
-      if (p.path && paths.has(p.path)) {
-        this.dropPending(rid.slice(1));
-      }
+  /**
+   * The rid of your message on its way that m is the server's copy of, or "". A file that arrives without its
+   * referenceId (an older Talk): its path tells.
+   */
+  #pendingOf(m) {
+    const rid = `p${m?.referenceId}`;
+    if (m?.referenceId && this.pending.has(rid)) {
+      return rid;
     }
+    if (m?.actorType !== "users" || !sameId(m.actorId, this.#session.myId)) {
+      return "";
+    }
+    const paths = new Set(
+      Object.values(m.messageParameters || {})
+        .filter(p => p?.type === "file" && p.path)
+        .map(p => String(p.path).replace(/^\/+/, "")),
+    );
+    return [...this.pending].find(([, p]) => p.path && paths.has(p.path))?.[0] || "";
+  }
+
+  /**
+   * The server's copy goes into the place of your message on its way (rid), when the order of the ids stays right.
+   * The view keeps the elements, so the message does not flash. false: not possible.
+   */
+  #takePlace(rid, entry) {
+    const old = this.#byRid.get(rid);
+    const at = old ? this.entries.indexOf(old) : -1;
+    if (this.#filling || at < 0 || this.entries.some((e, i) => e.id > 0 && i > at !== e.id > entry.id)) {
+      return false;
+    }
+    this.pending.delete(rid);
+    this.#byRid.delete(rid);
+    this.entries[at] = entry;
+    this.#byRid.set(entry.rid, entry);
+    this.emit("replace", rid, entry);
+    return true;
   }
 
   #pendingState(referenceId, state) {
@@ -691,11 +734,14 @@ export class Conversation extends Emitter {
       this.systemLine(`Not sent: ${blocked}`, { error: true });
       return;
     }
+    if (r.jobs) {
+      r.jobs.forEach(job => this.#pendingState(job.referenceId, "sending"));
+      line.retry = null; // a new failure writes a new line
+      await this.#sendJobs(r.jobs);
+      return;
+    }
     try {
-      const found = await session.sync.findSent(this.token, r.referenceId);
-      if (found) {
-        await session.sync.deliver(session.rooms.get(this.token) || this.room, found);
-        this.dropPending(r.referenceId);
+      if (await this.#arrived(r.referenceId)) {
         this.systemLine("The message was already delivered. It was not sent again.");
         return;
       }
@@ -707,6 +753,17 @@ export class Conversation extends Emitter {
     if (await this.#post(r.text, r.referenceId, r.replyTo || 0)) {
       this.clearReply(r.replyTo || undefined);
     }
+  }
+
+  /** Did an earlier try of this send arrive? Then its message shows. */
+  async #arrived(referenceId) {
+    const { sync, rooms } = this.#session;
+    const found = await sync.findSent(this.token, referenceId);
+    if (found) {
+      await sync.deliver(rooms.get(this.token) || this.room, found);
+      this.dropPending(referenceId);
+    }
+    return !!found;
   }
 
   /**
@@ -861,14 +918,15 @@ export class Conversation extends Emitter {
   // --- files: upload into your private attachment folder (FileService), then the share into this conversation ---
 
   /**
-   * Send files into this conversation: the checks, the private folder, the upload and the share (Talk shows each
-   * file as a message). files: [{name, size, read: async () => Uint8Array}], or a picture from the picker that is in
-   * your files already: [{name, ready: async () => ({path, size})}]. The caption (the text of the input box, with
-   * the people you picked) and the reply go with the first file.
+   * Send files: each one goes into your private attachment folder, then into the room as a share (Talk shows each
+   * file as a message). The conversation shows them at once. files: [{name, size, blob, width, height}], or a picture
+   * from the picker that is in your files already: [{name, thumb, ready: async () => ({path, size})}]. The caption
+   * (the text of the input box, with the people you picked) and the reply go with the first file. accepted(): the
+   * checks are done and the files show, so the input card can take the next message.
    *
    * @returns {Promise<boolean>} true when all files were shared
    */
-  async sendFiles(files, caption, { confirm }) {
+  async sendFiles(files, caption, { confirm, accepted = () => {} }) {
     const session = this.#session;
     const refuse = why => {
       this.systemLine(`Not sent: ${why}`, { error: true });
@@ -892,85 +950,111 @@ export class Conversation extends Emitter {
     if (!(await session.checkOutgoing(this, caption, title, confirm, extra))) {
       return refuse("cancelled.");
     }
-    const service = session.files;
-    let target = null;
     try {
       if (files.some(f => !f.ready)) {
-        target = service.attachRoot();
-        await service.ensurePrivateFolder(target.root);
+        session.files.attachRoot(); // the setting of the folder is valid
       }
     } catch (e) {
-      return refuse(e.message.replace(/^Not sent: /, ""));
+      return refuse(e.message);
     }
     session.setActive(this.token);
     const replyTo = this.#replyId();
     const mentions = this.pickedMentions;
     this.pickedMentions = [];
-    for (let i = 0; i < files.length; i++) {
+    const jobs = files.map((file, i) => {
       const first = i === 0;
-      try {
-        await this.#sendFile(files[i], target, {
-          caption: first ? caption : "",
-          mentions: first ? mentions : [],
-          replyTo: first ? replyTo : 0,
-        });
-      } catch (e) {
-        session.log.warn(`file ${this.token}`, e);
-        return refuse(`${i ? `${i} of ${files.length} files were sent. ` : ""}${e.message}`);
+      const job = { file, referenceId: randomReferenceId(), path: "", upload: null, shared: false, meta: {} };
+      if (this.threadId) {
+        job.meta.threadId = this.threadId;
       }
-    }
+      if (first && caption) {
+        job.meta.caption = session.emoji.toMessage(mentionText(caption, mentions));
+      }
+      if (first && replyTo) {
+        job.meta.replyTo = replyTo;
+      }
+      this.#showPending(first ? caption : "", job.referenceId, first ? replyTo : 0, file);
+      return job;
+    });
     if (replyTo) {
       this.clearReply(replyTo);
     }
-    return true;
-  }
-
-  /** One file of sendFiles: the upload (a picture from the picker: uploaded already), then the share. */
-  async #sendFile(file, target, { caption, mentions, replyTo }) {
-    const session = this.#session;
-    const service = session.files;
-    const { path, referenceId } = file.ready
-      ? await this.#pictureOnItsWay(file, caption, replyTo)
-      : { ...(await service.uploadFile(target, file)), referenceId: "" };
-    const meta = {};
-    if (this.threadId) {
-      meta.threadId = this.threadId;
-    }
-    if (caption) {
-      meta.caption = session.emoji.toMessage(mentionText(caption, mentions));
-    }
-    if (replyTo) {
-      meta.replyTo = replyTo;
-    }
-    try {
-      await service.shareIntoRoom(this.token, path, meta, referenceId);
-    } catch (e) {
-      if (referenceId) {
-        this.dropPending(referenceId);
-      }
-      throw e;
-    }
-    if (referenceId) {
-      // The server's copy replaces the local one (its referenceId, or its path). Not seen in time: it goes.
-      session.platform.setTimeout(() => this.dropPending(referenceId), PENDING_PICTURE_MS);
-    }
+    accepted();
+    return this.#sendJobs(jobs);
   }
 
   /**
-   * A picture from the picker (in your files already): shown in the conversation at once, as a text is. The
-   * server's copy replaces it (referenceId).
-   *
-   * @returns {Promise<{path: string, referenceId: string}>}
+   * Upload the files of a send (some at the same time) and share them in their order. A failure stops the send: a line
+   * offers Retry for the files that are not shared.
    */
-  async #pictureOnItsWay(file, caption, replyTo) {
-    const r = await file.ready();
-    const referenceId = randomReferenceId();
-    const local = this.#session.files.localImage({ path: r.path, size: r.size });
-    if (local) {
-      const picture = { path: r.path, size: r.size, type: local.type, name: r.path.split("/").pop() };
-      this.#showPending(caption, referenceId, replyTo, picture);
+  async #sendJobs(jobs) {
+    const session = this.#session;
+    const service = session.files;
+    let folder = null; // the check of the folder: once for each try
+    const target = () =>
+      (folder ||= (async () => {
+        const t = service.attachRoot();
+        await service.ensurePrivateFolder(t.root);
+        return t;
+      })());
+    const upload = job =>
+      (job.upload ||= (async () => {
+        try {
+          job.path = job.file.ready
+            ? (await job.file.ready()).path
+            : await service.uploadFile(await target(), job.file);
+          const pending = this.pending.get(`p${job.referenceId}`);
+          if (pending) {
+            pending.path = job.path.replace(/^\/+/, "");
+          }
+        } catch (e) {
+          job.upload = null;
+          throw e;
+        }
+      })());
+    let stopped = false;
+    runPool(jobs, UPLOADS, upload, () => stopped).catch(() => {}); // the shares below get the error
+    const shares = this.#sharing.then(async () => {
+      let sent = 0;
+      try {
+        for (const job of jobs) {
+          await upload(job);
+          await this.#shareJob(job);
+          sent++;
+        }
+        return true;
+      } catch (e) {
+        stopped = true;
+        session.log.warn(`file ${this.token}`, e);
+        const rest = jobs.slice(sent);
+        rest.forEach(job => this.#pendingState(job.referenceId, "failed"));
+        const some = sent ? `${sent} of ${jobs.length} files were sent. ` : "";
+        const why = e.message.replace(/^Not sent: /, "").replace(/[.\s]*$/, ".");
+        this.systemLine(`Not sent: ${some}${why} Right-click this line to retry.`, {
+          error: true,
+          retry: { jobs: rest },
+        });
+        return false;
+      }
+    });
+    this.#sharing = shares;
+    return shares;
+  }
+
+  /** Share an uploaded file into the room. After a timeout, an earlier try may have arrived. */
+  async #shareJob(job) {
+    const session = this.#session;
+    const blocked = session.guard(this);
+    if (blocked) {
+      throw new Error(blocked);
     }
-    return { path: r.path, referenceId };
+    if (job.shared && (await this.#arrived(job.referenceId))) {
+      return;
+    }
+    job.shared = true;
+    await session.files.shareIntoRoom(this.token, job.path, job.meta, job.referenceId);
+    // The server's copy replaces the local one (#pendingOf). Not seen in time: it goes.
+    session.platform.setTimeout(() => this.dropPending(job.referenceId), PENDING_FILE_MS);
   }
 
   /** The text of the confirmation of an outgoing text. */

@@ -21,6 +21,11 @@ export const customAttrs = name => ({ class: "nctalk-custom-emoji", alt: `:${nam
 export function loadCustomImage(img, session) {
   const item = session.emoji.now().get(customName(img.alt));
   if (item) {
+    const now = session.emoji.imageNow(item);
+    if (now) {
+      img.src = now;
+      return;
+    }
     session.emoji
       .imageURL(item)
       .then(url => (img.src = url))

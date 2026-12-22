@@ -5,14 +5,14 @@ import assert from "node:assert/strict";
 import { FIN, NOTE, lastText, office, yes } from "./lib/office.mjs";
 import { clock } from "./lib/clock.mjs";
 import { ocs } from "./lib/talk.mjs";
-import { AVATAR_MAX_AGE, mediaCache } from "../background/mediaCache.mjs";
+import { AVATAR_MAX_AGE, AVATAR_RETRY_MS, mediaCache } from "../background/mediaCache.mjs";
 import { folderPrivacy, safeFileName } from "../core/talkFiles.mjs";
 
 const ME = "/remote.php/dav/files/me";
 const ATTACH = `${ME}/Chat%20attachments`;
 const SHARES = "/ocs/v2.php/apps/files_sharing/api/v1/shares";
 const isDav = r => r.path.startsWith("/remote.php/dav/");
-const file = (name, size = 3) => ({ name, size, read: async () => new Uint8Array(size) });
+const file = (name, size = 3) => ({ name, size, blob: new Blob([new Uint8Array(size)]) });
 const sendFiles = (conv, files, caption = "") => conv.sendFiles(files, caption, { confirm: yes });
 
 const LIBRARY = {
@@ -187,6 +187,7 @@ test("user avatars: from your server, one request for each person, never for gue
 });
 
 test("the avatar cache: from the disk after a restart, until its age; no picture is kept too; no SVG", async () => {
+  clock.reset(); // the session of the last test does not poll for these 30 days
   const records = new Map();
   const disk = {
     get: async key => records.get(key),
@@ -207,6 +208,33 @@ test("the avatar cache: from the disk after a restart, until its age; no picture
   await clock.advance(AVATAR_MAX_AGE + 1000);
   await restarted.avatarURL("zed", png);
   assert.equal(asked, 3, "too old: again from the server");
+});
+
+test("an avatar comes back after it left the image cache, and after a network error", async () => {
+  clock.reset();
+  const cache = mediaCache({ maxBytes: 25 });
+  let asked = 0;
+  const load = async () => (asked++, { bytes: new Uint8Array(10), type: "image/png" });
+  const first = await cache.avatarURL("zed", load);
+  await cache.url("a", load);
+  assert.equal(await cache.avatarURL("zed", load), first, "used again: it stays");
+  await cache.url("b", load); // 30 bytes: a goes
+  assert.equal(await cache.avatarURL("zed", load), first);
+  await cache.url("c", load);
+  await cache.url("d", load);
+  asked = 0;
+  assert.notEqual(await cache.avatarURL("zed", load), first, "its URL is gone: a new one");
+  assert.equal(asked, 1);
+  let fails = 0;
+  const lost = async () => {
+    fails++;
+    throw new Error("offline");
+  };
+  await assert.rejects(cache.avatarURL("bob", lost));
+  await assert.rejects(cache.avatarURL("bob", lost));
+  assert.equal(fails, 1, "not again at once");
+  await clock.advance(AVATAR_RETRY_MS + 1);
+  assert.match(await cache.avatarURL("bob", load), /^blob:/);
 });
 
 test("the image cache keeps the images that were used last", async () => {

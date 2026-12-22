@@ -84,6 +84,38 @@ return { ms: Math.round(w.performance.now() - t0), shown: hasText(args[0]) };
 """
 )
 
+# Attach `count` pictures (about 1 MB each), press Enter, and wait until all of them are drawn.
+PROBE_PICTURES = (
+    VIEW
+    + """
+const [name, count] = args;
+const canvas = window.document.createElement('canvas');
+[canvas.width, canvas.height] = [640, 480];
+const dt = new w.DataTransfer();
+for (let i = 0; i < count; i++) {
+  const noise = new w.ImageData(640, 480);
+  for (let at = 0; at < noise.data.length; at += 65536) {
+    w.crypto.getRandomValues(noise.data.subarray(at, at + 65536));
+  }
+  for (let at = 3; at < noise.data.length; at += 4) noise.data[at] = 255;
+  canvas.getContext('2d').putImageData(noise, 0, 0);
+  const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+  dt.items.add(new w.File([blob], `${name}-${i}.png`, { type: 'image/png' }));
+}
+const picker = window.document.getElementById('filePicker');
+picker.files = dt.files;
+picker.dispatchEvent(new w.Event('change'));
+while (window.document.querySelectorAll('#chips > *').length < count) await frame();
+const drawn = () => [...d.querySelectorAll('img.nctalk-media')].filter(i => i.alt.startsWith(name) && i.naturalWidth).length;
+const enter = new window.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true });
+const t0 = w.performance.now(), at = Date.now();
+window.document.getElementById('input').dispatchEvent(enter);
+while (drawn() < count && w.performance.now() - t0 < 30000) await frame();
+await frames();
+return { at, ms: Math.round(w.performance.now() - t0), shown: drawn() === count };
+"""
+)
+
 # Wait for a text from the server: in the open conversation, or as a higher unread count of a row of the list.
 PROBE_WATCH = (
     VIEW
@@ -262,6 +294,19 @@ def latency(sp, token, where, push):
     return round(seen - t0 * 1000)
 
 
+def pictures(sp, name, count):
+    """ms from Enter to all pictures in the view (visibleMs) and to the last share on the server (sharedMs)."""
+    r = sp.page(APP, PROBE_PICTURES, name, count, timeout=60000)
+
+    def shares():
+        rows = [q for q in sp.session.requests(100000) if q["m"] == "POST" and q["p"].endswith("/shares")]
+        return [q["at"] for q in rows if q["at"] * 1000 >= r["at"]]
+
+    if not lab.poll(lambda: len(shares()) >= count, 30, 0.05):
+        raise RuntimeError("the pictures were not shared after 30 s")
+    return {"visibleMs": timed(r), "sharedMs": round(max(shares()) * 1000 - r["at"])}
+
+
 def timed(result):
     """The time of a probe that waits for a text."""
     if not result["shown"]:
@@ -364,6 +409,10 @@ def run(xpi, n, args):
         r["sendMs"] = median(sends)
         r["receiveOpenMs"] = median(active)
         r["receivePushMs"] = median(other)
+
+        r["picture"] = pictures(sp, f"one-{n}", 1)
+        time.sleep(2)
+        r["pictures3"] = pictures(sp, f"three-{n}", 3)
 
         r["draw500"] = sp.page(APP, PROBE_DRAW, BIG_ROOM, DRAWN, timeout=90000)
         if r["draw500"]["displayed"] < DRAWN:

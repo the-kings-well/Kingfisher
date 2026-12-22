@@ -298,6 +298,20 @@ a {
   margin: 4px 0 2px;
   border-radius: 8px;
 }
+/* The place of a picture that loads. A picture that is there at once shows no grey box: the box fades in late. */
+.nctalk-media-wait {
+  display: block;
+  max-width: 100%;
+  margin: 4px 0 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  animation: nctalk-media-wait 0.3s 0.2s both;
+}
+@keyframes nctalk-media-wait {
+  from {
+    opacity: 0;
+  }
+}
 /* Only the picture: the file link stays in the message for the click on the picture. */
 a.nctalk-media-link {
   display: none;
@@ -745,6 +759,13 @@ img.nctalk-media {
   height: 1.4em;
   width: auto;
   vertical-align: -0.3em;
+}
+/* While the image loads: its place, without the text ":name:". */
+.nctalk-custom-emoji:not([src], .failed) {
+  display: inline-block;
+  width: 1.4em;
+  overflow: hidden;
+  visibility: hidden;
 }
 .nctalk-jumbo .nctalk-custom-emoji {
   height: 3em;

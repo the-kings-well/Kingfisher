@@ -34,26 +34,31 @@ export class ImageService {
   #media;
   #room;
   #localImage;
-  #onRoomAvatar;
-  #roomAvatars = new Map(); // cache key -> Promise<url>
-  #userAvatars = new Map();
 
   /**
    * media: the image cache of the platform {url(key, load), avatarURL(key, load, maxAge)}. room(token): the room
-   * data. localImage(file): the local copy of a picture that you sent, or null. onRoomAvatar(token, url): the
-   * avatar of a room is there.
+   * data. localImage(file): the local copy of a picture that you sent, or null.
    */
-  constructor({ client, myId, media, room, localImage, onRoomAvatar }) {
+  constructor({ client, myId, media, room, localImage }) {
     this.#client = client;
     this.#myId = myId;
     this.#media = media;
     this.#room = room;
     this.#localImage = localImage;
-    this.#onRoomAvatar = onRoomAvatar;
   }
 
-  /** The URL of an image in a message (downloaded from your own Nextcloud, cached locally). */
+  /**
+   * The URL of an image in a message (downloaded from your own Nextcloud, cached locally). A picture on its way has
+   * its own source: file.url, or file.blob (the file on your computer).
+   */
   messageImage(file, size = 600) {
+    if (file.etag === "local") {
+      return file.blob
+        ? this.#media.url(`local:${file.id}`, async () => ({ blob: file.blob, type: file.mimetype }))
+        : file.url
+          ? Promise.resolve(file.url)
+          : Promise.reject(new Error("no picture"));
+    }
     const key = `msg:${this.#client.server}:${file.id}:${file.etag}:${size}`;
     const original = () => this.#client.download(davPath(this.#myId, file.path), { maxBytes: MEDIA_MAX });
     // A preview: 600 px in the bubble (small and fast, also for big screenshots), larger in the picture viewer.
@@ -89,8 +94,7 @@ export class ImageService {
 
   /**
    * The URL of the room's avatar (Talk's own picture: the person's photo in one-to-one rooms, the custom picture of
-   * a group). Raster images only: Talk's generated SVG avatars are refused, the list then shows initials. Each room
-   * once per session.
+   * a group). Raster images only: Talk's generated SVG avatars are refused, the list then shows initials.
    */
   roomAvatar(token) {
     const room = this.#room(token);
@@ -98,14 +102,7 @@ export class ImageService {
       return Promise.reject(new Error("no room"));
     }
     const key = `avatar:${this.#client.server}:${token}:${room.avatarVersion || ""}`;
-    if (!this.#roomAvatars.has(key)) {
-      const p = this.#media.avatarURL(key, () =>
-        this.#client.roomAvatar(token, { maxBytes: AVATAR_MAX, background: true }),
-      );
-      p.then(url => this.#onRoomAvatar(token, url)).catch(() => {});
-      this.#roomAvatars.set(key, p);
-    }
-    return this.#roomAvatars.get(key);
+    return this.#media.avatarURL(key, () => this.#client.roomAvatar(token, { maxBytes: AVATAR_MAX, background: true }));
   }
 
   /** The URL of a Nextcloud user's avatar (own server only, raster only). Others: rejected (initials). */
@@ -114,11 +111,8 @@ export class ImageService {
       return Promise.reject(new Error("no avatar"));
     }
     const key = `uavatar:${this.#client.server}:${actorId}`;
-    if (!this.#userAvatars.has(key)) {
-      const load = () => this.#client.userAvatar(actorId, { maxBytes: AVATAR_MAX, background: true });
-      this.#userAvatars.set(key, this.#media.avatarURL(key, load, USER_AVATAR_AGE));
-    }
-    return this.#userAvatars.get(key);
+    const load = () => this.#client.userAvatar(actorId, { maxBytes: AVATAR_MAX, background: true });
+    return this.#media.avatarURL(key, load, USER_AVATAR_AGE);
   }
 }
 

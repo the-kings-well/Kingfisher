@@ -8,7 +8,8 @@ Control (for tests): POST /_test/say {"token", "text", "actor", "threadId", "rep
 as another person (threadTitle: the message starts a thread).
 GET /_test/log returns the request log (method, path, query, ms, request and answer bytes). POST /_test/reset clears
 the request log and the recorded mentions and edits (the e2e tests do it before each test). POST /_test/fail
-{"method", "path", "status", "count"} answers the next `count` requests of that method and path with the status.
+{"method", "path", "status", "count"} answers the next `count` requests of that method and path with the status. POST /_test/slow {"method", "path", "ms"}
+adds a wait to the requests of that method whose path starts with `path`, until the next reset.
 --demo: the data of the pictures for the ATN listing (demo.py).
 --bench: the fixed data of the benchmark and the parity check (bench.py, parity.py): the history has fixed times
 (before midnight of today, UTC), and "Bench Room" has 200 messages with quotes, code, reactions and a thread.
@@ -56,6 +57,7 @@ MENTIONS_SENT = []  # messages with mentions that the add-on sent (e2e: /_test/m
 EDITS = []  # edits that the add-on saved (e2e: /_test/edits)
 DELETES = []  # messages that the add-on deleted (e2e: /_test/deletes)
 EVENTS = []  # calendar events of "me", as the DAV app lists them (e2e: /_test/events)
+SLOW = []  # requests that wait before their answer (e2e: /_test/slow): {method, path, ms}
 FAILS = []  # requests that fail (e2e: /_test/fail): {method, path, status, count}
 BIG_ROOM = 1200  # messages in "Big Room"
 BENCH_ROOM = 200  # messages in "Bench Room" (--bench)
@@ -506,6 +508,9 @@ class H(BaseHTTPRequestHandler):
         try:
             if DELAY and not p.startswith("/_test"):
                 time.sleep(DELAY)
+            for s in SLOW:
+                if self.command == s["method"] and p.startswith(s["path"]):
+                    time.sleep(s["ms"] / 1000)
             self.route(p, q)
         finally:
             if p != "/_test/reset":
@@ -835,6 +840,9 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, raw=json.dumps(EDITS[-20:]).encode())
         if p == "/_test/deletes":
             return self.send(200, raw=json.dumps(DELETES[-20:]).encode())
+        if p == "/_test/slow" and m == "POST":
+            SLOW.append(self.body())
+            return self.send(200, {})
         if p == "/_test/fail" and m == "POST":
             b = self.body()
             FAILS.append(
@@ -848,6 +856,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if p == "/_test/reset" and m == "POST":
             FAILS.clear()
+            SLOW.clear()
             REQLOG.clear()
             MENTIONS_SENT.clear()
             EDITS.clear()

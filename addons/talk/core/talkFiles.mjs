@@ -116,8 +116,11 @@ export function onlyNamesFiles(text, files) {
 }
 
 export const LIBRARY_TTL = 2 * 60 * 1000;
-const LOCAL_MAX = 8; // pictures that you sent, kept in memory: the chat shows them without a download
+const LOCAL_MAX_BYTES = 32 * 1024 * 1024; // pictures that you sent, kept: the chat shows them without a download
 const PICTURE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+
+/** The type of a picture that the chat shows, from its file name, or "". */
+export const pictureTypeOf = name => PICTURE_TYPES[name.split(".").pop().toLowerCase()] || "";
 
 /** The library folder of the setting, without slashes at the ends. "" when none is set. */
 export function libraryFolderOf(setting) {
@@ -137,7 +140,8 @@ export class FileService {
   #media;
   #log;
   #library = null; // {at, items, folder, found}
-  #localImages = new Map(); // path in your files -> {bytes, type}
+  #localImages = new Map(); // path in your files -> {blob, type}
+  #localBytes = 0;
 
   /**
    * attachmentFolder(), libraryFolder(): the settings. live(): true while the account is connected.
@@ -199,28 +203,31 @@ export class FileService {
     }
   }
 
-  /** Upload one file of yours. A picture is kept in memory: the chat shows it without a download. */
+  /**
+   * Upload one file of yours: {name, blob}. The request reads the file while it sends it. A picture is kept: the chat
+   * shows it without a download.
+   *
+   * @returns {Promise<string>} its path in your files
+   */
   async uploadFile(target, file) {
-    let bytes = null;
-    const name = await this.#uploadUnique(target.root, { ...file, read: async () => (bytes = await file.read()) });
+    const name = await this.#uploadUnique(target.root, file);
     const path = `/${target.folder}/${name}`;
-    const type = PICTURE_TYPES[name.split(".").pop().toLowerCase()];
-    if (type && bytes) {
-      this.#rememberLocal(path, { bytes, type });
+    const type = pictureTypeOf(name);
+    if (type) {
+      this.#rememberLocal(path, { blob: file.blob, type });
     }
-    return { path, referenceId: "" };
+    return path;
   }
 
   /** Upload without ever overwriting: name, name (2), name (3), … */
   async #uploadUnique(root, file) {
     const base = safeFileName(file.name);
-    const bytes = await file.read();
-    if (bytes.length > ATTACH_MAX) {
+    if (file.blob.size > ATTACH_MAX) {
       throw new TalkError("client", 0, "The file is larger than 100 MB.");
     }
     for (let n = 1; n <= 50; n++) {
       const name = numbered(base, n);
-      const res = await this.#client.dav("PUT", `${root}/${encodeURIComponent(name)}`, root, { body: bytes });
+      const res = await this.#client.dav("PUT", `${root}/${encodeURIComponent(name)}`, root, { body: file.blob });
       if (res.status === 201) {
         return name;
       }
@@ -279,24 +286,33 @@ export class FileService {
       throw new TalkError("client", res.status, `Upload failed (HTTP ${res.status}).`);
     }
     const path = `/${target.folder}/${sub}/${name}`;
-    this.#rememberLocal(path, { bytes, type });
+    this.#rememberLocal(path, { blob: new Blob([bytes], { type }), type });
     return { path, size: bytes.length };
   }
 
   /** A picture that you send from this computer, by its path: the chat shows it without a download. */
   #rememberLocal(path, image) {
-    const key = String(path).replace(/^\/+/, "");
-    this.#localImages.delete(key);
-    this.#localImages.set(key, image);
-    while (this.#localImages.size > LOCAL_MAX) {
-      this.#localImages.delete(this.#localImages.keys().next().value);
+    if (image.blob.size > MEDIA_MAX) {
+      return; // the chat shows the preview of the server
     }
+    const key = String(path).replace(/^\/+/, "");
+    this.#forgetLocal(key);
+    this.#localImages.set(key, image);
+    this.#localBytes += image.blob.size;
+    while (this.#localBytes > LOCAL_MAX_BYTES) {
+      this.#forgetLocal(this.#localImages.keys().next().value);
+    }
+  }
+
+  #forgetLocal(key) {
+    this.#localBytes -= this.#localImages.get(key)?.blob.size || 0;
+    this.#localImages.delete(key);
   }
 
   /** The local copy of a file in a message, when it has the same size. Else null. */
   localImage(file) {
     const hit = this.#localImages.get(String(file.path || "").replace(/^\/+/, ""));
-    return hit && hit.bytes.length === Number(file.size) ? hit : null;
+    return hit && hit.blob.size === Number(file.size) ? hit : null;
   }
 
   // --- the sticker and GIF library: a folder in your files with index.json (written by gifkit)

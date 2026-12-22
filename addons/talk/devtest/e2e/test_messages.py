@@ -699,6 +699,7 @@ box.focus();
 w.document.execCommand("insertText", false, "Look at this");
 const at = Date.now();
 $("#send").click();
+await new Promise(r => w.requestAnimationFrame(r));
 const cardEmpty = box.textContent === "" && !$("#chips .nctalk-chip");
 const pics = () => [...d.querySelectorAll("img.nctalk-media")].filter(i => i.alt === args[0]);
 let pendingAt = 0;
@@ -715,7 +716,7 @@ return { sent, cardEmpty, pendingAt, pendingLeft: c.pending.size, pictures: pics
         name,
     )
     assert r["sent"] == name and r["caption"], r
-    assert r["cardEmpty"], "the card is empty at once after Send"
+    assert r["cardEmpty"], "the card is empty in the next frame after Send"
     assert 0 < r["pendingAt"] < 80, "the GIF is in the chat at once (before the server answers: 80 ms in the mock)"
     assert r["pendingLeft"] == 0 and r["pictures"] == 1, "the server's copy replaces the local one: no double"
     log = [x for x in tb.session.requests() if x["at"] >= start]

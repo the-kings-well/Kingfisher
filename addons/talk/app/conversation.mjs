@@ -85,6 +85,13 @@ function classesOf(entry) {
   ].filter(Boolean);
 }
 
+/** What the text of a bubble shows: it is drawn again only when this changes. */
+const textKey = e =>
+  JSON.stringify([
+    [e.text, e.params, e.markdown, e.quote, e.deleted, e.edited, e.threadTitle, e.threadReplies],
+    (e.images || []).map(f => [f.id, f.etag]),
+  ]);
+
 export class ConversationView {
   #frame;
   #doc = null;
@@ -100,10 +107,13 @@ export class ConversationView {
   #offs = [];
   #order = []; // the rids of the view, in order
   #roots = new Map(); // rid -> root element (.msg, .bubble.next or .status)
+  #shown = new Map(); // rid -> the entry that the bubble shows (a change makes a new entry)
+  #oldTexts = new Map(); // rid -> the .text of a drawing that is made again: its pictures stay
   #last = null; // {entry, block}: the last entry and the .msg block of the last message
   #lastDay = null; // {key, entry}: the day of the last message with a separator
   #older = []; // the rids of the older messages that are not drawn yet, in order
   #today = "";
+  #follow = 0; // the frame request of #followSoon()
   #atEnd = true; // the view shows the newest message: it stays there when the view gets smaller
 
   /**
@@ -167,6 +177,7 @@ export class ConversationView {
     on("add", entry => this.#add(entry));
     on("update", entry => this.#update(entry));
     on("remove", rid => this.#remove(rid));
+    on("replace", (rid, entry) => this.#replace(rid, entry));
     on("ticks", () => this.#ticks());
     this.#renderAll();
     this.#composer.show(conv);
@@ -217,6 +228,8 @@ export class ConversationView {
     this.#order = [];
     this.#older = [];
     this.#roots.clear();
+    this.#shown.clear();
+    this.#oldTexts.clear();
     this.#last = null;
     this.#lastDay = null;
   }
@@ -226,7 +239,9 @@ export class ConversationView {
    * stop the page for a time that you notice.
    */
   #renderAll() {
+    const texts = this.#textsOf(this.#order);
     this.#clear();
+    this.#oldTexts = texts;
     this.#today = new Date().toDateString();
     this.#older = this.#conv.entries.map(e => e.rid);
     this.#drawOlder(FIRST);
@@ -235,9 +250,15 @@ export class ConversationView {
     this.#drawRest(this.#older);
   }
 
+  /** The .text elements of the messages, for #oldTexts. */
+  #textsOf(rids) {
+    return new Map(rids.map(r => [r, this.#bubbleOf(r)?.querySelector(":scope > .text")]));
+  }
+
   /** Draw the rest of `older` in steps, one in each frame. A new drawing has another list: it ends this one. */
   #drawRest(older) {
     if (!older.length) {
+      this.#oldTexts.clear();
       return;
     }
     requestAnimationFrame(() => {
@@ -284,6 +305,20 @@ export class ConversationView {
     }
   }
 
+  /** Remove the elements of messages, with their day separators. */
+  #undraw(rids) {
+    for (const r of rids) {
+      const root = this.#roots.get(r);
+      const sep = root?.previousElementSibling;
+      if (sep?.classList.contains("nctalk-day")) {
+        sep.remove();
+      }
+      root?.remove();
+      this.#roots.delete(r);
+      this.#shown.delete(r);
+    }
+  }
+
   get #scroller() {
     return this.#doc.scrollingElement;
   }
@@ -299,14 +334,24 @@ export class ConversationView {
     this.#atEnd = true;
   }
 
+  /** The view goes to the newest message before the next frame: one layout for all changes of this frame. */
+  #followSoon() {
+    this.#atEnd = true;
+    if (!this.#follow) {
+      this.#follow = requestAnimationFrame(() => {
+        this.#follow = 0;
+        this.#scrollToBottom();
+      });
+    }
+  }
+
   #add(entry) {
-    const bottom = this.#atBottom();
     if (new Date().toDateString() !== this.#today) {
       this.#relabelDays();
     }
     this.#append(entry, this.#doc.getElementById("Chat"));
-    if (bottom || entry.own) {
-      this.#scrollToBottom();
+    if (this.#atEnd || entry.own) {
+      this.#followSoon();
     }
     this.#displayed();
   }
@@ -382,8 +427,8 @@ export class ConversationView {
     ]);
   }
 
-  /** The text of a bubble: the message, its pictures and its custom emoji. */
-  #text(entry) {
+  /** The text of a bubble: the message, its pictures and its custom emoji. from: {old, sent} of addPictures(). */
+  #text(entry, from) {
     let tree;
     try {
       tree = bubbleTree(entry, !!this.#conv.threadId, this.#session.server);
@@ -393,15 +438,16 @@ export class ConversationView {
     }
     const text = this.#el("div", "text", [this.#el("span", "ib-msg-txt", renderTree(this.#doc, tree))]);
     if (entry.images?.length) {
-      addPictures(text, entry, this.#session, () => this.#atEnd && this.#scrollToBottom());
+      addPictures(text, entry, this.#session, () => this.#atEnd && this.#scrollToBottom(), from);
     }
     renderCustomEmoji(text, this.#session);
     return text;
   }
 
   #bubble(entry, next) {
+    this.#shown.set(entry.rid, entry);
     const b = this.#el("div", ["bubble", next && "next", ...classesOf(entry)].filter(Boolean).join(" "), [
-      this.#text(entry),
+      this.#text(entry, { old: this.#oldTexts.get(entry.rid) }),
     ]);
     this.#tick(b, entry);
     this.#reactions(b, entry);
@@ -493,20 +539,75 @@ export class ConversationView {
   #update(entry) {
     if (entry.kind === "system") {
       const root = this.#roots.get(entry.rid);
-      root?.replaceWith(this.#statusLine(entry));
+      if (root) {
+        const line = this.#statusLine(entry);
+        line.dataset.remoteId = entry.rid;
+        root.replaceWith(line);
+        this.#roots.set(entry.rid, line);
+      }
       return;
     }
     const bubble = this.#bubbleOf(entry.rid);
     if (!bubble) {
       return;
     }
-    const bottom = this.#atBottom();
-    bubble.querySelector(":scope > .text").replaceWith(this.#text(entry));
+    this.#redrawBubble(bubble, entry, false);
+  }
+
+  /** The new state of a bubble. Its text is drawn again only when it changed. sent: see addPictures(). */
+  #redrawBubble(bubble, entry, sent) {
+    const shown = this.#shown.get(entry.rid);
+    this.#shown.set(entry.rid, entry);
+    if (sent || !shown || textKey(shown) !== textKey(entry)) {
+      const old = bubble.querySelector(":scope > .text");
+      old.replaceWith(this.#text(entry, { old, sent }));
+    }
     this.#tick(bubble, entry);
     this.#reactions(bubble, entry);
-    if (bottom) {
-      this.#scrollToBottom(); // new pills make the last message higher
+    if (this.#atEnd) {
+      this.#followSoon(); // new pills make the last message higher
     }
+  }
+
+  /** The server's copy takes the place of your message on its way (rid): the bubble and its pictures stay. */
+  #replace(rid, entry) {
+    const waiting = this.#older.indexOf(rid);
+    if (waiting >= 0) {
+      this.#older[waiting] = entry.rid;
+      return;
+    }
+    const i = this.#order.indexOf(rid);
+    if (i < 0) {
+      return;
+    }
+    const root = this.#roots.get(rid);
+    const bubble = this.#bubbleOf(rid);
+    this.#order[i] = entry.rid;
+    this.#roots.delete(rid);
+    this.#roots.set(entry.rid, root);
+    this.#shown.delete(rid);
+    root.dataset.remoteId = entry.rid;
+    this.#redrawBubble(bubble, entry, true);
+    const next = this.#conv.entry(this.#order[i + 1]);
+    const joined = r => !!this.#roots.get(r)?.matches(".bubble.next");
+    const newDay =
+      entry.time && this.#dayOf(this.#order.slice(0, i))?.key !== new Date(entry.time * 1000).toDateString();
+    if (
+      newDay ||
+      isNext(this.#conv.entry(this.#order[i - 1]), entry) !== joined(entry.rid) ||
+      (next && isNext(entry, next) !== joined(next.rid))
+    ) {
+      this.#redrawFrom(i); // a day separator is missing, or the time of the server gives other blocks
+      return;
+    }
+    if (!root.matches(".bubble")) {
+      root.querySelector(":scope > .body > .head > .time").textContent = timeText(entry.time);
+    }
+    if (this.#order.length === i + 1) {
+      this.#last.entry = entry;
+      this.#lastDay = this.#dayOf(this.#order);
+    }
+    this.#displayed();
   }
 
   /** An entry left the view: its block is drawn again from its first message on. */
@@ -521,21 +622,18 @@ export class ConversationView {
     if (i < 0) {
       return;
     }
+    this.#redrawFrom(i, rid);
+  }
+
+  /** Draw the messages again from the block of the message at index i on, without the message `gone`. */
+  #redrawFrom(i, gone = "") {
     let start = i;
     while (start > 0 && this.#roots.get(this.#order[start])?.matches(".bubble.next")) {
       start--;
     }
-    const bottom = this.#atBottom();
-    const redraw = this.#order.slice(start).filter(r => r !== rid);
-    for (const r of this.#order.slice(start)) {
-      const root = this.#roots.get(r);
-      const sep = root?.previousElementSibling;
-      if (sep?.classList.contains("nctalk-day")) {
-        sep.remove();
-      }
-      root?.remove();
-      this.#roots.delete(r);
-    }
+    const redraw = this.#order.slice(start).filter(r => r !== gone);
+    this.#textsOf(redraw).forEach((text, r) => this.#oldTexts.set(r, text));
+    this.#undraw(this.#order.slice(start));
     this.#order = this.#order.slice(0, start);
     this.#rebuildState();
     const chat = this.#doc.getElementById("Chat");
@@ -544,9 +642,10 @@ export class ConversationView {
       if (entry) {
         this.#append(entry, chat);
       }
+      this.#oldTexts.delete(r);
     }
-    if (bottom) {
-      this.#scrollToBottom();
+    if (this.#atEnd) {
+      this.#followSoon();
     }
   }
 

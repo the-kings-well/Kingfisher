@@ -238,14 +238,24 @@ export class EmojiService {
     return toMessage(text, this.now(), this.#client.server);
   }
 
+  #imageKey(item) {
+    return `emoji:${this.#client.server}:${this.#root()}/${item.file}:${item.etag}`;
+  }
+
+  /** The URL of an emoji image that is in memory now, or "". */
+  imageNow(item) {
+    return this.#media.peek(this.#imageKey(item));
+  }
+
   /**
    * The URL of the emoji image (media cache; a new etag loads it again). A large still image: the preview of the
    * server. A GIF: the file, because a preview has no animation.
    */
   imageURL(item) {
     const root = this.#root();
+    const key = this.#imageKey(item);
     const original = () => this.#client.download(`${root}/${encodeURIComponent(item.file)}`, { maxBytes: MEDIA_MAX });
-    return this.#media.url(`emoji:${this.#client.server}:${root}/${item.file}:${item.etag}`, async () => {
+    return this.#media.url(key, async () => {
       if (item.size <= EMOJI_MAX_BYTES || item.file.endsWith(".gif") || !item.id) {
         return original();
       }

@@ -281,7 +281,8 @@ const own = (id, text, extra = {}) => message(id, text, { ...mine, ...extra });
 const kinds = (conv, id) => conv.actionsFor(conv.message(id)).map(a => a.kind);
 const bobMention = { "mention-user1": { type: "user", id: "bob", name: "Bob" } };
 const pdf = { file: { type: "file", id: "77", name: "a.pdf", path: "a.pdf", mimetype: "application/pdf", size: 9 } };
-const file = (name, size = 5) => ({ name, size, read: async () => new Uint8Array(size) });
+const retryOf = (conv, line) => conv.actionsFor(line).find(a => a.kind === "retry")?.run;
+const file = (name, size = 5) => ({ name, size, blob: new Blob([new Uint8Array(size)]) });
 
 function ownOffice(features) {
   clock.reset();
@@ -407,6 +408,143 @@ test("files: upload into your private folder, then one share for each; the capti
   assert.deepEqual(dm.pickedMentions, []);
 });
 
+/** Hold the uploads of the fake server: release(name) lets the upload of a file go on. */
+function holdUploads(talk) {
+  const waiting = new Map();
+  talk.route("PUT", new RegExp(`^${DAV_ME}/Chat%20attachments/`), async req => {
+    await new Promise(resolve => waiting.set(req.path.split("/").pop(), resolve));
+    return undefined; // the normal answer
+  });
+  return { waiting, release: name => waiting.get(name)() };
+}
+const fileMessage = (share, id) => ({
+  ...mine,
+  referenceId: share.body.referenceId,
+  messageParameters: {
+    file: { type: "file", id: String(id), name: "x", path: share.body.path.slice(1), mimetype: "image/png", size: 5 },
+  },
+});
+
+test("files show at once, upload at the same time, and are shared in their order; a text can go out meanwhile", async () => {
+  const talk = ownOffice();
+  const { session } = await connected();
+  const dm = await opened(session, DM);
+  const uploads = holdUploads(talk);
+  let accepted = 0;
+  const names = ["1.png", "2.png", "3.txt", "4.png"];
+  const sent = dm.sendFiles(
+    names.map(n => file(n)),
+    "Look",
+    { confirm: always, accepted: () => accepted++ },
+  );
+  await settle(5);
+  assert.equal(accepted, 1, "the card is free");
+  const shown = dm.entries.filter(e => e.pending);
+  assert.deepEqual(
+    shown.map(e => [e.text, e.images[0]?.name || e.params.file.name, dm.tickOf(e)]),
+    [
+      ["Look", "1.png", "sending"],
+      ["", "2.png", "sending"],
+      ["", "3.txt (1 kB)", "sending"],
+      ["", "4.png", "sending"],
+    ],
+  );
+  assert.match(await session.images.messageImage(shown[0].images[0]), /^blob:/, "from this computer");
+  assert.deepEqual([...uploads.waiting.keys()], names.slice(0, 3), "three uploads at the same time");
+  await dm.send("a text", { confirm: always });
+  assert.ok(
+    dm.entries.some(e => e.id && e.text === "a text"),
+    "the text does not wait for the files",
+  );
+  uploads.release("2.png");
+  await settle(5);
+  assert.equal(talk.sent(SHARES).length, 0, "the second file waits for the first");
+  ["1.png", "3.txt", "4.png"].forEach(uploads.release);
+  assert.equal(await sent, true);
+  assert.deepEqual(
+    talk.sent(SHARES).map(r => r.body.path.split("/").pop()),
+    names,
+  );
+});
+
+test("the server's copy takes the place of a message on its way, when the order stays right", async () => {
+  const talk = ownOffice();
+  const { session } = await connected();
+  const dm = await opened(session, DM);
+  const events = [];
+  for (const type of ["add", "remove", "replace"]) {
+    dm.on(type, (a, b) => events.push([type, type === "replace" ? b.rid : (a.rid ?? a)]));
+  }
+  await dm.sendFiles([file("a.png"), file("b.png")], "", { confirm: always });
+  const [first, second] = talk.sent(SHARES);
+  const [one, two] = events.splice(0).map(e => e[1]);
+  const a = talk.say(DM, "{file}", fileMessage(first, 71));
+  await clock.advance(100);
+  assert.deepEqual(events.splice(0), [["replace", String(a.id)]], "no remove, no add");
+  const hi = talk.say(DM, "Hi", carol);
+  await clock.advance(100);
+  events.length = 0;
+  const b = talk.say(DM, "{file}", fileMessage(second, 72));
+  await clock.advance(100);
+  assert.deepEqual(
+    events,
+    [
+      ["remove", two],
+      ["add", String(b.id)],
+    ],
+    "a message came between: the order of Talk",
+  );
+  assert.deepEqual(
+    dm.entries.slice(-3).map(e => e.id),
+    [a.id, hi.id, b.id],
+  );
+  assert.ok(one !== two && !dm.pending.size);
+});
+
+test("a failed file: one line with Retry for the files that are not shared; nothing is uploaded or shared twice", async () => {
+  const talk = ownOffice();
+  const { session } = await connected();
+  const dm = await opened(session, DM);
+  let refuse = true;
+  talk.route("POST", SHARES, req => {
+    return refuse && req.body.path.endsWith("b.png") ? { status: 500, text: "" } : undefined;
+  });
+  const files = [file("a.png"), file("b.png"), file("c.txt")];
+  assert.equal(await dm.sendFiles(files, "", { confirm: always }), false);
+  const line = dm.entries.at(-1);
+  assert.match(line.text, /^Not sent: 1 of 3 files were sent\. .*Right-click this line to retry\.$/);
+  assert.deepEqual(
+    dm.entries.filter(e => e.pending).map(e => dm.tickOf(e)),
+    ["sending", "failed", "failed"],
+  );
+  refuse = false;
+  await retryOf(dm, line)();
+  const paths = talk.sent(SHARES).map(r => r.body.path.split("/").pop());
+  assert.deepEqual(paths, ["a.png", "b.png", "b.png", "c.txt"]);
+  const puts = talk.requests.filter(r => r.method === "PUT" && r.path.startsWith(DAV_ME)).map(r => r.path);
+  assert.equal(new Set(puts).size, 3);
+  assert.equal(puts.length, 3, "one upload for each file");
+  assert.equal(retryOf(dm, line), undefined, "no second Retry on the same line");
+});
+
+test("Retry of a file whose share arrived after a lost answer does not share it again", async () => {
+  const talk = ownOffice();
+  const { session } = await connected();
+  const dm = await opened(session, DM);
+  let share = null;
+  talk.route("POST", SHARES, req => {
+    share = req;
+    throw new TypeError("connection lost");
+  });
+  assert.equal(await dm.sendFiles([file("a.png")], "", { confirm: always }), false);
+  const line = dm.entries.at(-1);
+  talk.addMessage(DM, message(4000, "{file}", fileMessage(share, 73)));
+  await retryOf(dm, line)();
+  assert.equal(talk.sent(SHARES).length, 1);
+  assert.equal(dm.pending.size, 0);
+  assert.equal(dm.entries.filter(e => e.images?.length).length, 1);
+});
+
 test("files are refused: too large, a shared folder, a cancelled question in a public room", async () => {
   const talk = ownOffice();
   talk.rooms.set("Publ1cRm", { ...room("Publ1cRm", 3, "Open house"), _rev: 1 });
@@ -528,13 +666,15 @@ test("a GIF from the picker: shown at once from its local copy, shared without a
   });
   assert.equal(gif.path, path);
   const puts = talk.requests.filter(r => r.method === "PUT").length;
-  const sent = dm.sendFiles([{ name: "giphy-a.gif", ready: async () => gif }], "Look", { confirm: always });
-  await settle(2);
+  const picked = { name: "giphy-a.gif", thumb: "blob:picker", ready: async () => gif };
+  const sent = dm.sendFiles([picked], "Look", { confirm: always });
+  await settle(1);
   const shown = dm.entries.find(e => e.pending);
   assert.deepEqual(
-    shown?.images.map(f => [f.name, f.etag, f.size]),
-    [["giphy-a.gif", "local", 4]],
+    shown?.images.map(f => [f.name, f.etag, f.url]),
+    [["giphy-a.gif", "local", "blob:picker"]],
   );
+  assert.equal(await session.images.messageImage(shown.images[0]), "blob:picker");
   assert.equal(shown.text, "Look");
   assert.equal(await sent, true);
   assert.equal(talk.requests.filter(r => r.method === "PUT").length, puts, "no upload after Send");

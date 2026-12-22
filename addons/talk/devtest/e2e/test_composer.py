@@ -381,12 +381,17 @@ return {{ pasted, textPaste, marked, unmarked: !$('#composer').hasAttribute("dro
     clear(tb)
     typed(tb, "see these")
     tb.click(APP, "#send")
-    assert tb.wait(APP, BOX + "return !chips().length && text() === '';", seconds=15), "the card empties once sent"
+    assert tb.wait(APP, BOX + "return !chips().length && text() === '';", seconds=15), "the card empties"
+
+    def shared():
+        found = [x for x in tb.session.requests() if x["m"] == "POST" and x["p"].endswith("/shares")]
+        return found if len(found) == 3 else None
+
+    assert poll(shared, 15), "each file shared"
     log = tb.session.requests()
     puts = [x["p"] for x in log if x["m"] == "PUT"]
     assert any("Pasted%20image" in p for p in puts), puts
     assert any(p.endswith("/notes.txt") for p in puts) and any(p.endswith("/report.txt") for p in puts), puts
-    assert len([x for x in log if x["m"] == "POST" and x["p"].endswith("/shares")]) == 3, "each file shared"
     caption = tb.wait(APP, BOX + "return mineRaw('GroupBet04', 'see these').length;")
     assert caption == 1, "the caption goes with the first file"
 

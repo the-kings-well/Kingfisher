@@ -30,16 +30,10 @@ function droppedFiles(dt) {
     .filter(Boolean);
 }
 
-/** One file of the card: {name, size, read}, and the picture of a picture file (a blob: URL of the page). */
+/** One file of the card: {name, size, blob}, and the picture of a picture file (a blob: URL of the page). */
 function cardFile(file) {
   const thumb = PICTURE_EXT[file.type] && file.size <= MEDIA_MAX ? URL.createObjectURL(file) : "";
-  return {
-    name: attachName(file),
-    size: file.size,
-    thumb,
-    ownThumb: !!thumb,
-    read: async () => new Uint8Array(await file.arrayBuffer()),
-  };
+  return { name: attachName(file), size: file.size, blob: file, thumb, ownThumb: !!thumb };
 }
 
 /**
@@ -220,37 +214,24 @@ export class Composer {
     }
     const text = this.#box.value.replace(/\s+$/, "");
     const confirm = this.#confirm;
-    if (st.files.length && st.files.every(f => f.ready)) {
-      // Only pictures from the picker: the conversation shows them at once, so the card empties at once, as for a
-      // text. Not sent: they come back into the card (if you did not start a new message meanwhile).
-      const files = st.files.splice(0);
-      const md = this.#box.value;
-      this.#clearBox(conv, st);
-      this.#renderChips();
-      const sent = await conv.sendFiles(files, text, { confirm });
-      const empty = this.#conv === conv ? !this.#box.value : !st.md;
-      if (!sent && !st.files.length && empty) {
-        st.files.push(...files);
-        if (this.#conv === conv) {
-          this.#box.value = md;
-          this.#renderChips();
-        } else {
-          st.md = md;
-        }
-      }
-    } else if (st.files.length) {
+    if (st.files.length) {
+      // The conversation shows the files at once and tells about a failure, so the card empties after the checks.
+      const files = st.files.slice();
       st.sending = true;
-      this.#renderChips();
-      try {
-        const files = st.files.slice();
-        if (await conv.sendFiles(files, text, { confirm })) {
-          this.#removeFiles(st, files);
-          this.#clearBox(conv, st);
-        }
-      } finally {
+      const done = () => {
         st.sending = false;
         this.#renderChips();
-      }
+      };
+      const accepted = () => {
+        this.#removeFiles(st, files);
+        this.#clearBox(conv, st);
+        done();
+      };
+      this.#renderChips();
+      conv
+        .sendFiles(files, text, { confirm, accepted })
+        .catch(e => this.#session.log.error("send files", e))
+        .finally(() => files.some(f => st.files.includes(f)) && done()); // refused: they stay in the card
     } else if (text.trim()) {
       this.#box.value = "";
       conv.send(text, { confirm }).catch(e => this.#session.log.error("send", e));
@@ -484,7 +465,14 @@ export class Composer {
           uploading: !!(f.ready && !f.done && !f.error),
           failed: !!f.error,
         },
-        [h("img", { src: f.thumb, alt: f.title || f.name }), remove],
+        [
+          h("img", {
+            src: f.thumb,
+            alt: f.title || f.name,
+            onload: e => Object.assign(f, { width: e.target.naturalWidth, height: e.target.naturalHeight }),
+          }),
+          remove,
+        ],
       );
     }
     return h("span", { class: "nctalk-chip", title: f.name }, [

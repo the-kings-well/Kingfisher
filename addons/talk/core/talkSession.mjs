@@ -753,7 +753,6 @@ export class TalkSession extends Emitter {
       media,
       room: token => this.rooms.get(token),
       localImage: file => this.files.localImage(file),
-      onRoomAvatar: () => {},
     });
     this.calls.connected({
       client,

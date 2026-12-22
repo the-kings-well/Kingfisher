@@ -8,6 +8,7 @@ import { IMAGE_TYPES, fetchPublicImage } from "../core/talkImages.mjs";
 
 const MAX_BYTES = 64 * 1024 * 1024;
 export const AVATAR_MAX_AGE = 30 * 86400 * 1000;
+export const AVATAR_RETRY_MS = 60 * 1000; // after a network error
 
 export function mediaCache({ maxBytes = MAX_BYTES, disk = null } = {}) {
   const entries = new Map(); // key -> {url, blob}; the most recently used last
@@ -15,51 +16,75 @@ export function mediaCache({ maxBytes = MAX_BYTES, disk = null } = {}) {
   const avatars = new Map(); // key -> {at, url: Promise<url>}
   let used = 0;
 
-  const store = (key, bytes, type) => {
+  /** image: {type} with bytes or a blob (a local file). */
+  const store = (key, { bytes, blob, type }) => {
     if (!IMAGE_TYPES.has(type)) {
       throw new Error("not an image");
     }
-    return storeBlob(key, new Blob([bytes], { type }));
+    return storeBlob(key, new Blob([blob ?? bytes], { type }));
+  };
+
+  const drop = key => {
+    const old = entries.get(key);
+    if (old) {
+      entries.delete(key);
+      used -= old.blob.size;
+      URL.revokeObjectURL(old.url);
+    }
   };
 
   const storeBlob = (key, blob) => {
+    drop(key);
     const entry = { url: URL.createObjectURL(blob), blob };
     entries.set(key, entry);
     used += blob.size;
     while (used > maxBytes && entries.size > 1) {
-      const [oldKey, old] = entries.entries().next().value;
-      entries.delete(oldKey);
-      used -= old.blob.size;
-      URL.revokeObjectURL(old.url);
+      drop(entries.keys().next().value);
     }
     return entry.url;
   };
 
-  /** The blob: URL of an image. load(): Promise<{bytes, type}>. key: unique for the content. */
-  function url(key, load) {
+  /** The entry of the key, which becomes the most recently used one. */
+  const touch = key => {
     const hit = entries.get(key);
     if (hit) {
       entries.delete(key);
       entries.set(key, hit);
+    }
+    return hit;
+  };
+
+  /** The URL of an image that is in memory now, or "". */
+  const peek = key => touch(key)?.url || "";
+
+  /** The blob: URL of an image. load(): Promise<{bytes or blob, type}>. key: unique for the content. */
+  function url(key, load) {
+    const hit = touch(key);
+    if (hit) {
       return Promise.resolve(hit.url);
     }
     if (!pending.has(key)) {
-      const p = (async () => {
-        const { bytes, type } = await load();
-        return store(key, bytes, type);
-      })().finally(() => pending.delete(key));
+      const p = (async () => store(key, await load()))().finally(() => pending.delete(key));
       pending.set(key, p);
     }
     return pending.get(key);
   }
 
-  /** The URL of an avatar, loaded again after maxAgeMs. Rejected when the server has no raster picture. */
+  /**
+   * The URL of an avatar, loaded again after maxAgeMs. Rejected when the server has no raster picture, and after a
+   * network error (loaded again after AVATAR_RETRY_MS).
+   */
   function avatarURL(key, load, maxAgeMs = AVATAR_MAX_AGE) {
     const hit = avatars.get(key);
-    if (hit && Date.now() - hit.at <= maxAgeMs && (!hit.done || entries.has(key) || hit.none)) {
+    const age = Date.now() - hit?.at;
+    if (
+      hit &&
+      age <= (hit.failed ? AVATAR_RETRY_MS : maxAgeMs) &&
+      (!hit.done || hit.none || hit.failed || touch(key))
+    ) {
       return hit.url;
     }
-    const entry = { at: Date.now(), done: false, none: false };
+    const entry = { at: Date.now(), done: false, none: false, failed: false };
     entry.url = (async () => {
       try {
         const saved = await disk?.get(key).catch(() => null);
@@ -71,13 +96,13 @@ export function mediaCache({ maxBytes = MAX_BYTES, disk = null } = {}) {
           }
           return storeBlob(key, saved.blob);
         }
-        const { bytes, type } = await load();
-        if (!IMAGE_TYPES.has(type)) {
+        const image = await load();
+        if (!IMAGE_TYPES.has(image.type)) {
           entry.none = true;
           disk?.put(key, entry.at, null);
           throw new Error("not an image");
         }
-        const url = store(key, bytes, type);
+        const url = store(key, image);
         disk?.put(key, entry.at, entries.get(key).blob);
         return url;
       } finally {
@@ -86,7 +111,7 @@ export function mediaCache({ maxBytes = MAX_BYTES, disk = null } = {}) {
     })();
     entry.url.catch(() => {
       if (!entry.none) {
-        avatars.delete(key); // a network error: try again later
+        Object.assign(entry, { failed: true, at: Date.now() });
       }
     });
     avatars.set(key, entry);
@@ -103,5 +128,12 @@ export function mediaCache({ maxBytes = MAX_BYTES, disk = null } = {}) {
     return load();
   }
 
-  return { url, avatarURL, bytes, fetchPublic: fetchPublicImage };
+  /** Remove all images, also from the disk. */
+  function clear() {
+    [...entries.keys()].forEach(drop);
+    avatars.clear();
+    return disk?.clear();
+  }
+
+  return { url, peek, clear, avatarURL, bytes, fetchPublic: fetchPublicImage };
 }
