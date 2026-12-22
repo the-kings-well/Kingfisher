@@ -428,6 +428,7 @@ def test_a_shared_screen_fills_the_stage_with_the_tiles_on_the_right(tb, no_call
     share_screen(tb, mine, alex)
     for width, height in [(1100, 650), (640, 420)]:
         resize(tb, mine, width, height)
+        assert poll(lambda: tb.page(mine, PRESENTING)["playing"]), "the videos play after the new size"
         r = tb.page(mine, PRESENTING)
         picture(tb, mine, f"call-presenting-{width}x{height}.png")
         grid, rail, stage = r["grid"], r["rail"], r["stage"]

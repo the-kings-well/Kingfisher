@@ -9,6 +9,21 @@ PAGE_UP, END, HOME = "\ue00e", "\ue010", "\ue011"
 LEFT, UP, RIGHT, DOWN = "\ue012", "\ue013", "\ue014", "\ue015"
 # Page script part: the document of the messages.
 VIEW = "const d = $('#view').contentDocument;\n"
+# After VIEW: wait until the messages do not scroll any more (new messages and the keys scroll them smoothly).
+STILL = """
+{
+  const s = d.scrollingElement;
+  let last = "";
+  let same = 0;
+  const still = await poll(() => {
+    const now = `${s.scrollTop} ${s.scrollHeight}`;
+    same = now === last ? same + 1 : 0;
+    last = now;
+    return same >= 6;
+  }, 10000);
+  if (!still) throw new Error("the messages still scroll");
+}
+"""
 ROOMS = "/ocs/v2.php/apps/spreed/api/v4/room"
 MENTION = {"mention-user1": {"type": "user", "id": "me", "name": "Test User"}}
 
