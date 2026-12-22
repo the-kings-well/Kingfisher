@@ -1,9 +1,13 @@
 """The add-on: the setup, the Kingfisher button with the unread count, the notifications and the
 options. The tests run in this order: the first ones set up the account."""
 
+import json
+import os
+import re
+
 from common import MENTION, ROOMS, expected_badge, push
 from conftest import ORG, SERVER
-from lab import poll
+from lab import ADDON, poll
 from space import APP, OPTIONS
 
 PASSWORD = "test-password-not-real"
@@ -29,6 +33,15 @@ def test_the_setup_opens_after_the_install(tb):
     assert fields["gifsStickers"] == fields["customEmoji"] == {"value": False, "locked": False}
     assert fields["user"] == {"value": "", "locked": False}
     assert fields["autoConnect"] == {"value": True, "locked": False}
+
+
+def test_the_settings_page_shows_the_version_and_the_build_code(tb):
+    shown = tb.wait(
+        OPTIONS, "return $('#version-build').textContent && [...$('#version').children].map(x => x.textContent);"
+    )
+    with open(os.path.join(ADDON, "manifest.json"), encoding="utf-8") as f:
+        assert shown[0] == json.load(f)["version"], shown
+    assert re.fullmatch(r"[0-9a-f]{7}", shown[1]), shown
 
 
 def test_connect_needs_the_login_first(tb):

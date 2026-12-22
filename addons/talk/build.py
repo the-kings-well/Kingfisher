@@ -10,6 +10,7 @@ Organisations set the settings with Thunderbird's policies (background/settings.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import zipfile
@@ -68,7 +69,7 @@ def manifest(update_url):
 
 
 # Reproducible builds: the same source gives the same XPI, byte for byte. Each entry has a fixed time, fixed
-# permissions and a fixed compression level. The entries are in sorted order, the fonts last.
+# permissions and a fixed compression level. The entries are in sorted order, then the fonts and build.json.
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 
 
@@ -88,18 +89,34 @@ def add(z, name, data, compress=True):
         z.writestr(info, data, zipfile.ZIP_STORED)
 
 
+def build_code(entries):
+    """A short code of the names and contents of all entries: a different content gives a different code."""
+    digest = hashlib.sha256()
+    for name, data in entries:
+        digest.update(f"{name}\0{len(data)}\0".encode() + data)
+    return digest.hexdigest()[:7]
+
+
 def write_xpi(out, data, files, fonts_dir, fonts):
-    """The XPI with the manifest data, the licence, the files and the fonts."""
+    """The XPI with the manifest data, the licence, the files, the fonts and build.json, which has the build code for
+    the settings page. Returns its path and the build code."""
+    entries = [
+        ("manifest.json", (json.dumps(data, indent=2) + "\n").encode()),
+        ("LICENSE", read(path("..", "..", "LICENSE"))),
+        *((f, read(path(f))) for f in files),
+        *(("msgstyle/fonts/" + f, read(os.path.join(fonts_dir, f))) for f in fonts),
+    ]
+    code = build_code(entries)
+    entries.append(("build.json", (json.dumps({"build": code}) + "\n").encode()))
     os.makedirs(out, exist_ok=True)
     xpi = os.path.join(out, f"{NAME}-{data['version']}.xpi")
-    with zipfile.ZipFile(xpi, "w") as z:
-        add(z, "manifest.json", (json.dumps(data, indent=2) + "\n").encode())
-        add(z, "LICENSE", read(path("..", "..", "LICENSE")))
-        for f in files:
-            add(z, f, read(path(f)))
-        for f in fonts:
-            add(z, "msgstyle/fonts/" + f, read(os.path.join(fonts_dir, f)), compress=not f.endswith(".woff2"))
-    return xpi
+    # Thunderbird keeps an XPI that it installed open: a change of that file breaks the next install from it. So each
+    # build is a new file.
+    with zipfile.ZipFile(xpi + ".tmp", "w") as z:
+        for name, content in entries:
+            add(z, name, content, compress=not name.endswith(".woff2"))
+    os.replace(xpi + ".tmp", xpi)
+    return xpi, code
 
 
 def main():
@@ -110,8 +127,8 @@ def main():
     data = manifest(args.update_url)
     fonts_dir, fonts = emoji_fonts()
     files = shipped_files()
-    xpi = write_xpi(args.out, data, files, fonts_dir, fonts)
-    print(f"{xpi}: version {data['version']}, {len(files) + 2} files, {len(fonts)} fonts")
+    xpi, code = write_xpi(args.out, data, files, fonts_dir, fonts)
+    print(f"{xpi}: version {data['version']}, build {code}, {len(files) + 3} files, {len(fonts)} fonts")
 
 
 if __name__ == "__main__":

@@ -34,6 +34,18 @@ h1 {
   margin: 0;
 }
 
+#version {
+  display: grid;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.25;
+}
+
+#version-build {
+  font-size: 0.7rem;
+}
+
 h2 {
   font-size: 1.1rem;
   font-weight: 600;

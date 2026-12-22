@@ -1,7 +1,8 @@
 /*
  * The setup and options page. The account part is the setup: server, login name and app password, then "Connect"
  * asks Thunderbird for the permission to reach the server and connects. The other options are saved at each
- * change, and "Saved" shows next to the option. An option that the organisation sets (policies) shows its value, greyed out.
+ * change, and "Saved" shows next to the option. An option that the organisation sets (policies) shows its value,
+ * greyed out. The header shows the version and the build code (build.py).
  */
 import { normalizeServer } from "../core/talkApi.mjs";
 import { OPTIONS, hostPattern } from "../background/settings.mjs";
@@ -63,6 +64,12 @@ function valueOf(name) {
   const input = $(`opt-${name}`);
   return OPTIONS[name].type === "bool" ? input.checked : input.value;
 }
+
+$("version-number").textContent = browser.runtime.getManifest().version;
+fetch(browser.runtime.getURL("build.json"))
+  .then(res => res.json())
+  .then(({ build }) => ($("version-build").textContent = build))
+  .catch(() => {}); // the source folder has no build.json
 
 for (const section of document.querySelectorAll("[data-group]")) {
   const names = Object.keys(OPTIONS).filter(name => OPTIONS[name].group === section.dataset.group);

@@ -206,6 +206,7 @@ by hand.
 ### Reproducible builds
 
 The same source gives the same XPI, byte for byte: each entry in the XPI has a fixed time and fixed permissions.
+`build.py` makes a build code from the content and prints it. The settings page shows this code below the version.
 
 To check the XPI of a release, build it again from the tag in the dev container and compare the SHA-256:
 
