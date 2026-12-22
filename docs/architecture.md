@@ -17,7 +17,6 @@ The folder of the add-on is `addons/talk/`:
 | `experiments/` | The Experiments. Each one has one function and its own namespace                                            |
 | `msgstyle/`    | The style of the messages, and the emoji fonts                                                              |
 | `data/`        | The list of the Google stickers                                                                             |
-| `atn/`         | The texts for addons.thunderbird.net                                                                        |
 | `tools/`       | Scripts that fetch the third-party files (`VENDOR.md`)                                                      |
 | `tests/`       | Unit tests                                                                                                  |
 | `devtest/`     | The test lab: e2e tests, benchmark, UI parity check ([devtest/README.md](../addons/talk/devtest/README.md)) |
@@ -49,7 +48,41 @@ flowchart LR
 - A call has its own Nextcloud session. Its cookies stay in the `CookieJar` of the call. `background/sessionFetch.mjs`
   puts them into the requests with `webRequest`.
 
+## Permissions
+
+| Permission                         | Use                                                                                                                                      |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `storage`                          | Settings, and the settings of an organisation (`storage.managed`)                                                                        |
+| `notifications`                    | New messages                                                                                                                             |
+| `idle`                             | "Online" or "away" in Nextcloud                                                                                                          |
+| `menus`, `menus.overrideContext`   | The context menus of the Talk page                                                                                                       |
+| `webRequest`, `webRequestBlocking` | The session cookies of a call, only in requests of this add-on. See below                                                                |
+| `https://*/*` (optional)           | The user sets the server. The add-on requests only the host of this server, and the hosts of Google or GIPHY after the user enables them |
+| `sensitiveDataUpload` (optional)   | Requested when the user enables Google stickers or the GIPHY search                                                                      |
+
+### The cookies of a call
+
+Talk keeps a call in a Nextcloud session, so the requests of a call need its cookies. `fetch()` cannot
+send a `Cookie` header, and the cookie store of Thunderbird must not get these cookies. `background/sessionFetch.mjs`
+puts the cookies into the requests of the call and takes them out of the answers. It changes only requests that this
+add-on made with its marker header.
+
 ## Experiments
 
-The [notes to reviewers](../addons/talk/atn/listing.md#notes-to-reviewers) explain each Experiment. An Experiment uses
-Thunderbird internals: its header comment lists them. Check them after each Thunderbird update with `devtest/e2e/`.
+An Experiment uses Thunderbird internals: its header comment lists them. Check them after each Thunderbird update with
+`devtest/e2e/`. The rules for Experiments are in the
+[coding standards](../CONTRIBUTING.md#experiments-and-permissions).
+
+### kingfisherMedia
+
+Thunderbird has no permission prompt for the camera and the microphone, and it refuses
+WebRTC connections of web pages: `getUserMedia()` gets no answer. No WebExtension API changes this. The Experiment has one
+function, `enable()`. It answers these requests only for the page that calls it, a page of this add-on in its own window,
+until the page closes. The call window calls it after the user starts, joins or accepts a call. The Experiment gives no
+access to screens or windows.
+
+### kingfisherSpace
+
+It hides Thunderbird's address toolbar (back, forward, the `moz-extension:` address)
+above the tabs of this add-on. No WebExtension API does this. It has no functions and gets no data. If Thunderbird
+changes, the toolbar shows again and the add-on still works.

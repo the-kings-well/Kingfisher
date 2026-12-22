@@ -97,4 +97,5 @@ memory. It deletes them when you leave the call.
 
 ## Contact
 
-Use the support address on the page of the add-on on addons.thunderbird.net.
+Open an issue at <https://github.com/the-kings-well/Kingfisher/issues>. Issues are public: do not write personal data in
+them.

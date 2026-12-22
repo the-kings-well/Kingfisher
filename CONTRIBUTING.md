@@ -2,13 +2,13 @@
 
 This page has the setup and the coding standards. Each of these pages has one topic:
 
-| Page                                         | Content                                                          |
-| -------------------------------------------- | ---------------------------------------------------------------- |
-| [docs/workflow.md](docs/workflow.md)         | Branches, issues, pull requests and milestones                   |
-| [docs/architecture.md](docs/architecture.md) | The folders of Kingfisher Talk, and how its parts connect        |
-| [docs/testing.md](docs/testing.md)           | The steps of `make check`, and the unit tests                    |
-| [docs/security.md](docs/security.md)         | Security checks, exceptions, pinned dependencies, signing        |
-| [docs/release.md](docs/release.md)           | Releases, update feeds, reproducible builds, and the ATN package |
+| Page                                         | Content                                                   |
+| -------------------------------------------- | --------------------------------------------------------- |
+| [docs/workflow.md](docs/workflow.md)         | Branches, issues, pull requests and milestones            |
+| [docs/architecture.md](docs/architecture.md) | The folders of Kingfisher Talk, and how its parts connect |
+| [docs/testing.md](docs/testing.md)           | The steps of `make check`, and the unit tests             |
+| [docs/security.md](docs/security.md)         | Security checks, exceptions, pinned dependencies, signing |
+| [docs/release.md](docs/release.md)           | Releases, update feeds, and reproducible builds           |
 
 ## Development environment
 
@@ -46,6 +46,23 @@ what is not necessary.
   conversations.
 - **Module header:** Start each module with a short comment. It tells what the module does and why.
 - **Comments:** Tell why. Do not repeat the code. Do not tell its history or the discussions about it.
+
+### Experiments and permissions
+
+- **Experiments:** Use an Experiment only when no WebExtension API can do the job. Each one has one function, its own
+  namespace and as little code as possible. The logic stays outside. When an Experiment fails, only its function is
+  missing: the add-on still works. Remove it when Thunderbird has an API for its function.
+- **Permissions:** Ask for as few as possible. Each permission and each Experiment has its reason in
+  [docs/architecture.md](docs/architecture.md#permissions).
+- **Source:** The XPI contains readable source files. Do not minify, bundle or compile code. `addons/talk/VENDOR.md` is in
+  the XPI. It has the version, the exact file address and the changes of each third-party file.
+- **Linter:** addons-linter checks for Firefox. `ACCEPTED` in `tools/addons_lint.py` has the findings that do not apply to
+  Thunderbird, each with its reason.
+- **Privacy:** Change `addons/talk/PRIVACY.md` together with the features, the permissions, the hosts and the stored data.
+  The note in the settings page (`options/options.html`) and the notes in the picker (`app/pickerMedia.mjs`) are short
+  versions of it.
+- **Thunderbird versions:** The add-on supports the current ESR (`strict_min_version` in `manifest.json`). CI runs the e2e
+  tests with the ESR and with the release version.
 
 ### Tests and logs
 

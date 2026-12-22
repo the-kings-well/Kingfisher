@@ -16,7 +16,7 @@ flowchart TD
   subgraph addon["Each add-on"]
     unit["Unit tests: node --test"] --> build["Build the XPI"]
     build --> repro["Reproducible build: two builds, compared"]
-    repro --> linter["addons-linter: the validator of ATN"]
+    repro --> linter["addons-linter: manifest and unsafe code"]
     linter --> e2e["E2E tests: headless Thunderbird and the fake Nextcloud server,<br>hostile content, only the server contacted"]
   end
 ```

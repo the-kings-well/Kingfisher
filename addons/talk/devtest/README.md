@@ -11,7 +11,7 @@ profile or a real Nextcloud account.
 | `mockserver.py` | The fake Talk server on `https://127.0.0.1:8443`, with test people, rooms and messages.                              |
 | `mockcall.py`   | Calls in the fake server: conversation sessions, call flags, Talk signaling and a fake HPB with a fake media server. |
 | `bench.py`      | The benchmark: start, open, send, receive, idle cost, load, memory and draw time. See below.                         |
-| `demo.py`       | The pictures for the ATN listing, with the data of a small office (`mockserver.py --demo`).                          |
+| `demo.py`       | The pictures for the install page, with the data of a small office (`mockserver.py --demo`).                         |
 | `parity.py`     | The UI parity check: pictures and a layout record of fixed UI states, and the comparison of two records.             |
 | `tb.sh`         | Starts a test Thunderbird (profile `run/profile`, Marionette port 2829).                                             |
 | `stop.sh`       | Stops the test Thunderbird.                                                                                          |

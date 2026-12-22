@@ -41,7 +41,7 @@ flowchart LR
 The add-on connects only to your Nextcloud server. It connects to Google or GIPHY only after you enable them, and to
 the servers of a call only in a call. Only your Nextcloud server gets your app password.
 
-The [privacy policy](atn/privacy-policy.md) lists the data that each service gets and the data on your computer.
+The [privacy policy](PRIVACY.md) lists the data that each service gets and the data on your computer.
 
 ## Safety
 
@@ -51,13 +51,11 @@ The [privacy policy](atn/privacy-policy.md) lists the data that each service get
   folder and never uploads to `Talk/`. It never overwrites a file.
 - **Calls:** Closing the call window leaves the call.
 
-## Roadmap
-
-The goal is a listing on addons.thunderbird.net (ATN). Until then, the GitHub releases are the distribution channel.
-
 ## Risk
 
-An update of Thunderbird or of its APIs can break the add-on.
+An update of Thunderbird or of its APIs can break the add-on. Calls and the hidden address toolbar use Experiments: code that
+works with Thunderbird internals. Thunderbird can block Experiments in its monthly versions in the future. Thunderbird ESR
+is the safest choice.
 
 ## Install
 

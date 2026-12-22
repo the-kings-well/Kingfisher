@@ -1,6 +1,6 @@
 # Releases
 
-This page tells how to release an add-on, and what the ATN package needs.
+This page tells how to release an add-on.
 [CONTRIBUTING.md](../CONTRIBUTING.md) has the setup and the coding standards.
 
 ## Make a release
@@ -59,20 +59,3 @@ sha256sum addons/talk/dist/kingfisher-talk-1.0.2.xpi
 ```
 
 The SHA-256 must be the digest of the XPI in the GitHub release.
-
-## The ATN package
-
-`addons/talk/atn/` has the texts for addons.thunderbird.net (ATN): the listing with the notes to reviewers
-(`listing.md`) and the privacy policy (`privacy-policy.md`).
-
-- Change these texts together with each change of the features, the permissions, the hosts or the stored data.
-- ATN reviews the files in the XPI. Do not add a build step that changes code.
-- `addons/talk/VENDOR.md` is in the XPI. It has the version, the exact file address and the changes of each third-party
-  file.
-- `privacy-policy.md` is the source of the privacy facts. "Your data" in `listing.md`, the note in the settings page
-  (`options/options.html`) and the notes in the picker (`app/pickerMedia.mjs`) are short versions of it. Change them
-  together.
-- The linter checks for Firefox. `ACCEPTED` in `tools/addons_lint.py` has the findings that do not apply to
-  Thunderbird, each with its reason.
-- The add-on supports the current Thunderbird ESR (`strict_min_version` in `manifest.json`). CI runs the e2e tests
-  with the ESR and with the release version of Thunderbird.

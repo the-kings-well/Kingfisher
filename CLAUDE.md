@@ -19,6 +19,8 @@ a tool with `tools/dev.sh run CMD`.
   `addons/talk/dist/`.
 - **Tests:** Use only the fake Nextcloud server in `addons/talk/devtest/`. Never use a real account or a real
   Thunderbird profile.
+- **Experiments and permissions:** Keep them to the minimum. Follow the rules in
+  [CONTRIBUTING.md](CONTRIBUTING.md#experiments-and-permissions), and ask the user before you add one.
 - **Secrets:** Ask before you read `.env` files or keys. Never put passwords or API keys into the repository.
 - **Logs:** Never log message text, file names or credentials.
 - **Docs, comments and commit messages:** Write in Simplified Technical English. State the current facts and rules
