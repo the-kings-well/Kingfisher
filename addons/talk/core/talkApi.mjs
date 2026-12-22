@@ -401,6 +401,37 @@ export class TalkApi {
   }
 }
 
+/**
+ * The body of an answer, or null when it is larger than maxBytes: the rest is not downloaded. onChunk(): some data
+ * came.
+ */
+export async function readAtMost(res, maxBytes, onChunk = () => {}) {
+  const tooLarge = Number(res.headers.get("Content-Length") || 0) > maxBytes;
+  const chunks = [];
+  let size = 0;
+  const reader = res.body?.getReader();
+  while (reader) {
+    const { done, value } = tooLarge ? {} : await reader.read();
+    if (done) {
+      break;
+    }
+    size += value?.length || 0;
+    if (tooLarge || size > maxBytes) {
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+    onChunk();
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.length;
+  }
+  return bytes;
+}
+
 /** /index.php/avatar/<userId>/64 with a plain, encoded user id (no slashes, no ..). */
 export function isUserAvatarPath(path) {
   const m = /^\/index\.php\/avatar\/([A-Za-z0-9._@%+-]{1,128})\/64$/.exec(path);

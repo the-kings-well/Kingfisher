@@ -154,6 +154,11 @@ class SignalingBase {
     return false;
   }
 
+  /** true: the signaling server checks that the sender of a "control" message may send it. */
+  get checksControl() {
+    return false;
+  }
+
   participants() {
     return [...this._people.values()];
   }
@@ -332,6 +337,10 @@ export class ExternalSignaling extends SignalingBase {
 
   get mcu() {
     return this.features.has("mcu");
+  }
+
+  get checksControl() {
+    return true;
   }
 
   /** Resolves after the hello answer. */
@@ -564,7 +573,7 @@ export class ExternalSignaling extends SignalingBase {
       msg.type === "control"
         ? messageOf({ type: "control", roomType: "video", payload: msg.control?.data }, msg.control?.sender?.sessionid)
         : messageOf(msg.message?.data, msg.message?.sender?.sessionid);
-    if (m) {
+    if (m && (m.type !== "control" || msg.type === "control")) {
       this._emit("message", m);
     }
   }

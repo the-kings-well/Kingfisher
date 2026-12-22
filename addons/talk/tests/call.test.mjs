@@ -750,8 +750,17 @@ class FakeSignaling {
     this.requests.push(to);
   }
 }
-const engineWith = (sig, flags) =>
-  new CallEngine({ win: fakeWin, signaling: sig, iceServers: [], localStream: stream(), flags, nick: "Me", log });
+const engineWith = (sig, flags, extra = {}) =>
+  new CallEngine({
+    win: fakeWin,
+    signaling: sig,
+    iceServers: [],
+    localStream: stream(),
+    flags,
+    nick: "Me",
+    log,
+    ...extra,
+  });
 const sends = pc => pc.transceivers.filter(t => t.direction === "sendrecv" && t.sender.track).length;
 
 test("mesh: offer to the smaller session id; own offer wins a collision; leaving closes the connection", async () => {
@@ -814,6 +823,75 @@ test("mesh: the other has the larger id: wait for its offer, then answer with ow
   assert.equal(sends(screen.pc), 0, "without own media");
   assert.ok(sig.sent.some(m => m.type === "answer" && m.sid === "6"));
   engine.stop();
+});
+
+test("an offer from outside the call gets no answer and no media; it is answered when the sender joins", async () => {
+  const Z = "session-zz-9999";
+  const sig = new FakeSignaling(false);
+  const engine = engineWith(sig, 7);
+  engine.start();
+  const inCall = flags => [
+    { sessionId: ME, inCall: 7 },
+    { sessionId: Z, inCall: flags },
+  ];
+  sig.handlers.participants(inCall(0));
+  const offer = { from: Z, type: "offer", roomType: "video", sid: "5", payload: { sdp: SDP } };
+  await sig.handlers.message(offer);
+  await sig.handlers.message({ ...offer, type: "candidate", payload: { candidate: { candidate: "c" } } });
+  await settle();
+  assert.equal(engine.peers.size, 0, "no connection with a person who is not in the call");
+  assert.equal(sig.sent.length, 0);
+  sig.handlers.participants(inCall(7));
+  await settle();
+  assert.equal(sig.sent.find(m => m.type === "answer")?.sid, "5", "the early offer is answered");
+  assert.equal(sends(engine.peers.get(`${Z}|video`).pc), 2);
+  sig.handlers.participants(inCall(0));
+  await sig.handlers.message(offer);
+  await settle();
+  assert.equal(engine.peers.size, 0, "a person who left gets no media");
+  engine.stop();
+});
+
+test("early offers: limited in number, and an old one is not answered", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  const sig = new FakeSignaling(false);
+  const engine = engineWith(sig, 3);
+  engine.start();
+  const offer = from => ({ from, type: "offer", roomType: "video", sid: "5", payload: { sdp: SDP } });
+  for (let i = 0; i < 500; i++) {
+    await sig.handlers.message(offer(`session-z${i}`));
+  }
+  await sig.handlers.message(offer("session-z499"));
+  assert.ok(engine._early.size <= 50);
+  t.mock.timers.tick(60000);
+  sig.handlers.participants([{ sessionId: "session-z499", inCall: 3 }]);
+  await Promise.resolve();
+  assert.equal(engine.peers.size, 0);
+  engine.stop();
+});
+
+test("mute by a moderator: the media server signaling checks it, else the sender must be a moderator", async () => {
+  for (const [checksControl, moderator, muted] of [
+    [false, false, 0],
+    [false, true, 1],
+    [true, false, 1],
+  ]) {
+    const sig = new FakeSignaling(false);
+    sig.checksControl = checksControl;
+    const engine = engineWith(sig, 1, { isModerator: () => moderator });
+    let n = 0;
+    engine.on("forceMute", () => n++);
+    engine.start();
+    sig.handlers.participants([{ sessionId: BOB, inCall: 1 }]);
+    await sig.handlers.message({
+      from: BOB,
+      type: "control",
+      roomType: "video",
+      payload: { action: "forceMute", peerId: ME },
+    });
+    assert.equal(n, muted, JSON.stringify({ checksControl, moderator }));
+    engine.stop();
+  }
 });
 
 test("media server: publish to the own session, request the offers of people with media, answer them", async () => {

@@ -3,7 +3,7 @@
  * cache (platform.media) and gives the URL that the view can show.
  * ImageService: one for each connection of an account (TalkSession.images).
  */
-import { TalkError, TOKEN_RE, davPath } from "./talkApi.mjs";
+import { TalkError, TOKEN_RE, davPath, readAtMost } from "./talkApi.mjs";
 
 export const IMAGE_TYPES = new Set(["image/gif", "image/png", "image/jpeg", "image/webp"]);
 export const MEDIA_MAX = 8 * 1024 * 1024;
@@ -140,11 +140,11 @@ export async function fetchPublicImage(url, maxBytes = 2 * 1024 * 1024) {
     redirect: "error",
   });
   const type = (res.headers.get("Content-Type") || "").split(";")[0].trim();
-  if (!res.ok || !IMAGE_TYPES.has(type) || Number(res.headers.get("Content-Length") || 0) > maxBytes) {
+  if (!res.ok || !IMAGE_TYPES.has(type)) {
     throw new Error(`image not available (HTTP ${res.status})`);
   }
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes.length > maxBytes) {
+  const bytes = await readAtMost(res, maxBytes);
+  if (!bytes) {
     throw new Error("image too large");
   }
   return { bytes, type };

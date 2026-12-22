@@ -22,6 +22,11 @@ test("the push websocket: only wss on the server's host, never with a login in t
   assert.equal(pushEndpoint(caps("wss://cloud.example.org/push/ws"), srv), "wss://cloud.example.org/push/ws");
   assert.equal(pushEndpoint(caps("ws://cloud.example.org/push/ws"), srv), null, "no plain ws (the app password)");
   assert.equal(pushEndpoint(caps("wss://evil.example.net/push/ws"), srv), null, "no other host");
+  assert.equal(pushEndpoint(caps("wss://cloud.example.org:7867/push/ws"), srv), null, "no other port");
+  assert.equal(
+    pushEndpoint(caps("wss://cloud.example.org:8443/push/ws"), "https://cloud.example.org:8443/nextcloud"),
+    "wss://cloud.example.org:8443/push/ws",
+  );
   assert.equal(pushEndpoint(caps("wss://x@cloud.example.org/push/ws"), srv), null, "no user in the URL");
   assert.equal(pushEndpoint({}, srv), null);
   assert.equal(pushEndpoint(null, srv), null);

@@ -5,6 +5,7 @@
  *   the larger session id sends the offer. The other one sends its own offer after 10 s without one.
  * - Media server (HPB feature "mcu"): one connection up ("publisher", the offer goes to the own session) and one
  *   connection down for each person with media (requestoffer, the offer comes from the media server).
+ * - Only people in the call get a connection: the call window shows everyone who gets your audio and video.
  * - Every connection has an audio and a video transceiver, also without a camera: the camera goes on and off with
  *   replaceTrack, without a new offer. A stopped camera is really off (its light too).
  * - Received screen shares (roomType "screen") show as their own stream. This client does not share a screen.
@@ -17,6 +18,9 @@ export const CALL_FLAGS = Object.freeze({ DISCONNECTED: 0, IN_CALL: 1, WITH_AUDI
 
 const RETRY_MS = 10000;
 const STATE_REPEAT_MS = [1000, 2000, 4000, 8000, 16000]; // with a media server: the state again for new people
+const EARLY_MS = 10000; // an offer waits this long for its sender to join the call
+const EARLY_PEOPLE = 50;
+const EARLY_MESSAGES = 60; // an offer and its candidates
 const SPEAK_POLL_MS = 100;
 const SPEAK_ON_DB = -45;
 const SPEAK_OFF_MS = 700;
@@ -215,9 +219,10 @@ class Peer {
 export class CallEngine {
   /**
    * win: the call window. signaling: from talkCallSignaling, after joinRoom. localStream: a MediaStream (may have
-   * no tracks). flags: the own call flags. nick: the own display name.
+   * no tracks). flags: the own call flags. nick: the own display name. isModerator(participant): for "mute" messages
+   * that the signaling does not check.
    */
-  constructor({ win, signaling, iceServers, localStream, flags, nick, log = () => {} }) {
+  constructor({ win, signaling, iceServers, localStream, flags, nick, isModerator = () => false, log = () => {} }) {
     this.win = win;
     this.signaling = signaling;
     this.iceServers = iceServers;
@@ -225,12 +230,15 @@ export class CallEngine {
     this.flags = flags;
     this.nick = nick;
     this.log = log;
+    this._isModerator = isModerator;
+    this._early = new Map(); // sessionId -> {at, messages}: connection messages of people not in the call (yet)
     this.peers = new Map(); // key -> Peer
     this.people = new Map(); // sessionId -> participant (from the signaling)
     this.remote = new Map(); // sessionId -> {audio, video, speaking, nick}
     this.audioOn = !!this.trackOf("audio");
     this.videoOn = !!this.trackOf("video");
     this._timers = new Map(); // sessionId -> retry timer (offer or requestoffer)
+    this._repeats = new Set(); // timers of _sendStateRepeated
     this._handlers = new Map();
     this._selfSeenInCall = false;
     this._stopped = false;
@@ -285,6 +293,7 @@ export class CallEngine {
       clearInterval(t);
     }
     this._timers.clear();
+    this._early.clear();
     this._publishing = false;
     this._streamsChanged();
   }
@@ -332,6 +341,7 @@ export class CallEngine {
         if (mcu) {
           this._sendStateRepeated(id);
         }
+        this._takeEarly(id);
       }
       this._connect(p);
     }
@@ -435,9 +445,45 @@ export class CallEngine {
     }
   }
 
+  /** Keep a connection message of a person who is not in the call: the participant list can come after the offer. */
+  _keepEarly(msg) {
+    const now = Date.now();
+    for (const [id, e] of this._early) {
+      if (now - e.at > EARLY_MS) {
+        this._early.delete(id);
+      }
+    }
+    let early = this._early.get(msg.from);
+    if (!early) {
+      if (this._early.size >= EARLY_PEOPLE) {
+        return;
+      }
+      early = { at: now, messages: [] };
+      this._early.set(msg.from, early);
+    }
+    if (early.messages.length < EARLY_MESSAGES) {
+      early.messages.push(msg);
+    }
+  }
+
+  /** The person is in the call now: handle the messages that waited. */
+  _takeEarly(id) {
+    const early = this._early.get(id);
+    this._early.delete(id);
+    if (early && Date.now() - early.at <= EARLY_MS) {
+      for (const msg of early.messages) {
+        this._message(msg).catch(e => this.log(`message failed (${e.name})`));
+      }
+    }
+  }
+
   /** Messages of a connection: offer, answer, candidate, connectivityError, unshareScreen. */
   async _connectionMessage(msg) {
     const fromSelf = msg.from === this.mySession;
+    if (!fromSelf && !this.people.has(msg.from)) {
+      this._keepEarly(msg);
+      return;
+    }
     const kind = fromSelf ? "publisher" : this.signaling.mcu ? "subscriber" : "mesh";
     const key = this.keyOf(msg.from, msg.roomType, kind);
     const peer = this.peers.get(key);
@@ -448,9 +494,8 @@ export class CallEngine {
     } else if (msg.type === "answer" && sameSid && sdp) {
       await peer.remoteAnswer(sdp);
       this._nickFrom(msg.from, msg.payload?.nick);
-      if (!fromSelf && this._timers.has(msg.from)) {
-        clearInterval(this._timers.get(msg.from));
-        this._timers.delete(msg.from);
+      if (!fromSelf) {
+        this._stopTimer(msg.from);
       }
     } else if (msg.type === "candidate" && sameSid) {
       await peer.addCandidate(msg.payload?.candidate);
@@ -473,12 +518,22 @@ export class CallEngine {
     } else if (msg.type === "nickChanged") {
       this._nickFrom(msg.from, msg.payload?.name ?? msg.payload);
     } else if (msg.type === "control" && msg.payload?.action === "forceMute") {
+      const sender = this.people.get(msg.from);
+      if (!this.signaling.checksControl && !(sender && this._isModerator(sender))) {
+        return;
+      }
       if (msg.payload.peerId === this.mySession) {
         this._emit("forceMute");
       } else {
         this._remoteState(msg.payload.peerId, "audio", false);
       }
     }
+  }
+
+  /** Do not repeat the offer (or the request for one) to a person any more. */
+  _stopTimer(id) {
+    clearInterval(this._timers.get(id));
+    this._timers.delete(id);
   }
 
   async _remoteOffer(msg, key, kind, peer, sdp) {
@@ -492,8 +547,7 @@ export class CallEngine {
     const fresh = new Peer(this, { id: msg.from, roomType: msg.roomType, kind, sid: msg.sid });
     this.peers.set(key, fresh);
     if (msg.roomType === "video") {
-      clearInterval(this._timers.get(msg.from));
-      this._timers.delete(msg.from);
+      this._stopTimer(msg.from);
     }
     this._nickFrom(msg.from, msg.payload?.nick);
     await fresh.answer(sdp);
@@ -570,7 +624,13 @@ export class CallEngine {
   _sendStateRepeated(id) {
     this._sendStateTo(id);
     for (const ms of STATE_REPEAT_MS) {
-      setTimeout(() => !this._stopped && this.people.has(id) && this._sendStateTo(id), ms);
+      const timer = setTimeout(() => {
+        this._repeats.delete(timer);
+        if (this.people.has(id)) {
+          this._sendStateTo(id);
+        }
+      }, ms);
+      this._repeats.add(timer);
     }
   }
 
@@ -711,6 +771,9 @@ export class CallEngine {
       clearInterval(t);
     }
     this._timers.clear();
+    this._repeats.forEach(t => clearTimeout(t));
+    this._repeats.clear();
+    this._early.clear();
     for (const p of this.peers.values()) {
       p.close();
     }

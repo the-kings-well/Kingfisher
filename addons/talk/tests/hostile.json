@@ -14,6 +14,8 @@
       "name": "markdown link text with html",
       "text": "[<img src=x onerror=window.nctalkPwned=1>](https://a.example/)"
     },
+    { "name": "markdown link that hides its host", "text": "[my bank](https://evil.example\\@bank.example)" },
+    { "name": "names of object properties", "text": "{constructor} {__proto__} {toString}" },
     { "name": "html in inline code", "text": "`<img src=x onerror=window.nctalkPwned=1>`" },
     { "name": "html in a code block", "text": "```\n<script>window.nctalkPwned=1</script>\n```" },
     { "name": "stash marker", "text": "\u0000 0\u0000 <b>x</b> \u00001\u0000" },

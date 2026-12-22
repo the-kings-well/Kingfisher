@@ -89,7 +89,7 @@ export function editDraft(raw, params) {
   const mentions = [];
   let editable = true;
   const text = String(raw ?? "").replace(/\{([a-zA-Z0-9_-]+)\}/g, (m, key) => {
-    if (!(key in p)) {
+    if (!Object.hasOwn(p, key)) {
       return m; // the text itself has the braces
     }
     const mentionId = mentionIdOf(p[key]);

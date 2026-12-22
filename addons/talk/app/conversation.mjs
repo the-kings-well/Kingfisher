@@ -386,7 +386,7 @@ export class ConversationView {
   #text(entry) {
     let tree;
     try {
-      tree = bubbleTree(entry, !!this.#conv.threadId);
+      tree = bubbleTree(entry, !!this.#conv.threadId, this.#session.server);
     } catch (e) {
       this.#session.log.error("format a message", e); // the other messages of the conversation must still show
       tree = rawTree(entry);

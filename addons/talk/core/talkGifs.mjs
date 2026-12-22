@@ -283,7 +283,12 @@ export class GifService {
     })) {
       url.searchParams.set(k, String(v));
     }
-    const res = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
+    const res = await fetch(url, {
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
+      redirect: "error",
+    });
     if (!res.ok) {
       throw new TalkError("client", res.status, `GIPHY answered HTTP ${res.status}. Check your API key.`);
     }

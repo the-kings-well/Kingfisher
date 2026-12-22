@@ -136,6 +136,11 @@ export class TalkSession extends Emitter {
     return !!normalizeServer(this.#settings.get("server")) && !!this.#settings.get("user") && !!this.#password();
   }
 
+  /** The address of the server, or "". */
+  get server() {
+    return this.client?.server || "";
+  }
+
   /** The number for the badge (core/talkAlerts.mjs). */
   get unread() {
     return unreadCount(this.rooms.values(), room => this.shows(room));

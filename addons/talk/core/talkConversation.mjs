@@ -369,7 +369,7 @@ export class Conversation extends Emitter {
         rid: `s${m.id}`,
         id: m.id,
         time: m.timestamp,
-        tree: messageTree(m.message, m.messageParameters),
+        tree: messageTree(m.message, m.messageParameters, false, this.#session.server),
         delayed,
       });
       return;

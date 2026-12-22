@@ -178,3 +178,13 @@ test("an alert counts the other new messages of the same room list", () => {
   assert.equal(alert.more, 2);
   assert.equal(newMessageAlert({ lastId: 45, unread: 5, mention: false }, dm, "me"), null, "nothing new");
 });
+
+test("the text of an alert has no direction controls", () => {
+  const last = message(45, "in\u202evoice", { ...carol, actorDisplayName: "Ca\u202erol" });
+  const alert = newMessageAlert(
+    { lastId: 40, unread: 0, mention: false },
+    room(DM, 1, "Carol", { lastMessage: last }),
+    "me",
+  );
+  assert.deepEqual([alert.sender, alert.text], ["Carol", "invoice"]);
+});

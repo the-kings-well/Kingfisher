@@ -42,6 +42,11 @@ function askHosts(origins) {
   return browser.permissions.request({ origins, permissions: ["sensitiveDataUpload"] }).catch(() => false);
 }
 
+/** Give the hosts of a service back to Thunderbird. */
+function releaseHosts(origins) {
+  browser.permissions.remove({ origins }).catch(() => {});
+}
+
 /** Shared by both tabs: grid, lazy images, the card, notices. kind: "gif" or "sticker" (the tile style). */
 function mediaKit(ui, kind) {
   const { grid } = ui;
@@ -204,13 +209,19 @@ export function stickerMode(ui) {
       "Turn off",
       () => {
         stickers().on = false;
+        releaseHosts([stickers().origin]);
         ui.refresh();
       },
     ]);
 
+  let run = 0; // the newest search: older answers are dropped
   const show = async (q = "") => {
+    const mine = ++run;
     kit.start();
     const own = await ownFound(q);
+    if (mine !== run) {
+      return;
+    }
     if (own.length) {
       grid.append(kit.label("Your library"), ...own.slice(0, 300).map(it => kit.imageCell(kit.libraryEntry(it))));
     }
@@ -232,6 +243,9 @@ export function stickerMode(ui) {
       return;
     }
     const list = await notoFound(q);
+    if (mine !== run) {
+      return;
+    }
     grid.append(...(own.length ? [kit.label("Animated emoji")] : []), ...list.map(notoCell));
     if (!list.length && !own.length) {
       grid.append(kit.hint("No stickers found."));
@@ -306,6 +320,7 @@ export function gifMode(ui) {
         "Turn off",
         () => {
           gifs().consent = false;
+          releaseHosts(gifs().giphyOrigins);
           ui.refresh();
         },
       ]);
@@ -326,6 +341,9 @@ export function gifMode(ui) {
       return;
     }
     const own = matchWords(await kit.library("gif"), q, libraryText);
+    if (mine !== run) {
+      return;
+    }
     if (own.length) {
       grid.append(kit.label("Your library"), ...own.slice(0, 300).map(it => kit.imageCell(kit.libraryEntry(it))));
     }

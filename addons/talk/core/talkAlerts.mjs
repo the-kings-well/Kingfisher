@@ -8,15 +8,13 @@
  * - The unread count (the badge) is the sum of the unread messages of the one-to-one rooms, plus one for each group
  *   room with an unread mention.
  */
-import { ROOM_TYPE as T } from "./talkApi.mjs";
-import { mentionsMe, plainText } from "./talkFormat.mjs";
+import { mentionsMe, plainText, stripBidi } from "./talkFormat.mjs";
+import { isOneToOne, sameId } from "./talkSync.mjs";
 
 const PREVIEW_MAX = 50;
 const NO_ALERT_TYPES = new Set(["system", "command", "comment_deleted"]);
 
-const isOneToOne = type => type === T.ONE_TO_ONE || type === T.FORMER_ONE_TO_ONE;
 const lastOf = room => (room?.lastMessage && !Array.isArray(room.lastMessage) ? room.lastMessage : null);
-const same = (a, b) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
 
 /** What an alert compares: {lastId, unread, mention} of a room. */
 export function roomMark(room) {
@@ -40,7 +38,7 @@ export function newMessageAlert(prev, room, myId) {
   if (!last || now.lastId <= (prev?.lastId || 0)) {
     return null;
   }
-  if (last.systemMessage || NO_ALERT_TYPES.has(last.messageType) || same(last.actorId, myId)) {
+  if (last.systemMessage || NO_ALERT_TYPES.has(last.messageType) || sameId(last.actorId, myId)) {
     return null;
   }
   const mention = mentionsMe(last.messageParameters, myId) || (now.mention && !prev?.mention);
@@ -49,9 +47,9 @@ export function newMessageAlert(prev, room, myId) {
   }
   return {
     token: room.token,
-    room: String(room.displayName || ""),
-    sender: String(last.actorDisplayName || last.actorId || ""),
-    text: plainText(last.message, last.messageParameters).replace(/\s+/g, " ").trim(),
+    room: stripBidi(room.displayName || ""),
+    sender: stripBidi(last.actorDisplayName || last.actorId || ""),
+    text: stripBidi(plainText(last.message, last.messageParameters)).replace(/\s+/g, " ").trim(),
     more: Math.max(0, now.unread - (prev?.unread || 0) - 1),
   };
 }

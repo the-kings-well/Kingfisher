@@ -108,7 +108,9 @@ export function expandShortcodes(text, map) {
 /** Plain text of a Talk message (placeholders replaced by names), for comparisons only. */
 export function plainText(message, params) {
   const p = params && !Array.isArray(params) ? params : {};
-  return String(message ?? "").replace(/\{([a-zA-Z0-9_-]+)\}/g, (m, key) => p[key]?.name ?? m);
+  return String(message ?? "").replace(/\{([a-zA-Z0-9_-]+)\}/g, (m, key) =>
+    Object.hasOwn(p, key) ? (p[key]?.name ?? m) : m,
+  );
 }
 
 /**

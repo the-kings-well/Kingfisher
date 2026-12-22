@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SERVER, fakeTalk } from "./lib/talk.mjs";
 import { settle } from "./lib/clock.mjs";
-import { TalkApi, davPath, isUserAvatarPath, normalizeServer, userAvatarPath } from "../core/talkApi.mjs";
+import { TalkApi, davPath, isUserAvatarPath, normalizeServer, readAtMost, userAvatarPath } from "../core/talkApi.mjs";
 
 const refusedAll = async (calls, talk) => {
   const before = talk.requests.length;
@@ -77,6 +77,22 @@ test("downloads: only your files, previews, avatars and the GIF proxy of your se
   );
   assert.deepEqual(r, { refused: bad.length, requests: 0 });
   await assert.rejects(api.fetchFile(davPath("me", "Talk/GIFs/stickers/noto/1f600.gif"), { maxBytes: 2 }), /too large/);
+});
+
+test("a body without a length stops at the limit: the rest is not downloaded", async () => {
+  let pulled = 0;
+  const endless = () =>
+    new ReadableStream({
+      pull(c) {
+        pulled++;
+        c.enqueue(new Uint8Array(1000));
+      },
+    });
+  assert.equal(await readAtMost(new Response(endless()), 5000), null);
+  assert.ok(pulled < 10, `${pulled} chunks`);
+  assert.equal(await readAtMost(new Response("x", { headers: { "Content-Length": "9999" } }), 5000), null);
+  assert.deepEqual(await readAtMost(new Response(new Uint8Array([1, 2, 3])), 3), new Uint8Array([1, 2, 3]));
+  assert.equal((await readAtMost(new Response(null), 3)).length, 0);
 });
 
 test("file paths: no .. and no empty path; each part encoded", () => {

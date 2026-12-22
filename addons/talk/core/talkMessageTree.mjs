@@ -12,7 +12,15 @@
 import { MENTION_TYPES, cleanRoomName, stripBidi } from "./talkFormat.mjs";
 
 const isHttp = u => /^https?:\/\//i.test(u || "");
-const hostOf = url => (/^https?:\/\/([^/?#]+)/i.exec(url)?.[1] || "").replace(/^[^@]*@/, "").toLowerCase();
+/** The URL as a browser reads it ("\\" is "/" there), or null. */
+const parsed = url => {
+  try {
+    return new URL(url);
+  } catch (e) {
+    return null;
+  }
+};
+const hostNote = url => text(` (→ ${parsed(url)?.host || "invalid address"})`);
 // Stash markers: \u0000<index>\u0000. A message cannot contain them (removed from the input).
 // eslint-disable-next-line no-control-regex -- \u0000 is the stash marker
 const MARK_RE = /\u0000(\d+)\u0000/g;
@@ -20,8 +28,15 @@ const MARK_RE = /\u0000(\d+)\u0000/g;
 const text = v => ({ t: "text", v });
 const el = (t, c) => ({ t, c });
 
-/** The nodes of one rich-object parameter of a message. */
-export function paramNodes(p) {
+/** A link of a parameter. Its name can claim anything, so a link to another host than `home` shows its host. */
+function paramLink(name, url, home) {
+  const link = { t: "a", href: url, c: [text(name)] };
+  const own = parsed(home)?.origin;
+  return own && parsed(url)?.origin === own ? [link] : [link, hostNote(url)];
+}
+
+/** The nodes of one rich-object parameter of a message. home: the address of the Nextcloud server. */
+export function paramNodes(p, home = "") {
   if (!p || typeof p !== "object") {
     return [];
   }
@@ -30,10 +45,10 @@ export function paramNodes(p) {
     return [el("b", [text(`@${name}`)])];
   }
   if (p.type === "file") {
-    return [text("📎 "), isHttp(p.link) ? { t: "a", href: p.link, c: [text(name)] } : text(name)];
+    return [text("📎 "), ...(isHttp(p.link) ? paramLink(name, p.link, home) : [text(name)])];
   }
   if (isHttp(p.link)) {
-    return [{ t: "a", href: p.link, c: [text(name)] }];
+    return paramLink(name, p.link, home);
   }
   return name ? [text(name)] : [];
 }
@@ -67,14 +82,16 @@ class Stash {
 
 /**
  * A Markdown link. The link text can claim any address, so the real host follows it unless the text is that same
- * URL: "bank.example (→ evil.example)".
+ * URL and starts with the host: "bank.example (→ evil.example)".
  */
 function mdLink(label, url, stash) {
   const plain = label.trim().replace(/\/+$/, "");
   const bare = url.replace(/\/+$/, "");
-  const same = plain === bare || plain === bare.replace(/^https?:\/\//i, "");
+  const address = bare.replace(/^https?:\/\//i, "");
+  const host = parsed(url)?.host;
+  const same = (plain === bare || plain === address) && !!host && address.toLowerCase().startsWith(host);
   const link = { t: "a", href: url, c: stash.nodes(label, s => [text(s)]) };
-  return same ? [link] : [link, text(` (→ ${hostOf(url)})`)];
+  return same ? [link] : [link, hostNote(url)];
 }
 
 /** The Markdown subset of Talk: code blocks, inline code, **bold**, ~~strike~~, [text](https://url), headings. */
@@ -218,19 +235,20 @@ function merge(nodes) {
  * @param {string} message - text with {placeholders}
  * @param {object|Array} params - messageParameters (an empty array when none)
  * @param {boolean} md - the message uses Markdown
+ * @param {string} home - the address of the Nextcloud server: its own links show no host
  */
-export function messageTree(message, params, md = false) {
+export function messageTree(message, params, md = false, home = "") {
   const stash = new Stash();
   // eslint-disable-next-line no-control-regex -- remove the stash marker from the input
   let s = stripBidi(String(message ?? "").replace(/\u0000/g, "")).trimEnd();
   const p = params && !Array.isArray(params) ? params : {};
   const used = new Set();
   s = s.replace(/\{([a-zA-Z0-9_-]+)\}/g, (m, key) => {
-    if (!(key in p)) {
+    if (!Object.hasOwn(p, key)) {
       return m;
     }
     used.add(key);
-    return stash.put(paramNodes(p[key]));
+    return stash.put(paramNodes(p[key], home));
   });
   if (md) {
     s = markdown(s, stash, scanText);
@@ -242,7 +260,7 @@ export function messageTree(message, params, md = false) {
       if (out.length) {
         out.push({ t: "br" });
       }
-      out.push(...paramNodes(p[key]));
+      out.push(...paramNodes(p[key], home));
     }
   }
   return merge(out);
@@ -260,7 +278,7 @@ export function treeText(nodes) {
  * The content of a message bubble: the thread label, the quote of a reply, the text, "(edited)".
  * entry: a message entry of core/talkConversation.mjs. inThread: the bubble is in a thread conversation.
  */
-export function bubbleTree(entry, inThread = false) {
+export function bubbleTree(entry, inThread = false, home = "") {
   const out = [];
   if (entry.threadTitle) {
     out.push(text("🧵 "), el("b", [text(entry.threadTitle)]));
@@ -277,7 +295,7 @@ export function bubbleTree(entry, inThread = false) {
   if (entry.deleted) {
     out.push(el("i", [text("(message deleted)")]));
   } else {
-    out.push(...messageTree(entry.text, entry.params, entry.markdown));
+    out.push(...messageTree(entry.text, entry.params, entry.markdown, home));
   }
   if (entry.edited && !entry.deleted) {
     out.push(text(" "), el("i", [text("(edited)")]));

@@ -243,6 +243,7 @@ export class CallSession {
         name: typeof p.displayName === "string" ? stripBidi(p.displayName).slice(0, 200) : "",
         actorType: String(p.actorType || ""),
         actorId: String(p.actorId || ""),
+        moderator: MODERATOR_TYPES.has(p.participantType),
       };
       this.names.set(`${who.actorType}/${who.actorId}`, who);
       for (const s of Array.isArray(p.sessionIds) ? p.sessionIds : []) {
@@ -254,11 +255,21 @@ export class CallSession {
     this.onNames?.();
   }
 
-  /** {name, actorType, actorId} of a participant of the signaling. */
-  who(p) {
+  /** The person in the conversation (loadNames) of a participant of the signaling, or undefined. */
+  #known(p) {
     const byActor = p.actorType && this.names.get(`${p.actorType}/${p.actorId}`);
     const byUser = p.userId && this.names.get(`users/${p.userId}`);
-    const known = byActor || byUser || this.names.get(p.nextcloudSessionId) || this.names.get(p.sessionId);
+    return byActor || byUser || this.names.get(p.nextcloudSessionId) || this.names.get(p.sessionId);
+  }
+
+  /** Is the participant of the signaling a moderator of the conversation? */
+  isModerator(p) {
+    return !!this.#known(p)?.moderator;
+  }
+
+  /** {name, actorType, actorId} of a participant of the signaling. */
+  who(p) {
+    const known = this.#known(p);
     const hpbName = stripBidi(this.signaling?.nameOf?.(p.sessionId)).slice(0, 200);
     return {
       name: known?.name || hpbName || (p.userId ? p.userId : "Guest"),

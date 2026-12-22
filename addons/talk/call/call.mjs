@@ -443,6 +443,7 @@ async function join() {
     localStream,
     flags: session.flags,
     nick: session.calls.myName || "",
+    isModerator: p => session.isModerator(p),
     log: (msg, e) => session.log(msg, e),
   });
   engine.audioOn = hasAudio && localStream.getAudioTracks()[0].enabled;

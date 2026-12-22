@@ -61,7 +61,8 @@ for the permission.
 | GIPHY (`api.giphy.com`, `media*.giphy.com`) | The setting "GIFs and stickers", your own GIPHY API key, then "Enable GIPHY search" | Your IP address, your API key, your search words, the GIFs you view | To search for GIFs |
 
 The add-on sends no cookies and no login to these services. "Turn off" in the picker stops the requests. A sticker or
-GIF that you send goes to your Nextcloud first: the other people load it from there.
+GIF that you select goes into your upload folder on your Nextcloud at once, before you send it. The other people load it
+from there.
 
 Links in messages open in your web browser, only when you click them.
 

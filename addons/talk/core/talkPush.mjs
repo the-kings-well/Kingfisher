@@ -5,7 +5,7 @@
  * find the conversations, and checks them at once (onNews: TalkSync.tickNow) instead of at the next poll tick.
  * PushService: one for each connection of an account (TalkSession.push).
  *
- * The websocket goes only to the server of the account (same host, wss). Its first two messages are the login name
+ * The websocket goes only to the server of the account (same host and port, wss). Its first two messages are the login name
  * and the app password, as notify_push wants them. Without notify_push on the server the add-on polls as before.
  * The platform gives the WebSocket (platform.webSockets) and the wake-up after a sleep (platform.onWake).
  */
@@ -14,12 +14,12 @@ const RETRY_MAX_MS = 5 * 60 * 1000;
 const NUDGE_MS = 100; // pushes in a burst (a message and its notification update): one check
 const TOKEN_RE = /^[a-z0-9]{4,30}$/i;
 
-/** The notify_push websocket of the capabilities: only wss on the host of server (the app password goes there). */
+/** The notify_push websocket of the capabilities: only wss on the host and port of server (it gets the app password). */
 export function pushEndpoint(caps, server) {
   try {
     const u = new URL(caps?.notify_push?.endpoints?.websocket);
     const s = new URL(server);
-    return u.protocol === "wss:" && u.hostname === s.hostname && !u.username && !u.password ? u.href : null;
+    return u.protocol === "wss:" && u.host === s.host && !u.username && !u.password ? u.href : null;
   } catch (e) {
     return null;
   }
@@ -75,7 +75,7 @@ export class PushService {
     this.#onNews = onNews;
     this.#onNotifications = onNotifications;
     if (!this.#url) {
-      log.info(caps?.notify_push ? "push: refused (not wss on the server's host)" : "push: not on the server");
+      log.info(caps?.notify_push ? "push: refused (not wss on the server's host and port)" : "push: not on the server");
     }
   }
 
@@ -179,7 +179,7 @@ export class PushService {
     if (msg.startsWith("err")) {
       // Login refused (or another error): the server closes the socket. Not every 5 s.
       this.#retry = RETRY_MAX_MS;
-      this.#log.warn(`push: ${msg.slice(0, 80)}`);
+      this.#log.warn("push: the server refused the login");
       return;
     }
     if (msg.startsWith("notify_notification")) {
