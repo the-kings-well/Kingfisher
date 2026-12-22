@@ -33,10 +33,11 @@ def get(url):
 DROP = ("SVG ", "CBDT", "CBLC")
 
 
-def strip(name):
+def strip_font(name):
     from fontTools.ttLib import TTFont
 
-    font = TTFont(os.path.join(SRC, name))
+    # Keep the time in the font: the same source must give the same XPI (docs/release.md, Reproducible builds).
+    font = TTFont(os.path.join(SRC, name), recalcTimestamp=False)
     for tag in DROP:
         if tag in font:
             del font[tag]
@@ -70,7 +71,7 @@ def main():
     from concurrent.futures import ProcessPoolExecutor
 
     with ProcessPoolExecutor() as pool:
-        list(pool.map(strip, files))
+        list(pool.map(strip_font, files))
     lic = get(f"{BASE}/LICENSE")
     ms = get(MS_LICENSE)
     for name, data in (("LICENSE-fluent-emoji-webfont", lic), ("LICENSE-fluentui-emoji", ms)):
