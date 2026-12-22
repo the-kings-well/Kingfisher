@@ -296,6 +296,7 @@ track(session.on("rooms", update));
 track(session.on("calls", () => list.update()));
 track(session.on("open-chat", () => wantChat(app.takeWantedChat())));
 track(session.on("emoji", () => view.refresh()));
+track(session.on("forget", () => composer.forget()));
 track(app.settings.onChange(update));
 window.addEventListener("pagehide", () => {
   if (open) {

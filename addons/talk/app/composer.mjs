@@ -241,6 +241,12 @@ export class Composer {
     }
   }
 
+  /** Forget the texts and files of all conversations (another login). */
+  forget() {
+    this.#states.forEach(st => this.#removeFiles(st, [...st.files]));
+    this.#states.clear();
+  }
+
   #clearBox(conv, st) {
     if (this.#conv === conv) {
       this.#box.value = "";

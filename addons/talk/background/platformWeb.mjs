@@ -27,6 +27,10 @@ export async function loadPrefs(storage) {
       values[name] = String(value);
       storage.local.set({ [PREFS_KEY]: { ...values } }).catch(() => {});
     },
+    clear() {
+      Object.keys(values).forEach(name => delete values[name]);
+      return storage.local.remove(PREFS_KEY);
+    },
   };
 }
 

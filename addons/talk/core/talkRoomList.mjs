@@ -119,6 +119,13 @@ export class RoomList {
     this.#save();
   }
 
+  /** Forget the order and the sections of the conversations. The widths stay. */
+  reset() {
+    this.#index.clear();
+    this.#state = cleanState({ width: this.width, paneWidth: this.paneWidth });
+    this.#save();
+  }
+
   isCollapsed(rank) {
     return this.#state.collapsed.includes(rank);
   }

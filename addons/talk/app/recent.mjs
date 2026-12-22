@@ -11,14 +11,23 @@ let storage = null;
 
 const strings = (value, max) => (Array.isArray(value) ? value.filter(v => typeof v === "string").slice(0, max) : []);
 
-/** Read the lists. store: browser.storage. */
+const clean = saved => ({
+  emoji: strings(saved?.emoji, EMOJI_MAX),
+  stickers: strings(saved?.stickers, STICKERS_MAX),
+});
+
+/** Read the lists, now and when they change (another page, or "Disconnect and delete data"). store: browser.storage. */
 export async function setupRecent(store) {
   storage = store;
+  store.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[KEY]) {
+      lists = clean(changes[KEY].newValue);
+    }
+  });
   try {
-    const saved = (await store.local.get(KEY))[KEY] || {};
-    lists = { emoji: strings(saved.emoji, EMOJI_MAX), stickers: strings(saved.stickers, STICKERS_MAX) };
+    lists = clean((await store.local.get(KEY))[KEY]);
   } catch (e) {
-    lists = { emoji: [], stickers: [] };
+    lists = clean(null);
   }
 }
 

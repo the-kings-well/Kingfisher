@@ -193,12 +193,12 @@ export class TalkSync {
 
   // --- connection ---
 
-  /** At each new connection, before start(). */
-  connected({ client, signal, myId }) {
+  /** At each new connection, before start(). account: the login. The saved state of another login is not used. */
+  connected({ client, signal, myId, account = "" }) {
     this.#client = client;
     this.#signal = signal;
     this.#myId = myId;
-    this.#state = this.#loadState();
+    this.#state = this.#loadState(account);
     this.#loaded = true;
     this.#modifiedSince = null;
     this.#lastFull = 0;
@@ -243,13 +243,38 @@ export class TalkSync {
 
   // --- saved state: the last message id of each conversation, so that a restart does not log messages again ---
 
-  #loadState() {
+  #loadState(account) {
     try {
       const s = JSON.parse(this.#store.load() || "{}");
-      s.lastSeen ||= {};
-      return s;
+      if (!s.account || s.account === account) {
+        return { ...s, account, lastSeen: s.lastSeen || {} };
+      }
     } catch (e) {
-      return { lastSeen: {} };
+      // not readable: a new state
+    }
+    return { account, lastSeen: {} };
+  }
+
+  /** Forget the rooms and messages of the login (after stop()). The saved state is no longer written. */
+  forget() {
+    this.#platform.clearTimeout(this.#saveTimer);
+    this.#saveTimer = null;
+    this.#loaded = false;
+    this.#state = { lastSeen: {} };
+    this.#client = null;
+    this.#lastSweep = 0;
+    this.#pushTokens.clear();
+    for (const map of [
+      this.rooms,
+      this.#seen,
+      this.#readSent,
+      this.#partList,
+      this.#partAt,
+      this.#reactors,
+      this.#lobby,
+      this.#checks,
+    ]) {
+      map.clear();
     }
   }
 

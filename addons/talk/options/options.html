@@ -20,6 +20,7 @@
           <div class="buttons">
             <button type="submit" id="connect">Connect</button>
             <button type="button" id="disconnect" hidden>Disconnect</button>
+            <button type="button" id="delete-data" hidden>Disconnect and delete data…</button>
           </div>
           <p id="state" role="status"></p>
         </form>
@@ -62,5 +63,19 @@
         <div class="fields" data-group="advanced"></div>
       </section>
     </main>
+    <dialog id="delete-dialog" aria-labelledby="delete-title">
+      <form method="dialog">
+        <h2 id="delete-title">Delete your data on this computer?</h2>
+        <p>
+          Kingfisher Talk disconnects and deletes your login, your GIPHY key, the profile pictures, and the order of
+          your conversations. Your other settings stay. Nothing is deleted in your Nextcloud.
+        </p>
+        <p>The app password still works until you revoke it in Nextcloud: Settings &gt; Security.</p>
+        <div class="buttons">
+          <button value="delete" id="delete-ok">Delete</button>
+          <button value="" autofocus>Cancel</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

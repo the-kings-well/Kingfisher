@@ -19,6 +19,9 @@ import { Space } from "./space.mjs";
 
 const SYNC_KEY = "sync";
 const LIST_KEY = "list";
+const RECENT_KEY = "recent"; // app/recent.mjs
+// The settings that tell who you are, or give access. "Disconnect and delete data" deletes them.
+const LOGIN_OPTIONS = ["server", "user", "password", "giphyKey"];
 
 const consoleSink = {
   debug: text => console.log(text),
@@ -105,6 +108,19 @@ async function start() {
     /** The CallSession of the call window with this id, and the ring record of the ring window (core/talkCall.mjs). */
     callSession: id => session.calls.sessions.get(Number(id)) || null,
     ringRecord: id => session.calls.rings.get(Number(id)) || null,
+
+    /** Disconnect, and delete your data on this computer: login, state, pictures, recent emoji, permissions. */
+    async deleteData() {
+      session.disconnect();
+      session.forget();
+      await settings.clear(LOGIN_OPTIONS);
+      app.roomList.reset();
+      await platform.prefs.clear();
+      await platform.media.clear();
+      await browser.storage.local.remove([SYNC_KEY, RECENT_KEY]);
+      const { origins } = await browser.permissions.getAll();
+      await browser.permissions.remove({ origins, permissions: ["sensitiveDataUpload"] });
+    },
 
     openSpace: () => space.open(),
     openOptions: () => browser.runtime.openOptionsPage(),

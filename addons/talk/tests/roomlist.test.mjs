@@ -116,6 +116,18 @@ test("favourites: no request without a change; a refusal moves the room back and
   assert.equal(other.talk.sent("/favorite").length, 0);
 });
 
+test("reset forgets the order and the sections; the widths stay", () => {
+  const store = memoryStore({
+    collapsed: [2],
+    order: { 2: ["DmZoe0001"] },
+    sort: { 2: "custom" },
+    width: 300,
+    paneWidth: 200,
+  });
+  new RoomList(store).reset();
+  assert.deepEqual(store.saved, { collapsed: [], sort: {}, order: {}, width: 300, paneWidth: 200 });
+});
+
 test("a broken saved state gives the default sort", () => {
   for (const bad of [null, [1, 2], "text", { sort: "x", order: 7 }]) {
     const list = new RoomList({ load: () => bad, save() {} });

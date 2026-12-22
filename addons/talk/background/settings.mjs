@@ -270,6 +270,13 @@ export class Settings {
     return Object.hasOwn(this.#managed, name);
   }
 
+  /** Delete values of the user: the options have their defaults again. */
+  async clear(names) {
+    const changed = names.filter(name => Object.hasOwn(this.#values, name));
+    changed.forEach(name => delete this.#values[name]);
+    await this.#saved(changed);
+  }
+
   /** Save values of the user. Unknown names, values of a wrong type and locked options are ignored. */
   async set(values) {
     const changed = [];
@@ -280,6 +287,12 @@ export class Settings {
         changed.push(name);
       }
     }
+    await this.#saved(changed);
+    return changed;
+  }
+
+  /** Write the values, and tell the handlers which ones changed. */
+  async #saved(changed) {
     if (changed.length) {
       await this.#storage.local.set({ [STORE_KEY]: { ...this.#values } });
       for (const fn of [...this.#handlers]) {
@@ -290,7 +303,6 @@ export class Settings {
         }
       }
     }
-    return changed;
   }
 
   /** fn(names) after each change. Returns the function that removes it. */

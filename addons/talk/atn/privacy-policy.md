@@ -88,7 +88,10 @@ memory. It deletes them when you leave the call.
 ## Your control
 
 - **Stop the connection:** select "Disconnect" in the settings.
-- **Delete the data on your computer:** remove the add-on. Thunderbird then deletes its data.
+- **Delete the data on your computer:** select "Disconnect and delete data" in the settings. It deletes your login, your
+  GIPHY API key, the state of the last messages, the profile pictures, the order of your conversations, the emoji and
+  stickers that you used last, and the permissions for other services. Your other settings stay. To delete them too,
+  remove the add-on.
 - **Delete the data on the server:** use Nextcloud, or ask the operator of the server.
 - **Stop the access:** revoke the app password in Nextcloud, and the permissions in the Add-ons Manager.
 

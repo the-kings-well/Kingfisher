@@ -34,6 +34,7 @@ export async function openAvatarStore(maxAgeMs) {
   return {
     /** The record of a key, or undefined. */
     get: key => request(tx("readonly").get(key)),
+    clear: () => request(tx("readwrite").clear()).catch(() => {}),
     put: (key, at, blob) => request(tx("readwrite").put({ key, at, blob })).catch(() => {}),
   };
 }

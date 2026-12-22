@@ -153,3 +153,20 @@ button {
     grid-row: 2;
   }
 }
+
+dialog {
+  max-width: 30rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: light-dark(#fff, #2b2a33);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+
+dialog h2 {
+  margin-top: 0;
+}

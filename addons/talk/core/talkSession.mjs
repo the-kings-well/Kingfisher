@@ -78,6 +78,7 @@ export class TalkSession extends Emitter {
   #platform;
   #log;
   #emojiData;
+  #account = ""; // the server and login name of the data in memory
   #abort = null;
   #wanted = false;
   #retries = 0;
@@ -657,6 +658,11 @@ export class TalkSession extends Emitter {
     this.#platform.clearTimeout(this.#retryTimer);
     this.#retryTimer = null;
     this.#stop();
+    const account = this.#accountNow();
+    if (this.#account && this.#account !== account) {
+      this.forget();
+    }
+    this.#account = account;
     this.error = null;
     this.#setState("connecting");
     this.#connect().catch(e => this.#fail(e));
@@ -671,6 +677,52 @@ export class TalkSession extends Emitter {
     this.#stop();
     this.error = null;
     this.#setState("offline");
+  }
+
+  /** The server and the login name of the settings: the data in memory belongs to them. */
+  #accountNow() {
+    return `${normalizeServer(this.#settings.get("server"))} ${this.#settings.get("user")}`;
+  }
+
+  /**
+   * Forget all data of the login: conversations, rooms, pictures and calls. For another login, and for "Disconnect and
+   * delete data" (after disconnect()). The pages close their conversation ("rooms") and drop their texts ("forget").
+   */
+  forget() {
+    this.calls.stop(true);
+    this.calls.forget();
+    this.sync.forget();
+    for (const map of [
+      this.#convs,
+      this.#marks,
+      this.#open,
+      this.#audience,
+      this.#msgTimes,
+      this.#confirmedRooms,
+      this.#kept,
+    ]) {
+      map.clear();
+    }
+    this.#active = null;
+    this.#account = "";
+    this.myId = this.myName = "";
+    this.client = null;
+    for (const service of [
+      "events",
+      "mentions",
+      "files",
+      "emoji",
+      "gifs",
+      "stickers",
+      "images",
+      "userStatus",
+      "push",
+    ]) {
+      this[service] = undefined;
+    }
+    this.#platform.media.clear();
+    this.emit("rooms");
+    this.emit("forget");
   }
 
   /** The network is back, or the computer woke up: a waiting try starts now. */
@@ -784,7 +836,7 @@ export class TalkSession extends Emitter {
       }
       check();
     }
-    this.sync.connected({ client, signal, myId });
+    this.sync.connected({ client, signal, myId, account: this.#account });
     await this.#loadShortcodes();
     check();
     if (this.emoji.available()) {

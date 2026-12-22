@@ -551,6 +551,16 @@ export class CallService {
     return this.#ringing.has(token);
   }
 
+  /** Forget the rooms of the login (after stop(true)). */
+  forget() {
+    this.#prev.clear();
+    this.#dismissed.clear();
+    this.#pending.clear();
+    this.client = null;
+    this.images = null;
+    this.myId = this.myName = "";
+  }
+
   /** The connection stops: no ringing. leaveCall: also leave the call (the user disconnects). */
   stop(leaveCall) {
     this.#stopped = true;

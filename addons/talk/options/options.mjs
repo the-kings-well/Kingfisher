@@ -95,6 +95,7 @@ function showState() {
   $("state").textContent = text;
   $("state").dataset.state = state;
   $("disconnect").hidden = state === "offline";
+  $("delete-data").hidden = !settings.get("user") && !settings.get("password");
 }
 
 function problem(text) {
@@ -135,6 +136,23 @@ async function connect(allowed, values) {
 }
 
 $("disconnect").addEventListener("click", () => session.disconnect());
+$("delete-data").addEventListener("click", () => {
+  $("delete-dialog").returnValue = "";
+  $("delete-dialog").showModal();
+});
+$("delete-dialog").addEventListener("close", async () => {
+  if ($("delete-dialog").returnValue !== "delete") {
+    return;
+  }
+  try {
+    await app.deleteData();
+    location.reload(); // the fields show the values of now
+  } catch (e) {
+    session.log.error("delete data", e);
+    problem("Some data could not be deleted. Try again.");
+  }
+});
+track(settings.onChange(showState));
 track(session.on("state", showState));
 showState();
 

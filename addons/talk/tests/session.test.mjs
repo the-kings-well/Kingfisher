@@ -188,3 +188,37 @@ test("the text of an alert has no direction controls", () => {
   );
   assert.deepEqual([alert.sender, alert.text], ["Carol", "invoice"]);
 });
+
+test("another login: nothing of the old one stays in memory, and its saved state is not used", async () => {
+  const talk = office();
+  const { session, values, store, platform } = await connected();
+  const events = [];
+  session.on("forget", () => events.push("forget"));
+  const old = session.open(DM);
+  await old.load();
+  assert.ok(old.entries.length);
+  await clock.advance(20000);
+  assert.ok(JSON.parse(store.text).lastSeen[DM], "the read state is saved");
+  session.connect();
+  await settle(30);
+  assert.equal(session.open(DM), old, "the same login keeps its conversations");
+  values.user = "other";
+  talk.rooms.delete(GROUP);
+  session.connect();
+  assert.deepEqual(events, ["forget"]);
+  assert.equal(session.rooms.size, 0, "no room before the new list comes");
+  assert.equal(platform.media.peek("x"), "");
+  await settle(30);
+  assert.ok(session.connected && !session.rooms.has(GROUP));
+  assert.notEqual(session.open(DM), old);
+  assert.equal(session.guard(old), "this conversation was closed. Open it again from the list.");
+  const saved = JSON.parse(store.text);
+  assert.match(saved.account, / other$/);
+  // After a restart with another login in the settings.
+  const next = newSession({ user: "third" }, { saved });
+  next.session.connect();
+  await settle(30);
+  assert.match(JSON.parse(next.store.text).account, / third$/);
+  next.session.disconnect();
+  session.disconnect();
+});

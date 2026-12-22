@@ -98,3 +98,18 @@ test("an empty folder is the default folder", async () => {
   await settings.set({ libraryFolder: " " });
   assert.equal(settings.get("libraryFolder"), "Talk/GIFs");
 });
+
+test("clear deletes values of the user; the organisation's values stay", async () => {
+  const storage = fakeStorage({
+    local: { settings: { user: "me", password: "x", pollSeconds: 20 } },
+    policy: { server: "https://org.example" },
+  });
+  const settings = await Settings.load(storage);
+  const changes = [];
+  settings.onChange(names => changes.push(names));
+  await settings.clear(["server", "user", "password", "giphyKey"]);
+  assert.deepEqual(storage.data.settings, { pollSeconds: 20 });
+  assert.deepEqual(changes, [["user", "password"]]);
+  assert.equal(settings.get("password"), "");
+  assert.equal(settings.get("server"), "https://org.example");
+});
