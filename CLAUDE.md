@@ -1,7 +1,7 @@
 # Instructions for Claude
 
 Kingfisher is a set of Thunderbird add-ons for Nextcloud. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change
-code. Its coding standards apply to all changes.
+code. Its coding standards apply to all changes. The developer docs for each topic are in `docs/`.
 
 ## Commands
 
@@ -28,7 +28,7 @@ a tool with `tools/dev.sh run CMD`.
   - history, fixes made during the work, and options that were not used ("not X", "instead of Y");
   - implementation details in user docs.
 
-  User docs go into `README.md`. Developer docs go into `CONTRIBUTING.md`.
+  User docs go into `README.md`. Developer docs go into `CONTRIBUTING.md` or the topic files in `docs/`.
 
 - **Commits:** Use Conventional Commits (`feat(talk): …`). The body lists only what the commit adds or changes, in
   short items. Do not add AI attribution. Commits are signed on the host, so commit only when the user asks. Commit
