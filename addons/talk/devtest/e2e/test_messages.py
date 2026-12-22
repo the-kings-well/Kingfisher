@@ -5,7 +5,7 @@ GIFs, stickers). The tests run after test_basics.py, which sets up the account."
 import time
 
 import pytest
-from common import ENTER, ESCAPE, VIEW, open_chat, push
+from common import ENTER, ESCAPE, STILL, VIEW, open_chat, push
 from conftest import SERVER
 from space import APP
 
@@ -26,8 +26,10 @@ bg.fetch = (url, init) => {
 """
 
 # Page script part: the view, the Talk id of a bubble, synthetic mouse events in the view.
+# It waits until the messages are still: a scroll hides the bar.
 HOVER = (
     VIEW
+    + STILL
     + """
 const dwin = d.defaultView;
 const idOf = b => Number(b.dataset.remoteId || b.closest(".msg")?.dataset.remoteId);

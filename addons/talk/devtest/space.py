@@ -136,8 +136,18 @@ resolve(typeof r === "string" || r === null ? r : (r.serializedValue ?? r));
         return self.wait_page(path)
 
     def wait(self, path, body, *args, seconds=20):
-        """Run `body` in the page until it gives a truthy value. Returns the last value."""
-        return poll(lambda: self.page(path, body, *args), seconds, 0.2)
+        """Run `body` in the page until it gives a truthy value. Returns the last value. The page can open during the
+        wait: a window can need more time than page() gives it."""
+
+        def value():
+            try:
+                return self.page(path, body, *args)
+            except RuntimeError as e:
+                if "no page " in str(e):
+                    return None
+                raise
+
+        return poll(value, seconds, 0.2)
 
     def popups(self, part=""):
         """The addresses of the open popup windows (call, ring) that have `part`."""
