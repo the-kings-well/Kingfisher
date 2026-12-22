@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'" />
+    <title>Kingfisher Talk: Nextcloud Talk in Thunderbird</title>
+    <meta name="description" content="Nextcloud Talk chats and calls in their own space in Thunderbird." />
+    <link rel="icon" href="logo.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <img class="logo" src="logo.svg" alt="" width="160" height="120" />
+      <h1>Nextcloud Talk, inside Thunderbird</h1>
+      <p class="lead">
+        Kingfisher Talk puts your chats and calls next to your mail: messages, threads, files, reactions, and audio and
+        video calls.
+      </p>
+      <!-- release -->
+      <p><a class="download" href="${download}">Download version ${version}</a></p>
+      <p class="small">
+        For Thunderbird ${thunderbird} or later, and a Nextcloud server with the Talk app. In Firefox, right-click the
+        button and select <b>Save Link As</b>.
+      </p>
+      <!-- /release -->
+      <!-- no release -->
+      <p class="lead"><b>The first version is not available yet.</b></p>
+      <!-- /no release -->
+    </header>
+
+    <main>
+      <figure>
+        <img
+          src="chat.png"
+          width="1280"
+          height="800"
+          alt="Thunderbird with Kingfisher Talk: the list of conversations, a chat of a team with replies and reactions, and the participants."
+        />
+      </figure>
+
+      <section>
+        <h2>Install</h2>
+        <ol>
+          <li>Download the file. Its name ends with <code>.xpi</code>.</li>
+          <li>In Thunderbird, open the menu and select <b>Add-ons and Themes</b>.</li>
+          <li>Click the gear icon, select <b>Install Add-on From File</b>, and select the file.</li>
+        </ol>
+        <p>Thunderbird then installs new versions by itself.</p>
+      </section>
+
+      <section>
+        <h2>Connect to your server</h2>
+        <ol>
+          <li>In Nextcloud, open <b>Settings</b>, then <b>Security</b>, and create an app password.</li>
+          <li>
+            In Thunderbird, the settings of Kingfisher Talk open after the installation. Enter your server, your login
+            name and the app password.
+          </li>
+          <li>Click <b>Connect</b> and allow the access to your server.</li>
+          <li>Click the Kingfisher button in the toolbar on the left.</li>
+        </ol>
+        <p>The <a href="${repository}/blob/main/addons/talk/README.md">guide</a> describes all functions.</p>
+      </section>
+
+      <section class="note">
+        <h2>Why Thunderbird shows a warning</h2>
+        <p>
+          Thunderbird says that the add-on can have “full, unrestricted access to Thunderbird, and your computer”. It
+          shows this text for each add-on that uses an Experiment: code that works with the internals of Thunderbird.
+        </p>
+        <p>
+          Kingfisher Talk has two small Experiments, because Thunderbird has no other way to do these things. One lets
+          the call window use your camera and microphone. The other hides the address toolbar above the Talk page.
+          <a href="${repository}/blob/main/docs/architecture.md#experiments">Read what they do</a>.
+        </p>
+      </section>
+
+      <section class="split">
+        <div>
+          <h2>Your data</h2>
+          <ul>
+            <li>Your messages, files and login go to your Nextcloud server, and only with encryption.</li>
+            <li>Calls go through the call servers of your Nextcloud, or directly to the other people in the call.</li>
+            <li>The developer gets no data. There is no telemetry.</li>
+            <li>GIFs and stickers from Google and GIPHY are off until you enable them.</li>
+            <li>Thunderbird keeps the app password in your profile, not encrypted.</li>
+          </ul>
+          <p><a href="${repository}/blob/main/addons/talk/PRIVACY.md">Privacy policy</a></p>
+        </div>
+        <img
+          src="incoming-call.png"
+          width="360"
+          height="240"
+          alt="The window of an incoming call, with the buttons Video, Audio and Decline."
+        />
+      </section>
+
+      <!-- release -->
+      <section>
+        <h2>Check the download (optional)</h2>
+        <p>
+          The developer signs each version with an OpenPGP key. Download the
+          <a href="${signature}">signature</a> and the <a href="${repository}/blob/main/KEYS.asc">public key</a>, then
+          run:
+        </p>
+        <pre><code>gpg --import KEYS.asc
+gpg --verify ${file}.asc ${file}</code></pre>
+        <p>The result must be “Good signature”, with this fingerprint:</p>
+        <pre><code>${fingerprint}</code></pre>
+        <p>The SHA-256 of the file:</p>
+        <pre><code>${sha256}</code></pre>
+      </section>
+      <!-- /release -->
+    </main>
+
+    <footer>
+      <p>
+        <a href="${repository}">Source code</a> · <a href="${repository}/issues">Report a problem</a> ·
+        <a href="${repository}/releases">All versions</a>
+      </p>
+      <p class="small">
+        KingsWell Kingfisher is free software (MPL-2.0). It is not a product of Nextcloud GmbH or of the Thunderbird
+        project.
+      </p>
+    </footer>
+  </body>
+</html>

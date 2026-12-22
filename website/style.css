@@ -1,0 +1,147 @@
+:root {
+  color-scheme: light dark;
+  --text: light-dark(#1b2430, #e8ecf1);
+  --dim: light-dark(#556070, #a3adba);
+  --page: light-dark(#ffffff, #14181e);
+  --panel: light-dark(#f1f5fa, #1e252e);
+  --line: light-dark(#d5dde7, #333d4a);
+  --link: light-dark(#0b57c2, #7db4ff);
+  --button: #0b57c2;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font:
+    1.0625rem/1.6 system-ui,
+    sans-serif;
+}
+
+header,
+main,
+footer {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+
+header {
+  padding-top: 2.5rem;
+  text-align: center;
+}
+
+h1 {
+  margin: 0.5rem 0;
+  font-size: clamp(1.8rem, 6vw, 2.6rem);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.3rem;
+}
+
+a {
+  color: var(--link);
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+.lead {
+  color: var(--dim);
+  font-size: 1.15rem;
+}
+
+.small {
+  color: var(--dim);
+  font-size: 0.9rem;
+}
+
+.download {
+  display: inline-block;
+  margin-top: 0.5rem;
+  padding: 0.8rem 1.6rem;
+  border-radius: 0.5rem;
+  background: var(--button);
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.download:hover {
+  filter: brightness(1.15);
+}
+
+a:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 3px;
+}
+
+figure {
+  margin: 2rem 0 0;
+}
+
+figure img {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+
+section {
+  margin-top: 2.5rem;
+}
+
+li {
+  margin: 0.35rem 0;
+}
+
+.note {
+  padding: 1.25rem;
+  border-radius: 0.6rem;
+  background: var(--panel);
+}
+
+.note p:last-child {
+  margin-bottom: 0;
+}
+
+.split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  align-items: center;
+}
+
+.split div {
+  flex: 1 1 20rem;
+}
+
+.split img {
+  flex: 0 1 15rem;
+  min-width: 0;
+  border-radius: 0.6rem;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 0.8rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--panel);
+  font-size: 0.85rem;
+}
+
+footer {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  padding-bottom: 2rem;
+  border-top: 1px solid var(--line);
+}
