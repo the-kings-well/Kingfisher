@@ -7,7 +7,7 @@ import { normalizeServer } from "../core/talkApi.mjs";
 import { OPTIONS, hostPattern } from "../background/settings.mjs";
 import { backgroundApp, h } from "../app/dom.mjs";
 
-const LOCKED_TITLE = "Set by your organisation";
+const LOCKED_TEXT = "Set by your organisation.";
 const LOGIN = ["server", "user", "password"];
 const STATE_TEXT = {
   offline: "Not connected.",
@@ -37,7 +37,7 @@ function field(name) {
     input.value = value;
   } else {
     const type = option.type === "int" ? "number" : option.type === "password" ? "password" : "text";
-    input = h("input", { id, name, type, min: option.type === "int" ? "0" : null, spellcheck: "false" });
+    input = h("input", { id, name, type, min: option.min, max: option.max, spellcheck: "false" });
     input.value = option.type === "password" ? "" : String(value ?? "");
     if (option.type === "password" && value) {
       input.placeholder = "(saved)";
@@ -45,12 +45,15 @@ function field(name) {
   }
   if (locked) {
     input.disabled = true;
-    input.title = LOCKED_TITLE;
   }
   const label = h("label", { for: id }, [option.label]);
-  return option.type === "bool"
-    ? h("div", { class: "row check" }, [input, label])
-    : h("div", { class: "row" }, [label, input]);
+  const children = option.type === "bool" ? [input, label] : [label, input];
+  const help = [option.help, locked && LOCKED_TEXT].filter(Boolean).join(" ");
+  if (help) {
+    input.setAttribute("aria-describedby", `${id}-help`);
+    children.push(h("p", { class: "help", id: `${id}-help` }, [help]));
+  }
+  return h("div", { class: option.type === "bool" ? "row check" : "row" }, children);
 }
 
 function valueOf(name) {
@@ -58,16 +61,13 @@ function valueOf(name) {
   return OPTIONS[name].type === "bool" ? input.checked : input.value;
 }
 
-function fill(containerId, group, skip = []) {
-  const names = Object.keys(OPTIONS).filter(name => OPTIONS[name].group === group && !skip.includes(name));
-  $(containerId).append(...names.map(field));
-  return names;
+for (const section of document.querySelectorAll("[data-group]")) {
+  const names = Object.keys(OPTIONS).filter(name => OPTIONS[name].group === section.dataset.group);
+  section.append(...names.map(field));
 }
 
 // --- account ---
 
-fill("account-fields", "account", ["autoConnect"]);
-fill("account-fields", "account", LOGIN);
 if (settings.locked("server")) {
   $("opt-server").placeholder = "";
 } else {
@@ -128,10 +128,9 @@ $("disconnect").addEventListener("click", () => session.disconnect());
 track(session.on("state", showState));
 showState();
 
-// --- notifications and options: saved at each change ---
+// --- the options: saved at each change ---
 
-const saved = [...fill("notifications-fields", "notifications"), ...fill("options-fields", "options")];
-for (const name of ["autoConnect", ...saved]) {
+for (const name of Object.keys(OPTIONS).filter(n => !LOGIN.includes(n))) {
   $(`opt-${name}`).addEventListener("change", () => settings.set({ [name]: valueOf(name) }));
 }
 document.body.dataset.ready = "1";

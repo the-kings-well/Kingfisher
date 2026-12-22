@@ -41,7 +41,7 @@ export function callAbility({ room, callConfig = {}, sendMode = "all" }) {
     return none("");
   }
   if (sendMode === "note-to-self") {
-    return none("Calls are off in safe mode (account setting Sending).");
+    return none('Calls are off: the setting "Where you can send messages" is "Only Note to self".');
   }
   if (callConfig.enabled === false) {
     return none("Calls are turned off on this Nextcloud server.");
@@ -320,7 +320,7 @@ export class CallService {
   #ringTimer = null;
 
   /**
-   * rooms(token): the room data. sendMode(): the setting "Sending". platform: timers, webSockets() and
+   * rooms(token): the room data. sendMode(): the setting sendMode. platform: timers, webSockets() and
    * openWindow({page, width, height, onClosed}) -> {focus(), close()}. log: the Logger of the calls. onChange(token):
    * the call state of a room changed (the call bar, the list).
    */

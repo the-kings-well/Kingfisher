@@ -17,90 +17,171 @@ export function hostPattern(server) {
 }
 
 /**
- * The options. type: "string", "password", "int", "bool" or "list" (values). managed: an organisation can set it.
- * group: "account" (the login) or "options".
+ * The options, in the order of the settings page. type: "string", "password", "int" (min, max), "bool" or "list"
+ * (values). managed: an organisation can set it. group: the section of the settings page. help: the text below the
+ * input, for an effect or a condition that the label does not show.
  */
 export const OPTIONS = Object.freeze({
-  server: { group: "account", label: "Server (https://…)", type: "string", default: "", managed: true },
-  user: { group: "account", label: "Nextcloud login name", type: "string", default: "" },
-  password: { group: "account", label: "App password", type: "password", default: "" },
-  autoConnect: { group: "account", label: "Connect when Thunderbird starts", type: "bool", default: true },
-  sendMode: {
-    group: "options",
-    label: "Sending",
+  server: { group: "account", label: "Nextcloud address", type: "string", default: "", managed: true },
+  user: { group: "account", label: "Login name", type: "string", default: "" },
+  password: {
+    group: "account",
+    label: "App password",
+    help:
+      "Create one in Nextcloud: Settings > Security > Devices & sessions. You can revoke it there at any time. " +
+      "Thunderbird stores it unencrypted in your profile.",
+    type: "password",
+    default: "",
+  },
+  autoConnect: {
+    group: "account",
+    label: "Connect when Thunderbird starts",
+    help: "When off, you get no messages or calls until you select Connect.",
+    type: "bool",
+    default: true,
+  },
+  notifications: {
+    group: "notifications",
+    label: "Show notifications",
+    help: "For one-to-one messages and for mentions in groups. None appear while you use Thunderbird's main window.",
+    type: "bool",
+    default: true,
+  },
+  notificationInfo: {
+    group: "notifications",
+    label: "Notifications show",
     type: "list",
     default: "all",
-    values: { all: "All conversations", "note-to-self": "Note to self only (safe mode)" },
+    values: { all: "Sender and message", name: "Sender only", none: "No details" },
   },
-  quickReactions: { group: "options", label: "Quick reactions", type: "string", default: "👍 ❤️ 😂 😮 😢 🎉 👀 ✅" },
-  historyCount: { group: "options", label: "Messages to show per conversation", type: "int", default: 100 },
-  activeDays: { group: "options", label: "Open conversations active in the last days", type: "int", default: 30 },
-  allDirect: {
-    group: "options",
-    label: "List every one-to-one chat under Direct messages",
+  playSound: {
+    group: "notifications",
+    label: "Play a sound",
+    help: "For the same messages, unless the Talk page is in front.",
     type: "bool",
     default: true,
   },
   reportPresence: {
-    group: "options",
-    label: "Show me as online in Nextcloud while Thunderbird is open",
+    group: "notifications",
+    label: "Update my online status from Thunderbird",
+    help: "Others see you as online while Thunderbird is connected, and as away when you leave your computer.",
     type: "bool",
     default: true,
   },
-  pollSeconds: { group: "options", label: "Check for new messages every (s)", type: "int", default: 10 },
-  showChangelog: { group: "options", label: "Show the Talk updates conversation", type: "bool", default: false },
+  activeDays: {
+    group: "list",
+    label: "Hide inactive conversations after (days)",
+    help: "They stay on the server and come back when there is a new message.",
+    type: "int",
+    min: 1,
+    default: 30,
+  },
+  allDirect: {
+    group: "list",
+    label: "Always show one-to-one conversations",
+    help: "When off, inactive ones are hidden too.",
+    type: "bool",
+    default: true,
+  },
+  showChangelog: {
+    group: "list",
+    label: 'Show the "Talk updates" conversation',
+    help: "Nextcloud posts news about Talk features there.",
+    type: "bool",
+    default: false,
+  },
+  historyCount: {
+    group: "list",
+    label: "Messages to load when you open a conversation",
+    help: "1 to 1000. You can load older messages from the conversation. A high number makes it open more slowly.",
+    type: "int",
+    min: 1,
+    max: 1000,
+    default: 100,
+  },
+  sendMode: {
+    group: "sending",
+    label: "Where you can send messages",
+    help:
+      '"Only Note to self" makes every other conversation read-only: no messages, reactions, edits, files or calls. ' +
+      "Others still see what you have read.",
+    type: "list",
+    default: "all",
+    values: { all: "All conversations", "note-to-self": "Only Note to self" },
+  },
+  quickReactions: {
+    group: "sending",
+    label: "Quick reactions",
+    help: "Up to 10 emoji, separated by spaces.",
+    type: "string",
+    default: "👍 ❤️ 😂 😮 😢 🎉 👀 ✅",
+  },
   attachmentFolder: {
-    group: "options",
-    label: "Folder for attachments you send (private, never Talk)",
+    group: "sending",
+    label: "Upload folder",
+    help:
+      "Files that you send are stored in this folder in your Nextcloud Files. So are GIFs and stickers, except those " +
+      "from your library. Sending fails if the folder is shared.",
     type: "string",
     default: "Chat attachments",
   },
   libraryFolder: {
-    group: "options",
-    label: "GIF and sticker library (folder in your Nextcloud)",
-    type: "string",
-    default: "",
-    managed: true,
-  },
-  customEmoji: {
-    group: "options",
-    label: "Custom emoji (experimental)",
-    type: "bool",
-    default: false,
-    managed: true,
-  },
-  emojiFolder: {
-    group: "options",
-    label: "Custom emoji folder (all users of the emoji can write it)",
+    group: "media",
+    label: "GIF and sticker library",
+    help:
+      "Optional. A folder in your Nextcloud Files with your own GIFs and stickers for the picker. Add them with " +
+      "gifkit (see the README): it makes the index that the picker reads.",
     type: "string",
     default: "",
     managed: true,
   },
   giphyKey: {
-    group: "options",
-    label: "GIPHY API key for GIF search (optional, your own key)",
+    group: "media",
+    label: "GIPHY API key",
+    help:
+      "Optional. Used only if your Nextcloud has no GIF search. GIPHY then gets your search words and IP address. " +
+      "Thunderbird stores the key unencrypted in your profile.",
     type: "password",
     default: "",
   },
   giphyRating: {
-    group: "options",
+    group: "media",
     label: "GIPHY content rating",
+    help: "The highest rating in the search results. Applies only with your own key.",
     type: "list",
     default: "g",
-    values: { g: "G", pg: "PG", "pg-13": "PG-13", r: "R" },
+    values: { g: "G – everyone", pg: "PG – parental guidance", "pg-13": "PG-13 – 13 and older", r: "R – adults" },
   },
-  notifications: { group: "notifications", label: "Show a notification for new messages", type: "bool", default: true },
-  playSound: { group: "notifications", label: "Play a sound for new messages", type: "bool", default: true },
-  notificationInfo: {
-    group: "notifications",
-    label: "In the notification",
-    type: "list",
-    default: "all",
-    values: { all: "Show the name and the message", name: "Show the name only", none: "Show no name and no message" },
+  customEmoji: {
+    group: "media",
+    label: "Custom emoji (experimental)",
+    help: "Needs the folder below. People without Kingfisher Talk see the name, such as :name:, not the image.",
+    type: "bool",
+    default: false,
+    managed: true,
+  },
+  emojiFolder: {
+    group: "media",
+    label: "Custom emoji folder",
+    help:
+      "A folder in your Nextcloud Files, shared with everyone who uses the emoji. They need write access to add " +
+      "their own.",
+    type: "string",
+    default: "",
+    managed: true,
+  },
+  pollSeconds: {
+    group: "advanced",
+    label: "Check for new messages every (seconds)",
+    help: "At least 5. A lower number shows messages sooner, but sends more requests to your server.",
+    type: "int",
+    min: 5,
+    default: 10,
   },
   debugLog: {
-    group: "options",
-    label: "Debug log in the Error Console (no message text)",
+    group: "advanced",
+    label: "Write a debug log",
+    help: "For troubleshooting. Goes to Thunderbird's Error Console, without message text, file names or passwords.",
     type: "bool",
     default: false,
   },

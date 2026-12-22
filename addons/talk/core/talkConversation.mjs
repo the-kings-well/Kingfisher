@@ -1001,7 +1001,7 @@ export class Conversation extends Emitter {
       return "invalid conversation.";
     }
     if (room.type !== T.NOTE_TO_SELF && this.#session.setting("sendMode") !== "all") {
-      return 'sending is limited to "Note to self" (option "Sending").';
+      return 'the setting "Where you can send messages" is "Only Note to self".';
     }
     if (room.readOnly) {
       return "the conversation is read-only.";

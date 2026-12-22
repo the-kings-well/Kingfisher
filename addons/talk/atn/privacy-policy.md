@@ -76,7 +76,7 @@ The add-on keeps this data in your Thunderbird profile:
 - the emoji and stickers that you used last, and the services that you enabled;
 - profile pictures and conversation pictures, for at most 30 days.
 
-Messages and other pictures are only in memory. The option "Debug log" writes counts and times to the Error Console of
+Messages and other pictures are only in memory. The option "Write a debug log" writes counts and times to the Error Console of
 Thunderbird, not message text, file names or passwords.
 
 ## Cookies

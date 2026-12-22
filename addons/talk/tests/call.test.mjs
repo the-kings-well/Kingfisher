@@ -134,7 +134,7 @@ test("what the user may do in a call: the room, the permissions and the server s
   const note = callAbility({ room: room({ type: 6 }) });
   assert.equal(can(note), "0000", "note to self");
   assert.equal(note.reason, "", "note to self: no reason");
-  assert.match(callAbility({ room: room(), sendMode: "note-to-self" }).reason, /safe mode/);
+  assert.match(callAbility({ room: room(), sendMode: "note-to-self" }).reason, /Only Note to self/);
   assert.ok(!callAbility({ room: room(), callConfig: { enabled: false } }).join, "calls off on the server");
   assert.ok(!callAbility({ room: room(), callConfig: { "end-to-end-encryption": true } }).join, "e2e calls");
   assert.ok(!callAbility({ room: room({ readOnly: 1 }) }).join, "read-only");

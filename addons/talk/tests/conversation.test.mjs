@@ -191,7 +191,7 @@ test("send checks: a slash command, the safe mode, and a cancelled confirmation 
   assert.match(conv.entries.at(-1).text, /^Not sent: a text that starts with \/ is a Talk command/);
   values.sendMode = "note-to-self";
   await conv.send("Hi", { confirm: always });
-  assert.match(conv.entries.at(-1).text, /^Not sent: sending is limited to "Note to self"/);
+  assert.match(conv.entries.at(-1).text, /^Not sent: the setting "Where you can send messages" is "Only Note to self"/);
   values.sendMode = "all";
   let asked = null;
   await conv.send("password: hunter2-hunter2", {

@@ -14,29 +14,51 @@
       </header>
       <section aria-labelledby="account-title">
         <h2 id="account-title">Account</h2>
-        <p class="hint">Use an app password: Nextcloud, Settings, Security, "Create new app password".</p>
-        <p class="hint" id="data-note">
-          Kingfisher Talk sends this data to your Nextcloud server: your login, the messages, reactions and files that
-          you send, what you have read, your searches, and your status. In a call, your audio, your video and your IP
-          address go to the call servers of your Nextcloud or to the other people in the call. It sends data to Google
-          (stickers) or GIPHY (GIF search with your own key) only after you enable them in the picker.
-        </p>
         <form id="login" autocomplete="off">
-          <div class="fields" id="account-fields"></div>
+          <div class="fields" data-group="account"></div>
           <div class="buttons">
             <button type="submit" id="connect">Connect</button>
             <button type="button" id="disconnect" hidden>Disconnect</button>
           </div>
           <p id="state" role="status"></p>
         </form>
+        <div id="data-note">
+          <h3>What Kingfisher Talk sends</h3>
+          <ul>
+            <li>
+              <strong>To your Nextcloud server:</strong> your login, the messages, reactions and files that you send,
+              what you have read, your searches and your status.
+            </li>
+            <li>
+              <strong>In a call:</strong> your audio, video and IP address go to your Nextcloud's call servers or to the
+              other people in the call.
+            </li>
+            <li>
+              <strong>To Google (stickers) or GIPHY (GIF search with your own key):</strong> only after you enable them
+              in the picker.
+            </li>
+          </ul>
+        </div>
       </section>
       <section aria-labelledby="notifications-title">
-        <h2 id="notifications-title">Notifications</h2>
-        <div class="fields" id="notifications-fields"></div>
+        <h2 id="notifications-title">Notifications and status</h2>
+        <div class="fields" data-group="notifications"></div>
       </section>
-      <section aria-labelledby="options-title">
-        <h2 id="options-title">Options</h2>
-        <div class="fields" id="options-fields"></div>
+      <section aria-labelledby="list-title">
+        <h2 id="list-title">Conversation list</h2>
+        <div class="fields" data-group="list"></div>
+      </section>
+      <section aria-labelledby="sending-title">
+        <h2 id="sending-title">Writing and sending</h2>
+        <div class="fields" data-group="sending"></div>
+      </section>
+      <section aria-labelledby="media-title">
+        <h2 id="media-title">GIFs, stickers and custom emoji</h2>
+        <div class="fields" data-group="media"></div>
+      </section>
+      <section aria-labelledby="advanced-title">
+        <h2 id="advanced-title">Advanced</h2>
+        <div class="fields" data-group="advanced"></div>
       </section>
     </main>
   </body>

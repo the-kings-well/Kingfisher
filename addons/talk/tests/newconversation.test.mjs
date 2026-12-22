@@ -74,6 +74,6 @@ test("a pick: a room gives its token, a person a new one-to-one room; not in the
 
   const safe = office();
   const careful = await connected({ sendMode: "note-to-self" });
-  await assert.rejects(careful.roomOfPick({ label: "Dave Doe", userId: "dave" }), /Note to self only/);
+  await assert.rejects(careful.roomOfPick({ label: "Dave Doe", userId: "dave" }), /Only Note to self/);
   assert.equal(safe.sent(ROOM).length, 0);
 });

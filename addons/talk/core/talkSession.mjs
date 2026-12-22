@@ -429,7 +429,7 @@ export class TalkSession extends Emitter {
 
   /**
    * The participants pane: add your one-to-one room with a person to your favourites, or remove it. A missing room is
-   * made first (not in the "Note to self only" mode) and listed. conv: the conversation of the pane, which tells why
+   * made first (not when sendMode is "note-to-self") and listed. conv: the conversation of the pane, which tells why
    * nothing was done.
    */
   async favoritePerson(userId, label, on, conv) {
@@ -497,7 +497,7 @@ export class TalkSession extends Emitter {
     }
     if (this.#settings.get("sendMode") !== "all") {
       throw new Error(
-        `the setting "Sending" is "Note to self only". A new conversation with ${pick.label} is not possible in this mode.`,
+        `the setting "Where you can send messages" is "Only Note to self". A new conversation with ${pick.label} is not possible in this mode.`,
       );
     }
     const room = await this.client.createDirectRoom(pick.userId);

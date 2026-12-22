@@ -46,7 +46,7 @@ The [privacy policy](atn/privacy-policy.md) lists the data that each service get
 ## Safety
 
 - **Sending:** These messages need a confirmation: messages to public rooms, long text, text that looks like a
-  secret, and text pasted from another chat. The setting **Sending** can limit sending to **Note to self**.
+  secret, and text pasted from another chat. The setting **Where you can send messages** can limit sending to **Note to self**.
 - **Attachments:** The add-on uploads only to a private folder (default `Chat attachments`). It refuses a shared
   folder and never uploads to `Talk/`. It never overwrites a file.
 - **Calls:** Closing the call window leaves the call.

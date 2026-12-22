@@ -2,6 +2,7 @@
 // the host permission of the server.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { OPTIONS, Settings, coerce, hostPattern, managedValues } from "../background/settings.mjs";
 
 function fakeStorage({ local = {}, policy = null } = {}) {
@@ -80,4 +81,10 @@ test("the host permission of the server: its host on any port, none for a bad ad
   assert.equal(hostPattern("http://cloud.example"), "");
   assert.equal(hostPattern("https://user@evil.example"), "");
   assert.equal(hostPattern(""), "");
+});
+
+test("the settings page has a section for each group of options, and no empty section", () => {
+  const html = readFileSync(new URL("../options/options.html", import.meta.url), "utf8");
+  const sections = [...html.matchAll(/data-group="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(sections, [...new Set(Object.values(OPTIONS).map(o => o.group))]);
 });

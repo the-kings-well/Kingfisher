@@ -105,5 +105,8 @@ test("a person as a favourite: the one-to-one room, a new one for a person witho
   const fin = careful.open(FIN);
   await settle();
   assert.equal(await careful.favoritePerson("dave", "Dave Doe", true, fin), false);
-  assert.match(fin.entries.at(-1).text, /^Not added to favourites: the setting "Sending" is "Note to self only"/);
+  assert.match(
+    fin.entries.at(-1).text,
+    /^Not added to favourites: the setting "Where you can send messages" is "Only Note to self"/,
+  );
 });
