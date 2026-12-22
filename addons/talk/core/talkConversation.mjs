@@ -14,7 +14,7 @@
  *   a sticker on its way has its picture (images, shown from the local copy).
  * - The start mark: a line with rid "nctalk-start" (msgstyle/main.css shows the Kingfisher on it).
  *
- * Events (on(type, fn)): reset (), add (entry), update (entry), remove (rid), ticks (), title (), reply (), edit (),
+ * Events (on(type, fn)): reset (), older (entries: they go above the others), add (entry), update (entry), remove (rid), ticks (), title (), reply (), edit (),
  * unseen () (the count of new messages that the page did not show yet changed).
  * Nothing here logs message text or file names.
  */
@@ -30,7 +30,7 @@ import { isHidden, isOneToOne, isThreadReply, runPool, sameId, threadOf } from "
 
 export const HISTORY_STEP = 100;
 export const HISTORY_MAX = 1000;
-const CACHE_MAX = 500;
+const ENTRIES_MAX = HISTORY_MAX * 3;
 const SEEN_MAX = 3000;
 const READ_DELAY_MS = 1500;
 const DELAYED_MS = 120000; // a message older than this when it arrives is history (class "delayed")
@@ -120,6 +120,8 @@ export class Conversation extends Emitter {
   #loadedUpTo = 0; // the newest id of the loaded history: reply counts are current up to here
   #filling = false; // #show() gives the messages of the history
   #loading = null;
+  #loadingOlder = null;
+  #newest = 0; // the newest id of a message in the view
   #displayedMax = 0;
   #readTimer = null;
   #sharing = Promise.resolve(); // the files of one send after the files of the send before
@@ -181,8 +183,8 @@ export class Conversation extends Emitter {
   #add(entry) {
     this.entries.push(entry);
     this.#byRid.set(entry.rid, entry);
-    if (this.entries.length > HISTORY_MAX * 3) {
-      for (const old of this.entries.splice(0, this.entries.length - HISTORY_MAX * 3)) {
+    if (this.entries.length > ENTRIES_MAX) {
+      for (const old of this.entries.splice(0, this.entries.length - ENTRIES_MAX)) {
         this.#byRid.delete(old.rid);
       }
     }
@@ -253,16 +255,19 @@ export class Conversation extends Emitter {
 
   /** Load the history once (the first open). */
   load() {
-    this.#loading ||= this.#show(this.#session.historyCount()).then(() => {
+    this.#loading ||= this.#show(this.#session.historyCount()).then(ok => {
       this.loaded = true;
+      if (!ok) {
+        this.#loading = null; // the next open tries again
+      }
     });
     return this.#loading;
   }
 
-  /** "Load older messages": the view again, with 100 more messages. */
+  /** "Load older messages": 100 more messages above the others (event "older"). */
   loadMore() {
-    const count = Math.min((this.#historyShown || this.#session.historyCount()) + HISTORY_STEP, HISTORY_MAX);
-    return this.#show(count);
+    this.#loadingOlder ||= this.#showOlder().finally(() => (this.#loadingOlder = null));
+    return this.#loadingOlder;
   }
 
   /** Can "Load older messages" show more? */
@@ -270,44 +275,79 @@ export class Conversation extends Emitter {
     return !!this.#historyShown && this.#historyShown < HISTORY_MAX;
   }
 
-  /** Show the newest `count` visible messages of the history. */
-  async #show(count) {
-    const sync = this.#session.sync;
-    let result;
+  /**
+   * The newest `count` visible messages of the history, before the message `before` (0: the newest of all).
+   * {all, show, start}: start: they begin with the first message of the conversation. null: an error (a line tells it).
+   */
+  async #history(count, before = 0) {
     try {
-      result = await sync.history(this.token, { threadId: this.threadId, want: count });
+      const { all, isVisible, complete } = await this.#session.sync.history(this.token, {
+        threadId: this.threadId,
+        want: count,
+        before,
+      });
+      const visible = all.filter(isVisible);
+      return { all, show: visible.slice(-count), start: complete && visible.length <= count };
     } catch (e) {
       this.systemLine(`Could not load the messages (${e.message}).`, { error: true });
+      return null;
+    }
+  }
+
+  /** Add the messages of the history to the entries. */
+  #fill({ show, start }) {
+    if (start) {
+      this.startMark();
+    }
+    show.forEach(m => this.handle(m, { delayed: true }));
+  }
+
+  async #showOlder() {
+    const count = Math.min(HISTORY_STEP, HISTORY_MAX - this.#historyShown);
+    const history = await this.#history(count, this.entries.find(e => e.id)?.id);
+    if (!history) {
       return;
     }
-    const { all, isVisible, complete } = result;
-    const visible = all.filter(isVisible);
-    const pending = this.entries.filter(e => e.pending);
-    const show = new Set(visible.slice(-count).map(m => m.id));
+    const newer = this.entries;
+    this.entries = [];
+    this.#filling = true;
+    let older;
+    try {
+      this.#fill(history);
+    } finally {
+      this.#filling = false;
+      older = this.entries;
+      this.entries = [...older, ...newer];
+    }
+    this.#historyShown = history.start ? HISTORY_MAX : this.#historyShown + count;
+    this.emit("older", older);
+  }
+
+  /** Show the newest `count` visible messages of the history. false: they could not be loaded. */
+  async #show(count) {
+    const sync = this.#session.sync;
+    const history = await this.#history(count);
+    if (!history) {
+      return false;
+    }
+    const { all } = history;
+    const waiting = this.entries.filter(e => e.pending);
     this.#filling = true;
     try {
       this.#clear();
-      if (complete && visible.length <= count) {
-        this.startMark();
-      }
-      for (const m of all) {
-        if (show.has(m.id)) {
-          this.handle(m, { delayed: true });
-        } else {
-          this.#markSeen(m.id);
-        }
-      }
-      pending.forEach(e => this.#add(e)); // your messages on their way stay at the end
+      this.#fill(history);
+      waiting.filter(e => this.pending.has(e.rid)).forEach(e => this.#add(e)); // your messages on their way stay at the end
     } finally {
       this.#filling = false;
       this.emit("reset");
     }
-    this.#historyShown = complete && visible.length <= count ? HISTORY_MAX : count;
+    this.#historyShown = history.start ? HISTORY_MAX : count;
     this.#loadedUpTo = Math.max(this.#loadedUpTo, ...all.map(m => m.id), 0);
     const newest = all.length ? all[all.length - 1].id : 0;
     if (newest > (sync.seen(this.key) ?? 0)) {
       sync.setSeen(this.key, newest); // the catch-up starts after the history
     }
+    return true;
   }
 
   // --- messages from the server ---
@@ -367,11 +407,11 @@ export class Conversation extends Emitter {
       this.#dropPendingRid(pending);
       return;
     }
-    this.#markSeen(m.id);
     if (!this.#filling && m.id <= this.#loadedUpTo) {
       this.#dropPendingRid(pending);
       return; // older than the history in the view (a request that started before the history came)
     }
+    this.#markSeen(m.id);
     const delayed = extra.delayed ?? Date.now() - m.timestamp * 1000 > DELAYED_MS;
     if (m.systemMessage) {
       this.#add({
@@ -385,7 +425,8 @@ export class Conversation extends Emitter {
       return;
     }
     const entry = this.#entryOf(m, { delayed });
-    bounded(this.#cache, m.id, entry, CACHE_MAX);
+    bounded(this.#cache, m.id, entry, ENTRIES_MAX);
+    this.#newest = Math.max(this.#newest, m.id);
     this.#remember(m);
     this.#session.noteActivity(this.token, m.timestamp);
     if (!this.#filling && entry.incoming) {
@@ -429,7 +470,7 @@ export class Conversation extends Emitter {
       fresh.reactions = old.reactions;
       fresh.reactionsSelf = old.reactionsSelf;
     }
-    bounded(this.#cache, parent.id, fresh, CACHE_MAX);
+    bounded(this.#cache, parent.id, fresh, ENTRIES_MAX);
     this.#replace(fresh);
   }
 
@@ -441,7 +482,7 @@ export class Conversation extends Emitter {
     }
     const fresh = { ...entry, threadTitle: entry.threadTitle || m.threadTitle || "Thread" };
     fresh.threadReplies = (entry.threadTitle ? entry.threadReplies : 0) + 1;
-    bounded(this.#cache, entry.id, fresh, CACHE_MAX);
+    bounded(this.#cache, entry.id, fresh, ENTRIES_MAX);
     this.#replace(fresh);
   }
 
@@ -452,7 +493,7 @@ export class Conversation extends Emitter {
       return;
     }
     const fresh = { ...entry, reactions, reactionsSelf: self };
-    bounded(this.#cache, id, fresh, CACHE_MAX);
+    bounded(this.#cache, id, fresh, ENTRIES_MAX);
     this.#replace(fresh);
   }
 
@@ -476,7 +517,7 @@ export class Conversation extends Emitter {
   #remember(m) {
     const k = fmt.matchKey(fmt.plainText(m.message, m.messageParameters));
     if (k) {
-      bounded(this.#fingerprints, k, true, CACHE_MAX);
+      bounded(this.#fingerprints, k, true, ENTRIES_MAX);
     }
   }
 
@@ -498,7 +539,7 @@ export class Conversation extends Emitter {
       this.unseen = 0;
       this.emit("unseen");
     }
-    const newest = [...this.#cache.keys()].reduce((a, b) => Math.max(a, b), 0);
+    const newest = this.#newest;
     if (!newest || newest <= this.#displayedMax) {
       return;
     }

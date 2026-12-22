@@ -66,6 +66,7 @@ export const ROOM_TYPE = Object.freeze({
 export const TOKEN_RE = /^[A-Za-z0-9]{4,64}$/;
 /** The GIF image route of the Nextcloud app integration_giphy (see talkGifs). */
 const GIPHY_PROXY_RE = /^(\/index\.php)?\/apps\/integration_giphy\/private\/gif\/direct(\/[A-Za-z0-9._%-]+){6}$/;
+const ROOM_AVATAR_RE = /^\/ocs\/v2\.php\/apps\/spreed\/api\/v1\/room\/[A-Za-z0-9]{4,64}\/avatar$/;
 /** A file in the custom emoji folder: the emoji name, then the image or its .json record. */
 export const EMOJI_FILE_RE = /^[A-Za-z0-9_-]{2,32}\.(png|gif|webp|jpg|json)$/;
 export function checkToken(token) {
@@ -87,14 +88,30 @@ export function randomReferenceId() {
   return Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
 }
 
-const BACKGROUND_SLOTS = 3; // connections for background requests (see TalkApi._fetch)
+const BACKGROUND_SLOTS = 3; // connections for background requests (see TalkApi._request)
+const LIMIT_MS = 60 * 1000; // a request without an answer ends after this time
+const UPLOAD_BYTES_PER_MS = 10; // an upload gets the time that a very slow line needs (10 kB/s)
+
+/** A path that cannot change its meaning: no "." or ".." (also encoded), no query, no "\\". */
+function isPlainPath(path) {
+  try {
+    return typeof path === "string" && !/(^|\/)\.\.?(\/|$)/.test(decodeURIComponent(path)) && !/[?#\\]/.test(path);
+  } catch (e) {
+    return false; // not a valid encoding
+  }
+}
+
+const isFilesPath = path => isPlainPath(path) && path.startsWith("/remote.php/dav/files/");
+
+const refused = what => new TalkError("client", 0, "Refused: " + what);
 
 export class TalkApi {
   /**
    * sessionFetch(url, init): the requests with a CookieJar. It sends init.headers.Cookie and gives the Set-Cookie
-   * values of the answer ({status, ok, statusText, headers: {get}, setCookies, json, text}).
+   * values of the answer ({status, ok, statusText, headers: {get}, setCookies, text}). timers: {setTimeout,
+   * clearTimeout}, for the time limits.
    */
-  constructor(server, user, password, { sessionFetch = null } = {}) {
+  constructor(server, user, password, { sessionFetch = null, timers = globalThis } = {}) {
     this.server = normalizeServer(server);
     if (!this.server) {
       throw new TalkError("config", 0, "Set the server address (https://…) in the account settings.");
@@ -102,90 +119,150 @@ export class TalkApi {
     this._origin = new URL(this.server).origin;
     this._auth = basicAuth(user, password);
     this._sessionFetch = sessionFetch;
+    this._timers = timers;
+    this._background = { running: 0, waiting: [] };
+    /** The number of requests that wait for an answer now (debug log). */
+    this.open = 0;
   }
 
-  /**
-   * fetch() with a count of the requests still open (debug log). Background requests (start queue, catch-up, room
-   * list, avatars, participant lists) share BACKGROUND_SLOTS connections. Gecko opens at most 6 per server, and the
-   * long poll uses one: so the chat that you open, a send or a picture never waits behind background work.
-   */
-  async _fetch(url, init, background = false) {
-    if (background) {
-      this._bg ||= { running: 0, waiting: [] };
-      if (this._bg.running >= BACKGROUND_SLOTS) {
-        await new Promise(r => this._bg.waiting.push(r));
-      }
-      this._bg.running++;
-    }
-    this.open = (this.open || 0) + 1;
-    try {
-      return await fetch(url, init);
-    } finally {
-      this.open--;
-      if (background) {
-        this._bg.running--;
-        this._bg.waiting.shift()?.();
-      }
-    }
-  }
-
-  /**
-   * @param {string} method
-   * @param {string} path - path below the server, starting with /ocs/...
-   * @param {object} [opts] - {query, body, signal, jar}. jar: a CookieJar, for the requests that need a session.
-   * @returns {Promise<{status:number, data:any, headers:Headers}>}
-   */
-  async ocs(method, path, { query, body, signal, background = false, jar = null } = {}) {
-    if (typeof path !== "string" || !path.startsWith("/ocs/") || path.includes("..") || /[?#\\]/.test(path)) {
-      throw new TalkError("client", 0, "Refused: invalid request path.");
-    }
+  /** The URL of a path of the server. The login (Authorization header) only ever goes to the configured server. */
+  _url(path, query) {
     const url = new URL(this.server + path);
-    // The login (Authorization header) only ever goes to the configured server.
     if (url.origin !== this._origin) {
-      throw new TalkError("client", 0, "Refused: request to another host.");
+      throw refused("request to another host.");
     }
     for (const [k, v] of Object.entries(query || {})) {
       if (v !== undefined && v !== null) {
         url.searchParams.set(k, String(v));
       }
     }
-    const headers = {
-      "OCS-APIRequest": "true",
-      Accept: "application/json",
-      Authorization: this._auth,
-    };
-    const init = { method, headers, credentials: "omit", cache: "no-store", redirect: "error", signal };
-    if (body !== undefined) {
-      headers["Content-Type"] = "application/json";
-      init.body = JSON.stringify(body);
-    }
+    return url;
+  }
 
-    let res;
+  /**
+   * Background requests (start queue, catch-up, room list, avatars, participant lists) share BACKGROUND_SLOTS
+   * connections. Gecko opens at most 6 per server, and the long poll uses one: so the chat that you open, a send or a
+   * picture never waits behind background work. Gives the function that frees the connection.
+   */
+  async _slot() {
+    const slots = this._background;
+    if (slots.running < BACKGROUND_SLOTS) {
+      slots.running++;
+    } else {
+      await new Promise(r => slots.waiting.push(r)); // the request that ends gives its connection to this one
+    }
+    return () => {
+      const next = slots.waiting.shift();
+      if (next) {
+        next();
+      } else {
+        slots.running--;
+      }
+    };
+  }
+
+  /**
+   * Each request goes through here: the login, no cookies, no redirects, the time limit and the errors that all
+   * requests have. read(res, alive): the body. It is a part of the request: it has the connection and the time
+   * limit. alive() starts the time limit again (a large download on a slow line).
+   *
+   * @returns {Promise<{res: Response, body: any}>}
+   */
+  async _request(method, url, { headers, body, signal, background = false, jar = null, limit = LIMIT_MS, read }) {
+    const free = background ? await this._slot() : null;
+    const ctl = new AbortController();
+    const stop = () => ctl.abort();
+    let late = false;
+    let timer = null;
+    const alive = () => {
+      this._timers.clearTimeout(timer);
+      timer = this._timers.setTimeout(() => {
+        late = true;
+        stop();
+      }, limit);
+    };
+    this.open++;
     try {
-      res = jar ? await this._jarFetch(url, init, jar) : await this._fetch(url, init, background);
+      if (signal?.aborted) {
+        stop();
+      }
+      signal?.addEventListener("abort", stop, { once: true });
+      alive();
+      const init = {
+        method,
+        headers: { Authorization: this._auth, "OCS-APIRequest": "true", ...headers },
+        body,
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+        signal: ctl.signal,
+      };
+      const res = jar ? await this._jarFetch(url, init, jar) : await fetch(url, init);
+      if (res.status === 401) {
+        throw new TalkError("auth", 401, "Login failed. Check the login name and the app password.");
+      }
+      return { res, body: await read(res, alive) };
     } catch (e) {
-      if (e.name === "AbortError") {
+      if (late) {
+        throw new TalkError("network", 0, "Network error: the server did not answer in time.");
+      }
+      if (e instanceof TalkError || e.name === "AbortError") {
         throw e;
       }
       throw new TalkError("network", 0, "Network error: " + e.message);
+    } finally {
+      this._timers.clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+      this.open--;
+      free?.();
     }
+  }
 
+  /** fetch() with the cookies of jar. The Set-Cookie headers of the answer go into jar only. */
+  async _jarFetch(url, init, jar) {
+    if (!this._sessionFetch) {
+      throw new TypeError("no session transport");
+    }
+    const cookie = jar.header();
+    const headers = cookie ? { ...init.headers, Cookie: cookie } : init.headers;
+    const res = await this._sessionFetch(String(url), { ...init, headers });
+    jar.store(res.setCookies);
+    return res;
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} path - path below the server, starting with /ocs/...
+   * @param {object} [opts] - {query, body, signal, background, jar, limit}. jar: a CookieJar, for the requests that
+   *   need a session. limit: the time limit in ms.
+   * @returns {Promise<{status:number, data:any, headers:Headers}>}
+   */
+  async ocs(method, path, { query, body, ...opts } = {}) {
+    if (typeof path !== "string" || !path.startsWith("/ocs/") || path.includes("..") || /[?#\\]/.test(path)) {
+      throw refused("invalid request path.");
+    }
+    const headers = { Accept: "application/json" };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    const { res, body: text } = await this._request(method, this._url(path, query), {
+      ...opts,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      read: r => (r.status === 304 ? "" : r.text()),
+    });
     if (res.status === 304) {
       return { status: 304, data: null, headers: res.headers };
     }
     let json = null;
     try {
-      json = await res.json();
+      json = JSON.parse(text);
     } catch (e) {
       // Non-JSON body (proxy error page, maintenance page).
     }
     const data = json?.ocs?.data ?? null;
     const msg = json?.ocs?.meta?.message || res.statusText || "";
-
-    if (res.status === 401) {
-      throw new TalkError("auth", 401, "Login failed. Check the login name and the app password.");
-    }
-    if (res.status === 429 || res.status === 503 || res.status >= 500) {
+    if (res.status === 429 || res.status >= 500) {
       throw new TalkError("network", res.status, `Server busy or unavailable (HTTP ${res.status}) ${msg}`.trim());
     }
     if (!res.ok) {
@@ -196,26 +273,6 @@ export class TalkApi {
     return { status: res.status, data, headers: res.headers };
   }
 
-  /** A request with the cookies of jar. Its Set-Cookie answers go into jar only. */
-  async _jarFetch(url, init, jar) {
-    if (!this._sessionFetch) {
-      throw new TypeError("no session transport");
-    }
-    this.open = (this.open || 0) + 1;
-    try {
-      const headers = { ...init.headers };
-      const cookie = jar.header();
-      if (cookie) {
-        headers.Cookie = cookie;
-      }
-      const res = await this._sessionFetch(String(url), { ...init, headers });
-      jar.store(res.setCookies);
-      return res;
-    } finally {
-      this.open--;
-    }
-  }
-
   /**
    * WebDAV for attachments. Only PROPFIND, MKCOL and PUT.
    * - root: the attachment folder, "/remote.php/dav/files/<me>/<folder>". Never a folder named Talk.
@@ -224,42 +281,23 @@ export class TalkApi {
    *
    * @returns {Promise<{status:number, text:string}>}
    */
-  async dav(method, path, root, { body, headers: extra = {}, signal } = {}) {
-    const bad = msg => new TalkError("client", 0, "Refused: " + msg);
+  async dav(method, path, root, { body, signal } = {}) {
     if (!["PROPFIND", "MKCOL", "PUT"].includes(method)) {
-      throw bad("WebDAV method not allowed.");
+      throw refused("WebDAV method not allowed.");
     }
-    const check = p => {
-      let dec;
-      try {
-        dec = decodeURIComponent(p);
-      } catch (e) {
-        return false;
-      }
-      return (
-        typeof p === "string" &&
-        p.startsWith("/remote.php/dav/files/") &&
-        !/(^|\/)\.\.?(\/|$)/.test(dec) &&
-        !/[?#\\]/.test(p)
-      );
-    };
-    if (!check(root) || !check(path)) {
-      throw bad("invalid WebDAV path.");
+    if (!isFilesPath(root) || !isFilesPath(path)) {
+      throw refused("invalid WebDAV path.");
     }
     const segs = root.split("/"); // ["", "remote.php", "dav", "files", "<me>", "<folder>", ...]
     if (segs.length < 6 || !segs[5] || decodeURIComponent(segs[5]).toLowerCase() === "talk") {
-      throw bad("attachments never go into the Talk folder.");
+      throw refused("attachments never go into the Talk folder.");
     }
     const inRoot = path === root || path.startsWith(root + "/");
     const parentOfRoot = root.startsWith(path.replace(/\/$/, "") + "/") && path.split("/").length >= 5;
     if (method === "PROPFIND" ? !(inRoot || parentOfRoot) : !inRoot) {
-      throw bad("WebDAV path outside the attachment folder.");
+      throw refused("WebDAV path outside the attachment folder.");
     }
-    const url = new URL(this.server + path);
-    if (url.origin !== this._origin) {
-      throw bad("request to another host.");
-    }
-    return this._davSend(url, method, body, extra["Content-Type"], signal, "0");
+    return this._dav(method, path, { body, signal, depth: "0" });
   }
 
   /**
@@ -271,21 +309,8 @@ export class TalkApi {
    * @returns {Promise<{status:number, text:string}>}
    */
   async emojiDav(method, path, root, { body, contentType, signal } = {}) {
-    const bad = msg => new TalkError("client", 0, "Refused: " + msg);
-    const valid = p => {
-      try {
-        return (
-          p.startsWith("/remote.php/dav/files/") &&
-          !/(^|\/)\.\.?(\/|$)/.test(decodeURIComponent(p)) &&
-          !/[?#\\]/.test(p) &&
-          p.split("/").length >= 7
-        );
-      } catch (e) {
-        return false;
-      }
-    };
-    if (typeof root !== "string" || typeof path !== "string" || !valid(root)) {
-      throw bad("invalid emoji folder.");
+    if (!isFilesPath(root) || root.split("/").length < 7 || typeof path !== "string") {
+      throw refused("invalid emoji folder.");
     }
     const file = path.startsWith(root + "/") ? path.slice(root.length + 1) : null;
     const ok =
@@ -293,45 +318,24 @@ export class TalkApi {
         ? path === root
         : ["PUT", "DELETE"].includes(method) && file !== null && EMOJI_FILE_RE.test(file);
     if (!ok) {
-      throw bad("WebDAV request outside the emoji folder.");
+      throw refused("WebDAV request outside the emoji folder.");
     }
-    const url = new URL(this.server + path);
-    if (url.origin !== this._origin) {
-      throw bad("request to another host.");
-    }
-    return this._davSend(url, method, body, contentType, signal, "1");
+    return this._dav(method, path, { body, contentType, signal, depth: "1" });
   }
 
-  async _davSend(url, method, body, contentType, signal, depth) {
-    const headers = { Authorization: this._auth, "OCS-APIRequest": "true" };
-    if (method === "PROPFIND") {
-      headers.Depth = depth;
-      headers["Content-Type"] = "application/xml";
-    } else if (method === "PUT") {
-      headers["If-None-Match"] = "*";
-      headers["Content-Type"] = contentType || "application/octet-stream";
-    }
-    let res;
-    try {
-      res = await this._fetch(url, {
-        method,
-        headers,
-        body,
-        credentials: "omit",
-        cache: "no-store",
-        redirect: "error",
-        signal,
-      });
-    } catch (e) {
-      if (e.name === "AbortError") {
-        throw e;
-      }
-      throw new TalkError("network", 0, "Network error: " + e.message);
-    }
-    if (res.status === 401) {
-      throw new TalkError("auth", 401, "Login failed.");
-    }
-    const text = method === "PROPFIND" ? await res.text() : "";
+  async _dav(method, path, { body, contentType = "application/octet-stream", signal, depth }) {
+    const headers = {
+      PROPFIND: { Depth: depth, "Content-Type": "application/xml" },
+      PUT: { "If-None-Match": "*", "Content-Type": contentType },
+    }[method];
+    const bytes = method === "PUT" ? (body?.size ?? body?.byteLength ?? body?.length ?? 0) : 0;
+    const { res, body: text } = await this._request(method, this._url(path), {
+      headers,
+      body,
+      signal,
+      limit: LIMIT_MS + bytes / UPLOAD_BYTES_PER_MS,
+      read: r => (method === "PROPFIND" ? r.text() : ""),
+    });
     return { status: res.status, text };
   }
 
@@ -343,58 +347,28 @@ export class TalkApi {
    */
   async fetchFile(path, { signal, maxBytes = 8 * 1024 * 1024, query, background = false } = {}) {
     if (
-      typeof path !== "string" ||
+      !isPlainPath(path) ||
       !(
-        path.startsWith("/remote.php/dav/files/") ||
+        isFilesPath(path) ||
         path === "/index.php/core/preview" ||
-        /^\/ocs\/v2\.php\/apps\/spreed\/api\/v1\/room\/[A-Za-z0-9]{4,64}\/avatar$/.test(path) ||
+        ROOM_AVATAR_RE.test(path) ||
         isUserAvatarPath(path) ||
         GIPHY_PROXY_RE.test(path)
-      ) ||
-      /(^|\/)\.\.(\/|$)/.test(decodeURIComponent(path)) ||
-      /[?#\\]/.test(path)
+      )
     ) {
-      throw new TalkError("client", 0, "Refused: invalid file path.");
+      throw refused("invalid file path.");
     }
-    const url = new URL(this.server + path);
-    for (const [k, v] of Object.entries(query || {})) {
-      url.searchParams.set(k, String(v));
-    }
-    if (url.origin !== this._origin) {
-      throw new TalkError("client", 0, "Refused: request to another host.");
-    }
-    let res;
-    try {
-      res = await this._fetch(
-        url,
-        {
-          method: "GET",
-          headers: { Authorization: this._auth, "OCS-APIRequest": "true" },
-          credentials: "omit",
-          cache: "no-store",
-          redirect: "error",
-          signal,
-        },
-        background,
-      );
-    } catch (e) {
-      if (e.name === "AbortError") {
-        throw e;
-      }
-      throw new TalkError("network", 0, "Network error: " + e.message);
-    }
-    if (res.status === 401) {
-      throw new TalkError("auth", 401, "Login failed.");
-    }
-    if (!res.ok) {
-      throw new TalkError(res.status >= 500 ? "network" : "client", res.status, `HTTP ${res.status}`);
-    }
-    const length = Number(res.headers.get("Content-Length") || 0);
-    if (length > maxBytes) {
-      throw new TalkError("client", 0, "File too large to show.");
-    }
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.length > maxBytes) {
+    const { res, body: bytes } = await this._request("GET", this._url(path, query), {
+      signal,
+      background,
+      read: async (r, alive) => {
+        if (!r.ok) {
+          throw new TalkError(r.status >= 500 ? "network" : "client", r.status, `HTTP ${r.status}`);
+        }
+        return readAtMost(r, maxBytes, alive);
+      },
+    });
+    if (!bytes) {
       throw new TalkError("client", 0, "File too large to show.");
     }
     return { bytes, type: (res.headers.get("Content-Type") || "").split(";")[0].trim() };

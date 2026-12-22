@@ -14,15 +14,13 @@
 import { ROOM_TYPE as T } from "../core/talkApi.mjs";
 import { SORT_MODES, dropBefore, dropKind, rankOf, sectionLabel } from "../core/talkRoomList.mjs";
 import { roomName } from "../core/talkMessageTree.mjs";
-import { presenceTitle } from "../core/talkStatus.mjs";
-import { initials } from "./avatar.mjs";
+import { isOneToOne } from "../core/talkSync.mjs";
+import { initials, showAvatar, showPresence, whenNear } from "./avatar.mjs";
 import { h } from "./dom.mjs";
 
-const PRESENCE = { online: "online", away: "away", busy: "busy", dnd: "dnd" };
-const DIRECT = new Set([T.ONE_TO_ONE, T.FORMER_ONE_TO_ONE]);
 const MIME = "application/x-kingfisher-room";
 
-const kindOf = room => (room.type === T.NOTE_TO_SELF ? "note" : DIRECT.has(room.type) ? "direct" : "group");
+const kindOf = room => (room.type === T.NOTE_TO_SELF ? "note" : isOneToOne(room.type) ? "direct" : "group");
 
 export class ConversationList {
   #el;
@@ -31,6 +29,7 @@ export class ConversationList {
   #menu;
   #onOpen;
   #rows = new Map(); // key (a room token, or "token/threadId") -> row element
+  #near = new Set(); // the rooms whose row was visible: their picture and their number of people load
   #heads = new Map(); // rank -> header element
   #sections = []; // the last result of RoomList.sections()
   #selected = null;
@@ -89,6 +88,7 @@ export class ConversationList {
       if (!keep.has(key)) {
         row.remove();
         this.#rows.delete(key);
+        this.#near.delete(key);
       }
     }
     for (const [rank, head] of this.#heads) {
@@ -137,6 +137,13 @@ export class ConversationList {
       row.dataset.token = room.token;
       row.dataset.key = room.token;
       this.#rows.set(room.token, row);
+      whenNear(row, () => {
+        this.#near.add(room.token);
+        const now = this.#session.rooms.get(room.token);
+        if (now && this.#rows.get(room.token) === row) {
+          this.#row(now);
+        }
+      });
     }
     const unread = Number(room.unreadMessages) || 0;
     const selected = room.token === this.#selected;
@@ -216,48 +223,24 @@ export class ConversationList {
     row.classList.toggle("has-status", !!line);
   }
 
+  /** The picture and the presence. A picture or the number of people loads only for a row that you can see. */
   #avatar(row, room) {
     const icon = row.querySelector(".icon");
     const av = icon.querySelector(".nctalk-avatar");
     const kind = kindOf(room);
-    const label = kind === "note" ? "📝" : initials(roomName(room));
-    if (av.dataset.label !== label) {
-      av.dataset.label = label;
-      if (av.firstChild?.nodeType === Node.TEXT_NODE) {
-        av.firstChild.data = label;
-      } else {
-        av.prepend(label);
-      }
-    }
+    const { images, connected } = this.#session;
+    const near = connected && this.#near.has(room.token);
     av.dataset.kind = kind;
-    // The real picture: one request for each version of it. Talk's generated pictures (SVG) keep the initials.
-    const ver = `${room.token}:${room.avatarVersion || ""}`;
-    const images = this.#session.images;
-    if (kind !== "note" && images && this.#session.connected && av.dataset.ver !== ver) {
-      av.dataset.ver = ver;
-      images
-        .roomAvatar(room.token)
-        .then(url => {
-          let img = av.querySelector("img");
-          if (!img) {
-            img = h("img", { alt: "" });
-            av.append(img);
-          }
-          img.src = url;
-        })
-        .catch(() => {});
+    showAvatar(av, {
+      label: kind === "note" ? "📝" : initials(roomName(room)),
+      who: `${room.token}:${room.avatarVersion || ""}`,
+      load: near && images && kind !== "note" ? () => images.roomAvatar(room.token) : null,
+      keep: true,
+    });
+    if (near && kind === "group") {
+      this.#session.loadPeople(room.token);
     }
-    const presence = kind === "direct" ? PRESENCE[room.status] || "offline" : "";
-    let dot = icon.querySelector(".nctalk-presence");
-    if (presence && !dot) {
-      dot = h("span", { class: "nctalk-presence" });
-      icon.append(dot);
-    }
-    if (dot) {
-      dot.hidden = !presence;
-      dot.dataset.status = presence;
-      dot.title = presence ? presenceTitle(presence, room.statusIcon, room.statusMessage) : "";
-    }
+    showPresence(icon, kind === "direct" ? room : null);
   }
 
   /** Select the row of a conversation (its key; null: none). The section of the row opens. False: no such row. */

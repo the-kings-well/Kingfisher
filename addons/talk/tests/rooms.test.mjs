@@ -81,6 +81,10 @@ test("the active conversation gets its news from the long poll; the tick catches
 test("the titles: the audience of a group; only the real note to self has the plain name", async () => {
   const { session } = await office();
   const title = token => session.titleOf(session.rooms.get(token));
+  assert.equal(title(FIN), "Finance", "the number of people comes when the list shows the room");
+  session.loadPeople(FIN);
+  session.loadPeople(FAKE_NOTE);
+  await settle(5);
   assert.equal(title(FIN), "Finance · 2 people");
   assert.equal(title(CAROL), "Carol");
   assert.equal(title(NOTE), "Notiz an mich");
@@ -210,4 +214,20 @@ test("an unexpected error in a tick disconnects at once", async () => {
   await clock.advance(10000);
   assert.equal(session.state, "error");
   assert.equal(session.error.message, "Unexpected error.", "the page never shows the text of the error");
+});
+
+test("the page draws the list only when a room changed, and rooms that you left are forgotten", async () => {
+  const { talk, session, store } = await allOpen();
+  await clock.advance(30000);
+  let events = 0;
+  session.on("rooms", () => events++);
+  await clock.advance(120000);
+  assert.equal(events, 0, "nothing new: no event");
+  talk.addMessage(CAROL, message(900, "news", { actorId: "carol", actorDisplayName: "Carol" }));
+  await clock.advance(11000);
+  assert.ok(events > 0);
+  talk.rooms.delete(FIN);
+  await clock.advance(6 * 60 * 1000);
+  const { lastSeen } = JSON.parse(store.text);
+  assert.ok(!(FIN in lastSeen) && CAROL in lastSeen);
 });

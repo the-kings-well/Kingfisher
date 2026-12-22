@@ -7,6 +7,7 @@ import { alertContent } from "../core/talkAlerts.mjs";
 
 const PREFIX = "chat-";
 const PAGE = "/app/app.html";
+const AVATAR_WAIT_MS = 300; // a picture that is not there by then: the Kingfisher
 const ICON = "icons/kingfisher-96.png";
 
 export class Alerts {
@@ -65,7 +66,8 @@ export class Alerts {
     const { title, message } = alertContent(alert, info);
     let iconUrl = ICON;
     if (info !== "none") {
-      iconUrl = (await this.#session.images?.roomAvatar(alert.token).catch(() => null)) || ICON;
+      const avatar = this.#session.images?.roomAvatar(alert.token).catch(() => null);
+      iconUrl = (await Promise.race([avatar, new Promise(r => setTimeout(r, AVATAR_WAIT_MS))])) || ICON;
     }
     await this.#browser.notifications.create(PREFIX + alert.token, { type: "basic", title, message, iconUrl });
   }

@@ -20,6 +20,7 @@ const SPREED3 = "/ocs/v2.php/apps/spreed/api/v3";
 const SESSION_RE = /^[A-Za-z0-9+/=_#.-]{1,512}$/;
 const ROOM_TYPES = new Set(["video", "screen"]);
 const POLL_RETRY_MS = 10000;
+const POLL_MIN_MS = 1000; // the time between two polls when the server does not hold them
 const POLL_MAX_FAILS = 30; // 5 minutes, as the web client
 const WELCOME_MS = 3000;
 const RECONNECT_MIN_MS = 1000;
@@ -208,6 +209,7 @@ export class InternalSignaling extends SignalingBase {
   async _poll() {
     while (!this._closed) {
       this._pollAbort = new AbortController();
+      const started = Date.now();
       let messages;
       try {
         messages = await this._requests.pollSignaling({ signal: this._pollAbort.signal });
@@ -218,7 +220,7 @@ export class InternalSignaling extends SignalingBase {
         if (this._pollFailed(e)) {
           return;
         }
-        await new Promise(r => (this._retryTimer = this._clock.setTimeout(r, POLL_RETRY_MS)));
+        await this._pause(POLL_RETRY_MS);
         continue;
       }
       if (this._fails) {
@@ -226,7 +228,14 @@ export class InternalSignaling extends SignalingBase {
         this._emit("state", "connected");
       }
       this._receive(messages);
+      if (!messages.some(m => m?.type === "message") && Date.now() - started < POLL_MIN_MS) {
+        await this._pause(POLL_MIN_MS);
+      }
     }
+  }
+
+  _pause(ms) {
+    return new Promise(r => (this._retryTimer = this._clock.setTimeout(r, ms)));
   }
 
   /** true: stop polling. */
@@ -332,6 +341,7 @@ export class ExternalSignaling extends SignalingBase {
     this._resumeId = "";
     this._roomSession = "";
     this._joined = false;
+    this._roomWait = null; // {resolve, reject} of joinRoom, until the server answers
     this._names = new Map(); // HPB session -> display name of the join event
   }
 
@@ -387,6 +397,7 @@ export class ExternalSignaling extends SignalingBase {
     ws.onclose = event => {
       if (mine()) {
         this._ws = null;
+        this._callbacks.clear(); // no answer comes any more
         this._later(`closed (${event.code})`);
       }
     };
@@ -494,8 +505,8 @@ export class ExternalSignaling extends SignalingBase {
       this._people = new Map();
       this._emit("state", "session-changed");
     }
-    if (changed && this._joined) {
-      this._joinRoomNow().catch(() => this._end("gone"));
+    if (this._joined && (changed || this._roomWait)) {
+      this._sendRoom(); // a new session, or the old connection closed before the answer
     }
   }
 
@@ -510,23 +521,37 @@ export class ExternalSignaling extends SignalingBase {
   joinRoom(roomSessionId) {
     this._roomSession = roomSessionId;
     this._joined = true;
-    return this._joinRoomNow();
-  }
-
-  _joinRoomNow() {
     return new Promise((resolve, reject) => {
-      const sent = this._send({ type: "room", room: { roomid: this._token, sessionid: this._roomSession } }, msg => {
-        if (msg.type === "error" && msg.error?.code !== "already_joined") {
-          this._log(`signaling room refused: ${String(msg.error?.code || "").slice(0, 40)}`);
-          reject(new TalkError("client", 0, "The signaling server refused the conversation."));
-          return;
-        }
-        resolve();
-      });
-      if (!sent) {
-        reject(new TalkError("network", 0, "No connection to the signaling server."));
+      this._roomWait = { resolve, reject };
+      if (!this._sendRoom()) {
+        this._roomAnswer(new TalkError("network", 0, "No connection to the signaling server."));
       }
     });
+  }
+
+  _sendRoom() {
+    return this._send({ type: "room", room: { roomid: this._token, sessionid: this._roomSession } }, msg => {
+      if (msg.type !== "error" || msg.error?.code === "already_joined") {
+        this._roomAnswer();
+        return;
+      }
+      this._log(`signaling room refused: ${String(msg.error?.code || "").slice(0, 40)}`);
+      if (this._roomWait) {
+        this._roomAnswer(new TalkError("client", 0, "The signaling server refused the conversation."));
+      } else {
+        this._end("gone");
+      }
+    });
+  }
+
+  _roomAnswer(err = null) {
+    const wait = this._roomWait;
+    this._roomWait = null;
+    if (err) {
+      wait?.reject(err);
+    } else {
+      wait?.resolve();
+    }
   }
 
   _receive(msg) {
@@ -681,6 +706,7 @@ export class ExternalSignaling extends SignalingBase {
     this._clock.clearTimeout(this._reconnectTimer);
     this._clock.clearTimeout(this._welcomeTimer);
     this._failHello(new TalkError("network", 0, "Closed."));
+    this._roomAnswer(new TalkError("network", 0, "No connection to the signaling server."));
     const ws = this._ws;
     this._ws = null;
     try {

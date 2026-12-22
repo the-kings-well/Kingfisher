@@ -111,8 +111,8 @@ export class TalkSession extends Emitter {
       pushConnected: () => !!this.push?.connected,
       fetchPushed: token => this.#open.has(token),
     });
-    this.sync.on("room-list", (rooms, { full }) => this.#onRoomList(rooms, full));
-    this.sync.on("room-changed", (room, { initial }) => this.#onRoom(room, initial));
+    this.sync.on("room-list", (rooms, { full, initial }) => this.#onRoomList(rooms, full, initial));
+    this.sync.on("room-changed", (room, { initial, changed }) => this.#onRoom(room, initial, changed));
     this.sync.on("message", (room, m, extra) => this.#route(room, m, extra));
     this.sync.on("message-changed", (token, parent) => this.#convsOf(token).forEach(c => c.updateFromParent(parent)));
     this.sync.on("participants", (token, list) => this.#setAudience(token, list));
@@ -400,6 +400,13 @@ export class TalkSession extends Emitter {
   /** The people of a group room (Talk's participant data), or undefined (not loaded yet). */
   participantsOf(token) {
     return this.sync.participantsOf(token);
+  }
+
+  /** Load the people of a group room one time: event participants, and "· 5 people" in its title. */
+  loadPeople(token) {
+    if (!this.participantsOf(token)) {
+      this.sync.refreshParticipants(token);
+    }
   }
 
   /** Talk has your read marker of a room at id: the list shows no unread messages up to it. */
@@ -742,7 +749,13 @@ export class TalkSession extends Emitter {
     if (!user || !password) {
       throw new TalkError("config", 0, "Set your login name and app password.");
     }
-    const client = new TalkClient({ server, user, password, sessionFetch: this.#platform.sessionFetch });
+    const client = new TalkClient({
+      server,
+      user,
+      password,
+      sessionFetch: this.#platform.sessionFetch,
+      timers: this.#platform,
+    });
     this.client = client;
     this.#abort = new AbortController();
     const signal = this.#abort.signal;
@@ -920,12 +933,13 @@ export class TalkSession extends Emitter {
 
   // --- the room list ---
 
-  #onRoomList(rooms, full) {
+  #onRoomList(rooms, full, initial) {
     if (full) {
       const present = new Set(rooms.map(r => r.token));
       for (const token of this.#marks.keys()) {
         if (!present.has(token)) {
           this.#marks.delete(token);
+          this.#roomsSoon();
         }
       }
       for (const conv of this.#convs.values()) {
@@ -935,18 +949,23 @@ export class TalkSession extends Emitter {
         }
       }
     }
-    this.#roomsSoon();
+    if (initial) {
+      this.#roomsSoon();
+    }
   }
 
   /**
    * An alert for each new message for you. The first answer of the session gives no alerts (the badge shows
    * them). After a reconnect, the messages of the time offline give alerts.
    */
-  #onRoom(room, initial) {
+  #onRoom(room, initial, changed) {
+    if (changed) {
+      this.#roomsSoon();
+    }
     this.#convsOf(room.token).forEach(c => c.applyRoom(room));
     this.calls.roomUpdate(room);
-    if (initial && !isOneToOne(room.type) && this.#listed(room)) {
-      this.sync.refreshParticipants(room.token); // the list shows "· 5 people"
+    if (initial && this.participantsOf(room.token)) {
+      this.sync.refreshParticipants(room.token); // it can have changed while the session was not connected
     }
     const prev = this.#marks.get(room.token);
     this.#marks.set(room.token, roomMark(room));

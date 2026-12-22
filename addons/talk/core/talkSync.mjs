@@ -10,7 +10,7 @@
  *
  * Events (on(type, fn)). The sync waits for a handler that returns a promise, so messages keep their order:
  * - room-list (rooms, {full, initial}): each answer of the room list, before its rooms.
- * - room-changed (room, {initial}): each room of an answer of the room list.
+ * - room-changed (room, {initial, changed}): each room of an answer of the room list. changed: its data is new.
  * - message (room, m, extra): a new message that is not a hidden signal, each id one time.
  * - message-changed (token, parent): the new state of a message (edit, delete, reaction).
  * - participants (token, list): the people of a group room.
@@ -278,6 +278,18 @@ export class TalkSync {
     }
   }
 
+  /** Forget the saved state of rooms that you left. present: the tokens of all your rooms. */
+  #prune(present) {
+    for (const map of [this.#state.lastSeen, this.#state.msgTime || {}]) {
+      for (const key of Object.keys(map)) {
+        if (!present.has(key.split("/")[0])) {
+          delete map[key];
+          this.#save();
+        }
+      }
+    }
+  }
+
   #save(now = false) {
     if (!this.#loaded) {
       return;
@@ -429,6 +441,16 @@ export class TalkSync {
 
   // --- the room list ---
 
+  /** An answer without status: the partner keeps the last known status. */
+  #keepStatus(rooms) {
+    for (const room of rooms) {
+      const known = this.rooms.get(room.token);
+      if (room.type === T.ONE_TO_ONE && known && !("status" in room)) {
+        STATUS_FIELDS.forEach(f => f in known && (room[f] = known[f]));
+      }
+    }
+  }
+
   async refreshRooms(initial) {
     const now = Date.now();
     const full = initial || !this.#modifiedSince || now - this.#lastFull > FULL_REFRESH_MS;
@@ -450,13 +472,7 @@ export class TalkSync {
     }
     const rooms = all.filter(r => TOKEN_RE.test(String(r?.token)));
     if (!withStatus) {
-      // An answer without status: the partner keeps the last known status.
-      for (const room of rooms) {
-        const known = this.rooms.get(room.token);
-        if (room.type === T.ONE_TO_ONE && known && !("status" in room)) {
-          STATUS_FIELDS.forEach(f => f in known && (room[f] = known[f]));
-        }
-      }
+      this.#keepStatus(rooms);
     }
     if (rooms.length < all.length) {
       this.#log.error(`${all.length - rooms.length} of ${all.length} rooms ignored: unexpected token format`);
@@ -468,15 +484,18 @@ export class TalkSync {
           this.rooms.delete(token); // the account refuses every write to it from now on
         }
       }
+      this.#prune(present);
     }
+    const old = new Map(initial ? [] : rooms.map(r => [r.token, this.rooms.get(r.token)]));
     if (initial) {
       rooms.forEach(room => this.rooms.set(room.token, room));
     }
     await this.#emit("room-list", rooms, { full, initial });
     const one = async room => {
       this.rooms.set(room.token, room);
+      const changed = initial || JSON.stringify(old.get(room.token)) !== JSON.stringify(room);
       try {
-        await this.#emit("room-changed", room, { initial });
+        await this.#emit("room-changed", room, { initial, changed });
       } catch (e) {
         if (e instanceof TalkError && e.kind === "client") {
           this.#log.warn(`room ${room.token}: HTTP ${e.status}`);
@@ -577,7 +596,8 @@ export class TalkSync {
   }
 
   async #fetchNew(room, { timeout = 0, signal } = {}) {
-    let since = this.#state.lastSeen[room.token] ?? 0;
+    // A room that was never open: its history brings the messages up to the last one of the room list.
+    let since = this.#state.lastSeen[room.token] ?? lastIdOf(room);
     for (let page = 0; page < MAX_PAGES; page++) {
       const batch = await this.#client.newMessages(room.token, {
         since,
@@ -608,13 +628,12 @@ export class TalkSync {
 
   /**
    * Up to `pages` requests (newest first) until `want` visible messages are there. A thread shows only its own
-   * messages, also when the server ignored the threadId filter.
+   * messages, also when the server ignored the threadId filter. before: only messages before this id (0: the newest).
    * @returns {Promise<{all: object[], isVisible: Function, complete: boolean}>} all: oldest first
    */
-  async history(token, { threadId = 0, want, pages = 10 }) {
+  async history(token, { threadId = 0, want, before = 0, pages = 10 }) {
     const isVisible = m => !isHidden(m) && (threadId ? threadOf(m) === threadId : !isThreadReply(m));
     const out = [];
-    let before = 0;
     let complete = false;
     for (let page = 0; page < pages; page++) {
       const batch = await this.#client.history(token, {

@@ -5,7 +5,7 @@
  */
 import { everyoneLast } from "../core/talkMentions.mjs";
 import { h } from "./dom.mjs";
-import { initials } from "./avatar.mjs";
+import { fillAvatar } from "./avatar.mjs";
 
 const WAIT_MS = 120; // ms after the last key before the list asks the server
 const KEYS = new Set(["Enter", "Tab", "ArrowDown", "ArrowUp"]);
@@ -98,13 +98,7 @@ export class MentionList {
       av.textContent = "@";
       return av;
     }
-    av.textContent = initials(item.label);
-    if (item.source === "users") {
-      this.#session.images
-        ?.userAvatar("users", item.id)
-        .then(url => av.append(h("img", { src: url, alt: "" })))
-        .catch(() => {}); // the initials stay
-    }
+    fillAvatar(av, this.#session.images, item.source, item.id, item.label);
     return av;
   }
 

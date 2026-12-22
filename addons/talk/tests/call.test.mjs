@@ -392,7 +392,7 @@ test("session requests: the cookie of the call session, with the login; other re
       statusText: "OK",
       headers: { get: () => null },
       setCookies: ["nc_session_id=s1; path=/"],
-      json: async () => ({ ocs: { data: { sessionId: ME } } }),
+      text: async () => JSON.stringify({ ocs: { data: { sessionId: ME } } }),
     };
   };
   const api = new TalkApi("https://cloud.example", "me", "app-password", { sessionFetch });
@@ -487,6 +487,21 @@ test("internal signaling: poll and send through the call requests; early message
   assert.equal(polls, 2);
 });
 
+test("internal signaling: a server that does not hold the poll gets one request a second", async () => {
+  let polls = 0;
+  const requests = {
+    async pollSignaling() {
+      polls++;
+      return [{ type: "usersInRoom", data: [] }];
+    },
+  };
+  const sig = new InternalSignaling({ requests, log, timers: clock });
+  await sig.joinRoom(ME);
+  await clock.advance(5000);
+  sig.close();
+  assert.ok(polls >= 5 && polls <= 6, `${polls} polls in 5 s`);
+});
+
 test("internal signaling: 409 ends the call as a duplicate session, 404 and 400 as gone", async () => {
   for (const [status, reason] of [
     [409, "duplicate"],
@@ -567,6 +582,24 @@ async function hpb() {
   await joined;
   return { sig, ws, hello, hello2, join };
 }
+
+test("hpb: the socket closes before the room answer: the next connection joins the room", async () => {
+  const { sig, ws } = await hpb();
+  const joined = sig.joinRoom("nc-room-session");
+  ws.onclose({ code: 1006 });
+  await clock.advance(2000);
+  const next = FakeWS.all.at(-1);
+  assert.notEqual(next, ws);
+  next.recv({ type: "welcome", welcome: { features: ["hello-v2", "mcu"] } });
+  next.recv({ id: next.last.id, type: "hello", hello: { sessionid: ME } });
+  assert.equal(next.last.type, "room");
+  next.recv({ id: next.last.id, type: "room", room: { roomid: "abcd1234" } });
+  await joined;
+
+  const again = sig.joinRoom("nc-room-session");
+  sig.close();
+  await assert.rejects(again, e => e.kind === "network", "a closed call does not wait for the answer");
+});
 
 test("hpb: connect with hello v2, a new token when it expired, then join the room", async () => {
   const { sig, ws, hello, hello2, join } = await hpb();

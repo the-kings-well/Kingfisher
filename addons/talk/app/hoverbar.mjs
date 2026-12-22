@@ -9,7 +9,7 @@ import { cell, hIn } from "./dom.mjs";
 import { setEmojiFace } from "./customEmoji.mjs";
 import { countLabel, hintOf } from "./decorate.mjs";
 import { emojiList, preloadEmojiFont } from "./emojiList.mjs";
-import { initials } from "./avatar.mjs";
+import { fillAvatar } from "./avatar.mjs";
 import { addRecentEmoji } from "./recent.mjs";
 
 // The bar overlaps the top edge of its message by this much: the mouse goes from the message straight onto the bar
@@ -563,8 +563,8 @@ function watchReactors(doc, session, conversation) {
       parts.push(h("div", { class: "nctalk-reactors-note" }, [countLabel(info.n)]));
     }
     for (const p of people) {
-      const av = h("span", { class: "av" }, [initials(p.name)]);
-      avatar(av, session, p);
+      const av = h("span", { class: "av" });
+      fillAvatar(av, session.images, p.actorType, p.actorId, p.name);
       parts.push(h("div", { class: "nctalk-reactor", dir: "auto" }, [av, h("span", {}, [p.name])]));
     }
     if (more) {
@@ -622,12 +622,4 @@ function watchReactors(doc, session, conversation) {
   doc.addEventListener("keydown", e => e.key === "Escape" && hide());
   doc.documentElement.addEventListener("mouseleave", hide);
   win.addEventListener("scroll", hide, { passive: true });
-}
-
-/** The picture of a person in an avatar element (the initials stay when there is none). */
-function avatar(av, session, p) {
-  session.images
-    ?.userAvatar(p.actorType, p.actorId)
-    .then(url => av.append(hIn(av.ownerDocument, "img", { alt: "", src: url })))
-    .catch(() => {});
 }

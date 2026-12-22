@@ -7,7 +7,7 @@
  * - The text of each message has ":name:" for a custom emoji (messageReader in talkCustomEmoji.mjs).
  * - The methods give the data of the answer. Errors are TalkError (talkApi.mjs).
  * - opts of the methods: {signal, background}. background: the request waits for a free background slot
- *   (TalkApi._fetch).
+ *   (TalkApi._request).
  */
 import { fromReactions, messageReader, toReaction } from "./talkCustomEmoji.mjs";
 import { CookieJar, ROOM_TYPE, TalkApi, TalkError, TOKEN_RE, checkId, checkToken, userAvatarPath } from "./talkApi.mjs";
@@ -26,12 +26,13 @@ const PROVIDER_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const QUIET_READ = { setReadMarker: 0, markNotificationsAsRead: 0, noStatusUpdate: 1 };
 
 const list = data => (Array.isArray(data) ? data : []);
-const pick = ({ signal, background = false } = {}) => ({ signal, background });
+const pick = ({ signal, background = false, limit } = {}) => ({ signal, background, limit });
+const LONG_POLL_LIMIT_MS = 90 * 1000; // the server answers a long poll after 30 s at the latest
 
 export class TalkClient {
-  /** sessionFetch: the transport of the call requests (see TalkApi). */
-  constructor({ server, user, password, sessionFetch = null }) {
-    this.api = new TalkApi(server, user, password, { sessionFetch });
+  /** sessionFetch: the transport of the call requests, timers: for the time limits (see TalkApi). */
+  constructor({ server, user, password, sessionFetch = null, timers }) {
+    this.api = new TalkApi(server, user, password, { sessionFetch, timers });
     this.server = this.api.server;
     this._text = messageReader(this.server);
   }
@@ -51,7 +52,7 @@ export class TalkClient {
 
   /** The number of requests that wait for an answer now. */
   get open() {
-    return this.api.open || 0;
+    return this.api.open;
   }
 
   async _get(path, query, opts) {
@@ -154,7 +155,7 @@ export class TalkClient {
    */
   newMessages(token, { since, limit, timeout = 0, ...opts } = {}) {
     const query = { lookIntoFuture: 1, lastKnownMessageId: since, limit, timeout, ...QUIET_READ };
-    return this._chat(token, query, opts);
+    return this._chat(token, query, { ...opts, limit: timeout ? LONG_POLL_LIMIT_MS : undefined });
   }
 
   async _chat(token, query, opts) {
@@ -379,7 +380,7 @@ export class CallRequests {
 
   /** Talk's own signaling: wait for the next messages. */
   async pollSignaling({ signal } = {}) {
-    return list(await this._ocs("GET", `${SPREED3}/signaling/${this.token}`, { signal }));
+    return list(await this._ocs("GET", `${SPREED3}/signaling/${this.token}`, { signal, limit: LONG_POLL_LIMIT_MS }));
   }
 
   /** messages: the JSON text of the message batch. */

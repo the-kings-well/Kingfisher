@@ -15,7 +15,7 @@ import { bubbleTree, rawTree } from "../core/talkMessageTree.mjs";
 import { renderCustomEmoji } from "./customEmoji.mjs";
 import { addPictures, showReactions } from "./decorate.mjs";
 import { hoverBar } from "./hoverbar.mjs";
-import { initials } from "./avatar.mjs";
+import { fillAvatar } from "./avatar.mjs";
 import { renderTree } from "./render.mjs";
 
 const COMBINE_S = 300; // Thunderbird combines the messages of one person within 5 minutes
@@ -174,6 +174,7 @@ export class ConversationView {
     this.#conv = conv;
     const on = (type, fn) => this.#offs.push(conv.on(type, fn));
     on("reset", () => this.#renderAll());
+    on("older", entries => this.#addOlder(entries));
     on("add", entry => this.#add(entry));
     on("update", entry => this.#update(entry));
     on("remove", rid => this.#remove(rid));
@@ -302,6 +303,35 @@ export class ConversationView {
       this.#scrollToBottom();
     } else if (first) {
       this.#scroller.scrollBy({ top: first.getBoundingClientRect().top - top, behavior: "instant" });
+    }
+  }
+
+  /**
+   * "Load older messages": the entries go above the others. The first block is drawn again with them: it can go on
+   * from the message before it, and its day can have started earlier.
+   */
+  #addOlder(entries) {
+    this.#bar.reset();
+    const rids = entries.map(e => e.rid);
+    if (!this.#older.length) {
+      let n = 0;
+      let message = false; // a Talk message is in the part: the day separator is there
+      while (n < this.#order.length && (!message || this.#roots.get(this.#order[n]).matches(".bubble.next"))) {
+        message ||= this.#conv.entry(this.#order[n])?.kind === "msg";
+        n++;
+      }
+      const first = this.#order.slice(0, n);
+      this.#textsOf(first).forEach((text, r) => this.#oldTexts.set(r, text));
+      const top = this.#scroller.scrollHeight - this.#scroller.scrollTop;
+      this.#undraw(first);
+      this.#order = this.#order.slice(n);
+      this.#older = [...rids, ...first];
+      this.#atEnd = false;
+      this.#drawOlder(FIRST);
+      this.#scroller.scrollTo({ top: this.#scroller.scrollHeight - top, behavior: "instant" });
+      this.#drawRest(this.#older);
+    } else {
+      this.#older.unshift(...rids);
     }
   }
 
@@ -469,7 +499,7 @@ export class ConversationView {
   #block(entry) {
     const av = this.#el("div", "av");
     if (!entry.own) {
-      this.#avatar(av, entry);
+      fillAvatar(av, this.#session.images, entry.actorType, entry.who, entry.alias || entry.who);
     }
     const head = this.#el("div", "head", [
       this.#el("span", "nick", [this.#el("span", "ib-sender", [entry.alias || entry.who])]),
@@ -479,25 +509,6 @@ export class ConversationView {
       av,
       this.#el("div", "body", [head, this.#bubble(entry, false)]),
     ]);
-  }
-
-  #avatar(av, entry) {
-    const label = initials(entry.alias || entry.who);
-    av.dataset.label = label;
-    av.append(label);
-    const images = this.#session.images;
-    if (!images) {
-      return;
-    }
-    images
-      .userAvatar(entry.actorType, entry.who)
-      .then(url => {
-        const img = this.#doc.createElement("img");
-        img.alt = "";
-        img.src = url;
-        av.append(img);
-      })
-      .catch(() => {});
   }
 
   /** The bubble of an entry: the root itself (.bubble.next), or the first bubble of its block. */

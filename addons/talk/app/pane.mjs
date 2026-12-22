@@ -12,13 +12,11 @@ import { ROOM_TYPE as T } from "../core/talkApi.mjs";
 import { hasMeetings, meetingTitle, meetingWhen } from "../core/talkCard.mjs";
 import { roomName } from "../core/talkMessageTree.mjs";
 import { paneRows } from "../core/talkPeople.mjs";
-import { presenceTitle } from "../core/talkStatus.mjs";
 import { isOneToOne, sameId } from "../core/talkSync.mjs";
 import { h } from "./dom.mjs";
-import { initials } from "./avatar.mjs";
+import { fillAvatar, initials, showPresence, whenNear } from "./avatar.mjs";
 
 const TICK_MS = 30 * 1000;
-const PRESENCE = { online: "online", away: "away", busy: "busy", dnd: "dnd" };
 const WIDTH_MIN = 150;
 const WIDTH_MAX_PART = 0.5; // of the page width
 
@@ -172,10 +170,7 @@ export class ParticipantsPane {
       const av = h("span", { class: "nctalk-avatar" }, [initials(p.alias)]);
       row = h("div", { class: "participant", role: "listitem" }, [av, h("span", { class: "name" })]);
       this.#rows.set(p.name, row);
-      this.#session.images
-        ?.userAvatar(p.actorType, p.actorId)
-        .then(url => av.append(h("img", { alt: "", src: url })))
-        .catch(() => {});
+      whenNear(row, () => fillAvatar(av, this.#session.images, p.actorType, p.actorId, p.alias));
     }
     row.dataset.name = p.name;
     row.dataset.actorType = p.actorType;
@@ -185,17 +180,7 @@ export class ParticipantsPane {
       name.textContent = p.alias;
       name.title = p.alias;
     }
-    const presence = p.status ? PRESENCE[p.status] || "offline" : "";
-    let dot = row.querySelector(".nctalk-presence");
-    if (presence && !dot) {
-      dot = h("span", { class: "nctalk-presence" });
-      row.append(dot);
-    }
-    if (dot) {
-      dot.hidden = !presence;
-      dot.dataset.status = presence;
-      dot.title = presence ? presenceTitle(presence, p.statusIcon, p.statusMessage) : "";
-    }
+    showPresence(row, p.status ? p : null);
     return row;
   }
 

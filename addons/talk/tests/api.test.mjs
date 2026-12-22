@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SERVER, fakeTalk } from "./lib/talk.mjs";
-import { settle } from "./lib/clock.mjs";
+import { clock, settle } from "./lib/clock.mjs";
 import { TalkApi, davPath, isUserAvatarPath, normalizeServer, readAtMost, userAvatarPath } from "../core/talkApi.mjs";
 
 const refusedAll = async (calls, talk) => {
@@ -186,4 +186,48 @@ test("background requests share 3 connections; a request for the open chat does 
   await Promise.all([...bg, fg]);
   assert.equal(talk.peak(), 4, "never more than 3 + 1");
   assert.equal(api.open, 0);
+});
+
+test("a request without an answer ends after the time limit and gives its connection back", async () => {
+  fakeTalk();
+  globalThis.fetch = (url, { signal }) =>
+    new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+    });
+  const api = new TalkApi(SERVER, "me", "pw", { timers: clock });
+  const failed = [];
+  const ask = opts =>
+    api.ocs("GET", "/ocs/v2.php/apps/spreed/api/v4/room", opts).catch(e => failed.push(e.kind || e.name));
+  Array.from({ length: 3 }, () => ask({ background: true }));
+  const waits = ask({ background: true });
+  ask({ limit: 90000 });
+  await clock.advance(60000);
+  assert.deepEqual(failed, ["network", "network", "network"]);
+  assert.equal(api.open, 2, "the request that waited started, the long poll goes on");
+  await clock.advance(60000);
+  await waits;
+  assert.deepEqual([failed.length, api.open], [5, 0]);
+  const ctl = new AbortController();
+  const stopped = ask({ signal: ctl.signal });
+  ctl.abort();
+  await stopped;
+  assert.equal(failed.at(-1), "AbortError", "a stop by the caller is no network error");
+  assert.deepEqual(clock.pending(), []);
+});
+
+test("a background request keeps its connection until its body is there", async () => {
+  fakeTalk();
+  const bodies = [];
+  globalThis.fetch = async () =>
+    new Response(new ReadableStream({ start: c => bodies.push(c) }), { headers: { "Content-Type": "image/png" } });
+  const api = new TalkApi(SERVER, "me", "pw", { timers: clock });
+  const all = Array.from({ length: 4 }, () => api.fetchFile("/index.php/avatar/x/64", { background: true }));
+  await settle();
+  assert.equal(bodies.length, 3);
+  bodies[0].enqueue(new Uint8Array(2));
+  bodies[0].close();
+  await settle();
+  assert.equal(bodies.length, 4);
+  bodies.slice(1).forEach(c => c.close());
+  assert.equal((await Promise.all(all))[0].bytes.length, 2);
 });

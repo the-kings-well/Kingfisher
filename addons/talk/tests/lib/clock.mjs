@@ -55,7 +55,7 @@ export const clock = {
         timers.delete(id);
       }
       t.fn(...t.args);
-      await settle();
+      await settle(6); // a request with its answer takes some rounds
     }
     now = end;
   },

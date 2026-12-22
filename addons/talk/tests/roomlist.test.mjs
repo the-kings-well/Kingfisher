@@ -94,8 +94,12 @@ test("the list shows one-to-one rooms, the note to self and active rooms; a favo
       .sort(),
     ["New group", "Old friend"],
   );
+  assert.equal(talk.got("/participants").length, 0, "no participants before the list shows the row");
+  session.loadPeople("Gr0upNew1");
+  session.loadPeople("Gr0upNew1");
+  await settle(5);
   assert.equal(session.titleOf(session.rooms.get("Gr0upNew1")), "New group · 2 people", "from its participants");
-  assert.equal(talk.got("/participants").length, 1, "only the groups of the list");
+  assert.equal(talk.got("/participants").length, 1, "one time");
   await session.setFavorite("Gr0upNew1", true);
   assert.equal(session.rooms.get("Gr0upNew1").isFavorite, true);
   assert.equal(talk.sent("/favorite").length, 1);

@@ -83,14 +83,60 @@ test("Load older messages: 100 more each time, in order, up to the start", async
   assert.equal(more(), undefined);
 });
 
-test("a history changes the page once: one reset, no event for each message", async () => {
+test("Load older messages asks only for the older ones, and the messages in the view stay the same entries", async () => {
+  const { talk, main } = await team();
+  const before = main.entries.slice();
+  const first = ids(main)[0];
+  const from = talk.requests.length;
+  await Promise.all([main.loadMore(), main.loadMore()]);
+  const asked = talk.requests
+    .slice(from)
+    .filter(r => r.path.endsWith(`/chat/${TEAM}`) && r.query.lookIntoFuture === "0");
+  assert.deepEqual(
+    asked.map(r => r.query.lastKnownMessageId),
+    [String(first)],
+    "two clicks: one request",
+  );
+  assert.ok(
+    before.every((e, i) => main.entries[main.entries.length - before.length + i] === e),
+    "no new entries for the messages that were there",
+  );
+  assert.ok(main.message(449) && main.message(ids(main)[0]), "all of them can be answered");
+});
+
+test("the first open of a room loads only its history, not all old messages", async () => {
+  const { talk } = await team();
+  const news = talk.requests.filter(r => r.path.endsWith(`/chat/${TEAM}`) && r.query.lookIntoFuture === "1");
+  assert.ok(news.length > 0);
+  assert.deepEqual([...new Set(news.map(r => r.query.lastKnownMessageId))], ["450"]);
+});
+
+test("a history that did not load: the next open tries again", async () => {
+  const { talk, session, main } = await team();
+  let down = true;
+  talk.route("GET", /\/chat\/N0t3s123$/, () => (down ? ocs(503) : undefined));
+  talk.rooms.set("N0t3s123", room("N0t3s123", 2, "Notes", { lastMessage: { id: 5 }, _rev: 2 }));
+  talk.feed.N0t3s123 = [message(5, "note")];
+  session.rooms.set("N0t3s123", talk.rooms.get("N0t3s123"));
+  const conv = session.open("N0t3s123");
+  await conv.load();
+  assert.match(conv.entries.at(-1).text, /Could not load/);
+  down = false;
+  session.open("N0t3s123");
+  await conv.load();
+  assert.deepEqual(ids(conv), [5]);
+  assert.ok(main.loaded);
+});
+
+test("a history changes the page once: one event, no event for each message", async () => {
   const { session } = await team();
   const conv = session.open(TEAM);
   await conv.load();
   const events = [];
+  conv.on("older", entries => events.push(["older", entries.length]));
   ["reset", "add", "update", "remove"].forEach(type => conv.on(type, () => events.push([type, conv.entries.length])));
   await conv.loadMore();
-  assert.deepEqual(events, [["reset", conv.entries.length]]);
+  assert.deepEqual(events, [["older", 100]]);
   assert.ok(conv.entries.length >= 200);
 });
 

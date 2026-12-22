@@ -106,6 +106,37 @@ return rids.length >= 300 && rids.length === entries.length && {
     assert r["below"] < 10, r
 
 
+def test_load_older_messages_adds_them_above_and_the_view_stays(tb):
+    """The messages in the view do not move, and the first day and block of the old part go on from the new ones."""
+    open_chat(tb, "DmAlexx")
+    open_chat(tb, "GroupBig06")
+    r = tb.page(
+        APP,
+        VIEW
+        + """
+const s = d.scrollingElement;
+const conv = app.session.conversation('GroupBig06');
+const rids = () => [...d.querySelectorAll('#Chat [data-remote-id]')].map(e => e.dataset.remoteId);
+const frame = () => new Promise(r => w.requestAnimationFrame(r));
+while (rids().length < conv.entries.length) await frame();
+const before = rids();
+s.scrollTop = 0;
+await frame(); await frame();
+const mark = d.querySelector(`#Chat [data-remote-id="${before[12]}"]`);
+const top = mark.getBoundingClientRect().top;
+await conv.actionsFor(conv.entries[0]).find(a => a.kind === 'more').run();
+const first = Math.abs(mark.getBoundingClientRect().top - top);
+while (rids().length < conv.entries.length) await frame();
+await frame();
+const days = [...d.querySelectorAll('#Chat .nctalk-day')].map(e => e.textContent);
+return { before: before.length, after: rids().length, ordered: rids().join() === conv.entries.map(e => e.rid).join(),
+  same: d.contains(mark), first, moved: Math.abs(mark.getBoundingClientRect().top - top), days };""",
+    )
+    assert r["after"] > r["before"] >= 100 and r["ordered"] and r["same"], r
+    assert r["first"] < 2 and r["moved"] < 2, r
+    assert len(set(r["days"])) == len(r["days"]), r
+
+
 def test_hostile_chat_content_shows_as_text_and_runs_nothing(tb):
     """tests/hostile.json: script, event handlers, bad links, HTML in names and reactions, direction overrides."""
     with open(os.path.join(HOSTILE, "hostile.json"), encoding="utf-8") as f:

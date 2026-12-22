@@ -58,7 +58,7 @@ test("each call has its own session cookies; other requests send none", async ()
       statusText: "OK",
       headers: { get: () => null },
       setCookies: url.includes("/participants/active") ? [`nc_session_id=s${++n}; path=/`] : [],
-      json: async () => ({ ocs: { data: {} } }),
+      text: async () => JSON.stringify({ ocs: { data: {} } }),
     };
   };
   const c = client(sessionFetch);
