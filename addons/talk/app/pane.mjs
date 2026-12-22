@@ -15,6 +15,7 @@ import { paneRows } from "../core/talkPeople.mjs";
 import { isOneToOne, sameId } from "../core/talkSync.mjs";
 import { h } from "./dom.mjs";
 import { fillAvatar, initials, showPresence, whenNear } from "./avatar.mjs";
+import { setupSplitter } from "./splitter.mjs";
 
 const TICK_MS = 30 * 1000;
 const WIDTH_MIN = 150;
@@ -61,7 +62,16 @@ export class ParticipantsPane {
         menu.open(e, []);
       }
     });
-    this.#setupSplitter();
+    if (roomList.paneWidth) {
+      this.#setWidth(roomList.paneWidth);
+    }
+    setupSplitter({
+      splitter: els.splitter,
+      pane: els.pane,
+      side: -1,
+      setWidth: px => this.#setWidth(px),
+      onDone: width => (roomList.paneWidth = width),
+    });
   }
 
   /** Show the pane of a conversation (none for a one-to-one room). */
@@ -219,36 +229,5 @@ export class ParticipantsPane {
     const width = Math.round(Math.min(Math.max(px, WIDTH_MIN), max));
     document.body.style.setProperty("--pane-width", `${width}px`);
     return width;
-  }
-
-  #setupSplitter() {
-    const { splitter, pane } = this.#els;
-    if (this.#roomList.paneWidth) {
-      this.#setWidth(this.#roomList.paneWidth);
-    }
-    splitter.addEventListener("pointerdown", e => {
-      if (e.button !== 0) {
-        return;
-      }
-      e.preventDefault();
-      splitter.setPointerCapture(e.pointerId);
-      splitter.classList.add("dragging");
-      const start = e.clientX;
-      const from = pane.getBoundingClientRect().width;
-      let width = from;
-      const move = ev => (width = this.#setWidth(from - (ev.clientX - start)));
-      splitter.addEventListener("pointermove", move);
-      splitter.addEventListener(
-        "pointerup",
-        () => {
-          splitter.removeEventListener("pointermove", move);
-          splitter.classList.remove("dragging");
-          if (width !== from) {
-            this.#roomList.paneWidth = width;
-          }
-        },
-        { once: true },
-      );
-    });
   }
 }

@@ -6,6 +6,7 @@
  * can format it at once. FORMATS and shortcutOf() are the formats of the format row and their shortcuts.
  * The module has no DOM, so that the unit tests can run it without Thunderbird.
  */
+import { escapeRegExp } from "./talkUtil.mjs";
 
 const BLOCK = new Set(["div", "p", "blockquote", "ul", "ol", "li", "pre", "h1", "h2", "h3", "h4", "h5", "h6"]);
 const MARKS = { b: "**", strong: "**", i: "*", em: "*", s: "~~", strike: "~~", del: "~~" };
@@ -187,13 +188,11 @@ export function mentionNode(label) {
   return node("span", { class: "nctalk-box-mention", "data-mention": label, contenteditable: "false" }, [`@${label}`]);
 }
 
-const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 function inlineRegExp(labels) {
   const names = [...new Set(labels)]
     .filter(Boolean)
     .sort((a, b) => b.length - a.length)
-    .map(esc);
+    .map(escapeRegExp);
   const parts = [
     "`([^`\\n]+)`",
     "\\*\\*\\*(?![\\s*])(.+?)(?<![\\s*])\\*\\*\\*",

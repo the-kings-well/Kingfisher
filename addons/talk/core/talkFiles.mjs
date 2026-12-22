@@ -6,6 +6,7 @@
  */
 import { TalkError, davPath } from "./talkApi.mjs";
 import { MEDIA_MAX } from "./talkImages.mjs";
+import { trimSlashes } from "./talkUtil.mjs";
 
 export const ATTACH_MAX = 100 * 1024 * 1024;
 
@@ -124,7 +125,7 @@ export const pictureTypeOf = name => PICTURE_TYPES[name.split(".").pop().toLower
 
 /** The library folder of the setting, without slashes at the ends. "" when none is set. */
 export function libraryFolderOf(setting) {
-  const f = String(setting || "").replace(/^\/+|\/+$/g, "");
+  const f = trimSlashes(setting);
   if (f.split("/").some(s => s === "." || s === "..")) {
     throw new TalkError("config", 0, "Invalid GIF library folder.");
   }
@@ -159,7 +160,7 @@ export class FileService {
 
   /** WebDAV path of the attachment folder. Refuses Talk (or below it) and path tricks. */
   attachRoot() {
-    const folder = String(this.#attachmentFolder() || "Chat attachments").replace(/^\/+|\/+$/g, "");
+    const folder = trimSlashes(this.#attachmentFolder() || "Chat attachments");
     const segs = folder.split("/");
     if (!folder || segs.some(s => !s.trim() || s === "." || s === "..")) {
       throw new TalkError("config", 0, "The attachment folder setting is not valid.");

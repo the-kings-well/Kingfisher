@@ -9,10 +9,11 @@
  * and the app password, as notify_push wants them. Without notify_push on the server the add-on polls as before.
  * The platform gives the WebSocket (platform.webSockets) and the wake-up after a sleep (platform.onWake).
  */
+import { TOKEN_RE } from "./talkApi.mjs";
+
 const RETRY_MIN_MS = 5000;
 const RETRY_MAX_MS = 5 * 60 * 1000;
 const NUDGE_MS = 100; // pushes in a burst (a message and its notification update): one check
-const TOKEN_RE = /^[a-z0-9]{4,30}$/i;
 
 /** The notify_push websocket of the capabilities: only wss on the host and port of server (it gets the app password). */
 export function pushEndpoint(caps, server) {

@@ -25,8 +25,10 @@ import * as fmt from "./talkFormat.mjs";
 import { ATTACH_MAX, pictureTypeOf, safeFileName, sizeLabel } from "./talkFiles.mjs";
 import { MEDIA_MAX, imagesOf } from "./talkImages.mjs";
 import { editDraft, mentionText } from "./talkMentions.mjs";
+import { typeName } from "./talkJoin.mjs";
 import { messageTree, roomName } from "./talkMessageTree.mjs";
 import { isHidden, isOneToOne, isThreadReply, runPool, sameId, threadOf } from "./talkSync.mjs";
+import { bounded } from "./talkUtil.mjs";
 
 export const HISTORY_STEP = 100;
 export const HISTORY_MAX = 1000;
@@ -41,9 +43,6 @@ const UPLOADS = 3; // files of a send that upload at the same time
 let localIds = 0;
 
 const convKey = (token, threadId) => (threadId ? `${token}/${threadId}` : token);
-const typeName = type =>
-  ({ 1: "one-to-one", 2: "group", 3: "public", 4: "Talk updates", 5: "former one-to-one", 6: "note to self" })[type] ||
-  "conversation";
 
 /** The name of the author: "Name", "Name (guest)", "Name (federated)". */
 function aliasOf(m) {
@@ -67,15 +66,6 @@ export function editRefusal(e) {
     return "the text is too long.";
   }
   return reasons[e?.data?.error] || e?.message || "unknown error.";
-}
-
-/** Keep at most max entries in a map: the oldest go first. */
-function bounded(map, key, value, max) {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > max) {
-    map.delete(map.keys().next().value);
-  }
 }
 
 /** The picture of a file on its way (an entry of images), or null when it is no picture that the chat can show. */

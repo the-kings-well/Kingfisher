@@ -21,7 +21,6 @@ export function testPlatform() {
     setIdle: on => [...idleWatchers].forEach(fn => fn(on)),
     setTimeout: clock.setTimeout,
     clearTimeout: clock.clearTimeout,
-    notify() {},
     watchIdle(onChange) {
       idleWatchers.add(onChange);
       return { idle: false, stop: () => idleWatchers.delete(onChange) };

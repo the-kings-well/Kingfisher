@@ -832,8 +832,8 @@ export class TalkSession extends Emitter {
       signal,
       caps: caps?.capabilities?.user_status,
       myId,
-      accountId: "talk",
-      platform: { ...this.#platform, notify: () => this.emit("own-status") },
+      platform: this.#platform,
+      onChange: () => this.emit("own-status"),
       presence: () => !!this.#settings.get("reportPresence"),
       log,
     });

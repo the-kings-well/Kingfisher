@@ -45,9 +45,6 @@ export async function webPlatform({ browser, prefs, log }) {
     setTimeout: (fn, ms) => setTimeout(fn, ms),
     clearTimeout: id => clearTimeout(id),
 
-    /** The session gives its own events to the pages: nothing to send here. */
-    notify() {},
-
     /** The idle state of the computer: onChange(idle) at each change. */
     watchIdle(onChange) {
       const listener = state => onChange(state !== "active");

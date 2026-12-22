@@ -14,6 +14,7 @@ import { ConversationList } from "./list.mjs";
 import { PageMenu } from "./menu.mjs";
 import { ParticipantsPane } from "./pane.mjs";
 import { setupRecent } from "./recent.mjs";
+import { setupSplitter } from "./splitter.mjs";
 import { StatusButton } from "./status.mjs";
 
 const LIST_MIN = 125;
@@ -245,33 +246,16 @@ function setListWidth(px) {
   return width;
 }
 
-function setupSplitter() {
-  const splitter = $("listSplitter");
-  if (app.roomList.width) {
-    setListWidth(app.roomList.width);
-  }
-  splitter.addEventListener("pointerdown", e => {
-    if (e.button !== 0) {
-      return;
-    }
-    e.preventDefault();
-    splitter.setPointerCapture(e.pointerId);
-    splitter.classList.add("dragging");
-    const start = e.clientX;
-    const from = $("listPane").getBoundingClientRect().width;
-    let width = from;
-    const move = ev => (width = setListWidth(from + ev.clientX - start));
-    const up = () => {
-      splitter.removeEventListener("pointermove", move);
-      splitter.classList.remove("dragging");
-      if (width !== from) {
-        app.roomList.width = width;
-      }
-    };
-    splitter.addEventListener("pointermove", move);
-    splitter.addEventListener("pointerup", up, { once: true });
-  });
+if (app.roomList.width) {
+  setListWidth(app.roomList.width);
 }
+setupSplitter({
+  splitter: $("listSplitter"),
+  pane: $("listPane"),
+  side: 1,
+  setWidth: setListWidth,
+  onDone: width => (app.roomList.width = width),
+});
 
 // Escape that nothing else used closes the conversation; the focus goes to the list.
 document.addEventListener("keydown", e => {
@@ -290,7 +274,6 @@ $("listPane").addEventListener("contextmenu", e => {
     menu.open(e, []);
   }
 });
-setupSplitter();
 track(session.on("state", update));
 track(session.on("rooms", update));
 track(session.on("calls", () => list.update()));

@@ -13,6 +13,7 @@
  */
 import { ROOM_TYPE as T } from "./talkApi.mjs";
 import { roomName } from "./talkMessageTree.mjs";
+import { isOneToOne } from "./talkSync.mjs";
 
 export const SECTIONS = ["★ Favourites", "Direct messages", "Groups", "Other chats"];
 export const SORT_MODES = [
@@ -22,11 +23,10 @@ export const SORT_MODES = [
 ];
 const SORT_DEFAULT = { 1: "recent" };
 const ORDER_MAX = 500; // tokens for each section
-const DIRECT = new Set([T.ONE_TO_ONE, T.FORMER_ONE_TO_ONE, T.NOTE_TO_SELF]);
 
 /** The section of a room without its favourite mark: Direct messages (1) or Groups (2). */
 export function ownRank(room) {
-  return DIRECT.has(room?.type) ? 1 : 2;
+  return isOneToOne(room?.type) || room?.type === T.NOTE_TO_SELF ? 1 : 2;
 }
 
 /** The section of a room: 0 favourites, 1 direct messages, 2 groups. */

@@ -5,6 +5,7 @@
  * MentionService: the suggestions, one for each connection of an account (TalkSession.mentions).
  */
 import { TalkError } from "./talkApi.mjs";
+import { escapeRegExp } from "./talkUtil.mjs";
 
 export const MENTION_MAX = 8; // suggestions in the list
 const QUERY_MAX = 32;
@@ -42,13 +43,12 @@ export function mentionItem(x) {
  */
 export function mentionText(text, picked) {
   let out = String(text);
-  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const p of [...(picked || [])].sort((a, b) => b.label.length - a.label.length)) {
     if (!p?.label || !p.mentionId || p.mentionId.includes('"')) {
       continue;
     }
     const form = p.mentionId === "all" ? "@all" : `@"${p.mentionId}"`;
-    const re = new RegExp(`(^|\\s)@${esc(p.label)}(?=$|[\\s.,!?;:)])`, "gu");
+    const re = new RegExp(`(^|\\s)@${escapeRegExp(p.label)}(?=$|[\\s.,!?;:)])`, "gu");
     out = out.replace(re, (all, lead) => lead + form);
   }
   return out;

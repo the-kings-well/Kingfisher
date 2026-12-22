@@ -11,7 +11,7 @@
  *   device).
  * Logs never contain session ids, tickets or names.
  */
-import { ROOM_TYPE, TalkError, checkToken } from "./talkApi.mjs";
+import { ROOM_TYPE, TOKEN_RE, TalkError, checkToken } from "./talkApi.mjs";
 import { CALL_FLAGS } from "./talkCallEngine.mjs";
 import { iceServersOf, isSessionId, signalingFor, signalingModeOf } from "./talkCallSignaling.mjs";
 import { stripBidi } from "./talkFormat.mjs";
@@ -80,7 +80,7 @@ export function callNotifications(list) {
   const out = new Map();
   for (const n of Array.isArray(list) ? list : []) {
     const token = String(n?.object_id ?? "");
-    if (n?.app === "spreed" && n.object_type === "call" && /^[A-Za-z0-9]{4,64}$/.test(token)) {
+    if (n?.app === "spreed" && n.object_type === "call" && TOKEN_RE.test(token)) {
       out.set(token, Number(n.notification_id) || 0);
     }
   }

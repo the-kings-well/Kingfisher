@@ -9,6 +9,7 @@
  */
 import { EMOJI_FILE_RE, TalkError, davPath } from "./talkApi.mjs";
 import { MEDIA_MAX } from "./talkImages.mjs";
+import { escapeRegExp, trimSlashes } from "./talkUtil.mjs";
 
 const EMOJI_NAME_RE = /^[A-Za-z0-9_-]{2,32}$/;
 const NEW_NAME_RE = /^[a-z0-9_-]+$/;
@@ -90,8 +91,7 @@ export function toMessage(text, known, server) {
 
 /** A function that gives the text of a message from the server with ":name:" for each image of toMessage(). */
 export function messageReader(server) {
-  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const image = `!\\[(:[A-Za-z0-9_-]{2,32}:)\\]\\(${esc(server + PREVIEW_URL)}\\d+${esc(PREVIEW_ARGS)}\\)`;
+  const image = `!\\[(:[A-Za-z0-9_-]{2,32}:)\\]\\(${escapeRegExp(server + PREVIEW_URL)}\\d+${escapeRegExp(PREVIEW_ARGS)}\\)`;
   const re = new RegExp(image, "g");
   return text => (typeof text === "string" ? text.replace(re, "$1") : text);
 }
@@ -182,7 +182,7 @@ export class EmojiService {
 
   /** The custom emoji folder (absolute WebDAV path), or "" when none is set. */
   #root() {
-    const folder = String(this.#folder()).replace(/^\/+|\/+$/g, "");
+    const folder = trimSlashes(this.#folder());
     if (!folder || !this.#myId || folder.split("/").some(s => !s || s === "." || s === "..")) {
       return "";
     }

@@ -14,13 +14,12 @@
  * - message (room, m, extra): a new message that is not a hidden signal, each id one time.
  * - message-changed (token, parent): the new state of a message (edit, delete, reaction).
  * - participants (token, list): the people of a group room.
- * - more-messages (token): more new messages than one check loads.
- * - lobby-closed (token): the lobby of the room is closed to you (the first time).
  * - tick (): the start of each tick.
  * - error (e): an error that stops the connection.
  */
 import { ROOM_TYPE as T, TOKEN_RE, TalkError } from "./talkApi.mjs";
 import { HIDDEN_SYSTEM } from "./talkFormat.mjs";
+import { bounded } from "./talkUtil.mjs";
 
 const FULL_REFRESH_MS = 5 * 60 * 1000;
 // The partners' status in the room list (includeStatus) at most this often, as the Talk web client. With it, Talk
@@ -341,12 +340,6 @@ export class TalkSync {
     this.#tickTimer = this.#platform.setTimeout(() => this.#tick(), Math.max(0, startedAt + ms - Date.now()));
   }
 
-  /** No tick until tickNow() or schedule(). */
-  postpone() {
-    this.#platform.clearTimeout(this.#tickTimer);
-    this.#tickTimer = null;
-  }
-
   /**
    * A check now (a push): the room list, and the conversations of tokens also when the room list does not show
    * them as changed (Talk leaves it unchanged for reactions). all: every open conversation. During a tick, one more
@@ -619,9 +612,6 @@ export class TalkSync {
       if (msgs.length < PAGE) {
         break;
       }
-      if (page === MAX_PAGES - 1) {
-        await this.#emit("more-messages", room.token);
-      }
     }
     this.#fetched?.add(room.token);
   }
@@ -674,34 +664,26 @@ export class TalkSync {
     const now = Date.now();
     const queue = [...tokens].filter(t => this.#checkable(t, now));
     queue.sort((a, b) => first.has(b) - first.has(a));
-    let firstError = null;
-    const worker = async () => {
-      while (queue.length && !this.#stopped && !firstError) {
-        const token = queue.shift();
-        try {
-          await this.fetchNew(this.rooms.get(token), { timeout: 0 });
-        } catch (e) {
-          if (e instanceof TalkError && e.status === 412) {
-            // Talk answers 412 while the lobby of the room is closed to you. Try again in 5 minutes.
-            if (!this.#lobby.has(token)) {
-              this.#log.info(`catch-up ${token}: lobby closed (HTTP 412), next try in 5 min`);
-              this.#emit("lobby-closed", token);
-            }
-            this.#lobby.set(token, Date.now() + LOBBY_RETRY_MS);
-          } else if (e instanceof TalkError && e.kind === "client") {
-            this.#log.warn(`catch-up ${token}: HTTP ${e.status}`);
-          } else {
-            firstError = e;
-          }
+    const check = async token => {
+      try {
+        await this.fetchNew(this.rooms.get(token), { timeout: 0 });
+      } catch (e) {
+        if (!(e instanceof TalkError) || e.kind !== "client") {
+          throw e;
         }
+        if (e.status !== 412) {
+          this.#log.warn(`catch-up ${token}: HTTP ${e.status}`);
+          return;
+        }
+        // Talk answers 412 while the lobby of the room is closed to you. Try again in 5 minutes.
+        if (!this.#lobby.has(token)) {
+          this.#log.info(`catch-up ${token}: lobby closed (HTTP 412), next try in 5 min`);
+        }
+        this.#lobby.set(token, Date.now() + LOBBY_RETRY_MS);
       }
     };
-    const count = queue.length;
-    await Promise.all(Array.from({ length: Math.min(CATCHUP_PARALLEL, count) }, worker));
-    if (firstError) {
-      throw firstError;
-    }
-    return count;
+    await runPool(queue, CATCHUP_PARALLEL, check, () => this.#stopped);
+    return queue.length;
   }
 
   /** The conversation in use changed or was used again (active()): it gets the long poll. */
@@ -850,15 +832,8 @@ export class TalkSync {
     if (!Array.isArray(actors)) {
       return;
     }
-    const key = `${token}/${id}/${emoji}`;
-    this.#reactors.delete(key);
-    this.#reactors.set(
-      key,
-      actors.filter(a => a && typeof a === "object"),
-    );
-    if (this.#reactors.size > REACTORS_MAX) {
-      this.#reactors.delete(this.#reactors.keys().next().value);
-    }
+    const people = actors.filter(a => a && typeof a === "object");
+    bounded(this.#reactors, `${token}/${id}/${emoji}`, people, REACTORS_MAX);
   }
 
   /** The cached people who reacted to message id with emoji, if the cache has n of them. */

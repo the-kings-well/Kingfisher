@@ -11,6 +11,7 @@
  * GifService: one for each connection of an account (TalkSession.gifs).
  */
 import { TalkError } from "./talkApi.mjs";
+import { bounded } from "./talkUtil.mjs";
 
 /** The file name of a sent GIF in your attachment folder: the same GIF is the same file. */
 export const gifFileName = item => `giphy-${item.id.toLowerCase()}.gif`;
@@ -210,11 +211,7 @@ export class GifService {
       return hit.page;
     }
     const page = await load();
-    this.#cache.delete(key);
-    this.#cache.set(key, { at: Date.now(), page });
-    while (this.#cache.size > CACHE_MAX) {
-      this.#cache.delete(this.#cache.keys().next().value); // the oldest
-    }
+    bounded(this.#cache, key, { at: Date.now(), page }, CACHE_MAX);
     return page;
   }
 

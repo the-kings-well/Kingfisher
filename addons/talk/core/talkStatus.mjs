@@ -16,8 +16,6 @@
  */
 import { TalkError } from "./talkApi.mjs";
 
-export const OWN_STATUS_TOPIC = "nctalk-own-status"; // subject: null, data: the imAccount id
-
 /** The statuses that you can choose, in Nextcloud's order. Busy needs the capability supports_busy. */
 export const STATUS_TYPES = ["online", "away", "busy", "dnd", "invisible"];
 
@@ -151,7 +149,7 @@ export class StatusService {
   #signal;
   #caps;
   #myId;
-  #accountId;
+  #onChange;
   #platform;
   #presence;
   #log;
@@ -165,16 +163,16 @@ export class StatusService {
   #stopped = false;
 
   /**
-   * caps: the capability user_status (null: the app is off). accountId: the data of OWN_STATUS_TOPIC.
-   * platform: {setTimeout, clearTimeout, notify, watchIdle}. presence(): the account option "report presence".
+   * caps: the capability user_status (null: the app is off). onChange(): your status changed.
+   * platform: {setTimeout, clearTimeout, watchIdle}. presence(): the account option "report presence".
    * log: the Logger of the account (core/talkLog.mjs).
    */
-  constructor({ client, signal, caps, myId, accountId, platform, presence, log }) {
+  constructor({ client, signal, caps, myId, onChange, platform, presence, log }) {
     this.#client = client;
     this.#signal = signal;
     this.#caps = caps?.enabled ? caps : null;
     this.#myId = myId;
-    this.#accountId = accountId;
+    this.#onChange = onChange;
     this.#platform = platform;
     this.#presence = presence;
     this.#log = log;
@@ -262,7 +260,7 @@ export class StatusService {
   }
 
   #changed() {
-    this.#platform.notify(OWN_STATUS_TOPIC, this.#accountId);
+    this.#onChange();
   }
 
   /** Your status from the server. With a status that Nextcloud set by itself, also the saved one (Back to …). */
