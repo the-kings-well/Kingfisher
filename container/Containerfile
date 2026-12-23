@@ -2,7 +2,7 @@
 # fake server, e2e), gitleaks, Trivy and zizmor (security checks).
 # Targets: "ci" for CI and releases. "dev" adds the Claude CLI for local work (tools/dev.sh image).
 # Pins: the base image by digest, downloads by SHA-256, Python packages by hash (requirements.txt).
-FROM docker.io/library/node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS ci
+FROM docker.io/library/node:25-trixie-slim@sha256:aabbe39553d15ede8a97cc60c9e1a97034ff772afcf696ea42b94e7f5f2ec71b AS ci
 
 ARG TB_VERSION=162.0
 ARG TB_SHA256=aa0e884171621bd0ffc13d57214f41b51cf811ce412cadbc6b547dd0141872bf
