@@ -239,20 +239,7 @@ resolve(button?.classList.contains("has-badge") && badge ? badge.textContent : "
         self._pointer(path, selector, frame, [])
 
     def _pointer(self, path, selector, frame, then):
-        """Move the mouse onto the element, then do the pointer actions `then`."""
-        box = self.page(
-            path,
-            """
-const f = args[1] ? $(args[1]) : null;
-const d = f ? f.contentDocument : w.document;
-const el = await poll(() => d.querySelector(args[0]));
-el.scrollIntoView({ block: "nearest" });
-const r = el.getBoundingClientRect(), o = f ? f.getBoundingClientRect() : { x: 0, y: 0 };
-return { x: o.x + r.x + Math.min(r.width / 2, 40), y: o.y + r.y + r.height / 2 };
-""",
-            selector,
-            frame,
-        )
+        """Move the mouse onto the element when it is still, then do the pointer actions `then`."""
         origin = self.chrome(
             """
 const tab = tabOf(args[0]);
@@ -263,6 +250,30 @@ const r = tab.browser.getBoundingClientRect();
 resolve({ x: r.left, y: r.top });
 """,
             path,
+        )
+        box = self.page(
+            path,
+            """
+const f = args[1] ? $(args[1]) : null;
+let last = "";
+let same = 0;
+// New messages, pictures and a smooth scroll move the element: a click on its old place would miss it.
+const box = await poll(() => {
+  const el = (f ? f.contentDocument : w.document).querySelector(args[0]);
+  if (!el) return null;
+  el.scrollIntoView({ block: "nearest" });
+  const r = el.getBoundingClientRect(), o = f ? f.getBoundingClientRect() : { x: 0, y: 0 };
+  const now = { x: o.x + r.x + Math.min(r.width / 2, 40), y: o.y + r.y + r.height / 2 };
+  const key = `${now.x} ${now.y}`;
+  same = key === last ? same + 1 : 0;
+  last = key;
+  return same >= 3 && now;
+});
+if (!box) throw new Error(`not there, or it still moves: ${args[0]}`);
+return box;
+""",
+            selector,
+            frame,
         )
         x, y = int(origin["x"] + box["x"]), int(origin["y"] + box["y"])
         self.m.cmd("Marionette:SetContext", {"value": "chrome"})
