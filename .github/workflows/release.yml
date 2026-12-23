@@ -1,6 +1,6 @@
-# Releases one add-on. Trigger: the tag <addon>-v<version>, for example talk-v1.0.0.
-# Makes the GitHub release with the XPI, then publishes the update feeds again (feeds.yml).
-# Thunderbird reads the feed only when the repository is public.
+# Releases one add-on. Trigger: the tag <addon>-v<version>, for example talk-v2.0.0.
+# Makes a draft of the GitHub release with the XPI. The developer adds the signature (tools/sign-release.sh) and publishes
+# the release. Then website.yml updates the install page and the update feed.
 name: Release
 
 on:
@@ -59,16 +59,8 @@ jobs:
         if: github.event.repository.visibility != 'public'
         run: echo "::warning::The repository is private. The XPI has no build provenance."
 
-      - name: GitHub release
+      - name: Draft of the GitHub release
         run: |
           python3 -I tools/release.py notes "$ADDON" "$GITHUB_REF_NAME" > notes.md
-          gh release create "$GITHUB_REF_NAME" "addons/$ADDON/dist/kingfisher-$ADDON-$VERSION.xpi" \
+          gh release create "$GITHUB_REF_NAME" --draft "addons/$ADDON/dist/kingfisher-$ADDON-$VERSION.xpi" \
             --title "KingsWell Kingfisher $ADDON $VERSION" --notes-file notes.md
-
-  feeds:
-    needs: release
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/feeds.yml # zizmor: ignore[self-repository]

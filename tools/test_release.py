@@ -1,5 +1,9 @@
 """Unit tests for tools/release.py (no network)."""
 
+import io
+import json
+import re
+
 import pytest
 import release
 
@@ -32,7 +36,8 @@ DIGEST = "sha256:" + "a" * 64
 def rel(tag, immutable=True, assets=None, **extra):
     version = tag.rsplit("-v", 1)[-1]
     if assets is None:
-        assets = [{"name": f"kingfisher-talk-{version}.xpi", "digest": DIGEST}]
+        xpi = f"kingfisher-talk-{version}.xpi"
+        assets = [{"name": xpi, "digest": DIGEST}, {"name": f"{xpi}.asc", "digest": DIGEST}]
     return {"tag_name": tag, "immutable": immutable, "draft": False, "prerelease": False, "assets": assets, **extra}
 
 
@@ -40,7 +45,7 @@ def test_feed_has_the_immutable_releases_of_the_addon_only(monkeypatch):
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/Kingfisher")
     releases = [
         rel("talk-v1.0.2"),
-        rel("talk-v1.0.1", immutable=False),
+        rel("talk-v1.0.5", immutable=False),
         rel("talk-v1.0.3", draft=True),
         rel("talk-v1.0.4", prerelease=True),
         rel("talk-updates"),
@@ -65,3 +70,35 @@ def test_feed_stops_when_a_release_has_no_xpi_digest(monkeypatch):
 
 def test_feed_without_releases_is_empty():
     assert release.feed_for("talk", "talk@kingfisher", []) == {"addons": {"talk@kingfisher": {"updates": []}}}
+
+
+def test_feed_stops_when_a_release_has_no_signature(monkeypatch):
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/Kingfisher")
+    unsigned = rel("talk-v2.0.0", assets=[{"name": "kingfisher-talk-2.0.0.xpi", "digest": DIGEST}])
+    with pytest.raises(SystemExit, match="no signature"):
+        release.feed_for("talk", "talk@kingfisher", [unsigned])
+
+
+def make_site(tmp_path, monkeypatch, releases):
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/Kingfisher")
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(json.dumps(r) for r in releases)))
+    release.site(str(tmp_path))
+    feed = json.loads((tmp_path / "talk/updates.json").read_text())["addons"]["talk@kingfisher"]["updates"]
+    return feed, (tmp_path / "index.html").read_text()
+
+
+def test_site_offers_the_newest_version_of_the_feed(tmp_path, monkeypatch):
+    feed, page = make_site(tmp_path, monkeypatch, [rel("talk-v2.0.10"), rel("talk-v2.0.9")])
+    link = "https://github.com/owner/Kingfisher/releases/download/talk-v2.0.10/kingfisher-talk-2.0.10.xpi"
+    assert feed[-1]["update_link"] == link
+    assert f'href="{link}"' in page and f'href="{link}.asc"' in page
+    assert "a" * 64 in page and release.FINGERPRINT in page
+    assert "2.0.9" not in page and "not available" not in page and "<!--" not in page and "${" not in page
+    for name in re.findall(r'(?:src|href)="([\w.-]+)"', page):
+        assert (tmp_path / name).is_file(), name
+
+
+def test_site_without_a_release_has_no_download(tmp_path, monkeypatch):
+    feed, page = make_site(tmp_path, monkeypatch, [])
+    assert feed == [] and "not available" in page
+    assert '.xpi"' not in page and "gpg" not in page and "${" not in page

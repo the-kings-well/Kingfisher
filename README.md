@@ -21,6 +21,11 @@ KingsWell Kingfisher is a group of add-ons for Thunderbird. Each add-on connects
 | -------------------------------------------------- | --------------------------------------------- |
 | [KingsWell Kingfisher Talk](addons/talk/README.md) | Nextcloud Talk chats and calls in Thunderbird |
 
+## Install
+
+**[Download Kingfisher Talk](https://the-kings-well.github.io/Kingfisher/)**. The page shows the steps. Thunderbird then
+updates the add-on automatically.
+
 ## Why
 
 I use Nextcloud, and I already use Thunderbird. I do not like the available Nextcloud clients.
@@ -39,8 +44,7 @@ I value my time and yours; if I commit documentation to this repository know tha
 
 ## Docs
 
-- Install, set up and use: [Kingfisher Talk](addons/talk/README.md)
-- Status: the add-ons are not on addons.thunderbird.net (ATN) yet. See the [roadmap](addons/talk/README.md#roadmap).
+- Set up and use: [Kingfisher Talk](addons/talk/README.md)
 - Development setup and coding standards: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Developer topics: [branches and issues](docs/workflow.md), [architecture](docs/architecture.md), [tests](docs/testing.md), [security](docs/security.md),
   [releases](docs/release.md)

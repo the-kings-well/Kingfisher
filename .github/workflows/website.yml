@@ -1,11 +1,12 @@
-# Publishes the update feeds of all add-ons on GitHub Pages: <site>/<addon>/updates.json (tools/release.py feeds).
-# Runs after each release (release.yml), and by hand. Each run makes the feeds again from all releases.
-# Needs GitHub Pages with the source "GitHub Actions". Without it, the feeds are not published and the run shows a
-# warning.
-name: Update feeds
+# Publishes the website on GitHub Pages: the install page, and the update feeds of all add-ons
+# (<site>/<addon>/updates.json, tools/release.py site). Runs when a release is published, and by hand. Each run makes
+# the site again from all releases. It fails when a release has no signature of the developer.
+# Needs GitHub Pages with the source "GitHub Actions". Without it, the site is not published and the run shows a warning.
+name: Website and update feeds
 
 on:
-  workflow_call:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -33,14 +34,14 @@ jobs:
           if gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2> /dev/null | grep -qx workflow; then
             echo "on=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::GitHub Pages is off, or its source is not GitHub Actions. The update feeds are not published."
+            echo "::warning::GitHub Pages is off, or its source is not GitHub Actions. The website is not published."
           fi
 
-      - name: Feeds
-        if: steps.pages.outputs.on == 'true'
-        run: gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[]' | python3 -I tools/release.py feeds site
-
       - name: Site
+        if: steps.pages.outputs.on == 'true'
+        run: gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[]' | python3 -I tools/release.py site site
+
+      - name: Upload the site
         if: steps.pages.outputs.on == 'true'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

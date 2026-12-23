@@ -1,4 +1,4 @@
-"""The pictures for the ATN listing: a fake server with the data of a small office, and one PNG for each view.
+"""The pictures for the install page (website/): a fake server with the data of a small office, and one PNG for each view.
 
 Usage: python3 -I devtest/demo.py [--ref REF]
 

@@ -1,4 +1,4 @@
-"""The gate for addons-linter, the validator of addons.thunderbird.net (ATN).
+"""The gate for addons-linter: errors in the manifest, and unsafe code.
 
 The linter checks for Firefox. ACCEPTED has the findings that Thunderbird add-ons get for this reason. Each other
 error or warning fails the check. An accepted finding that no longer occurs also fails: remove it from the list.
@@ -21,7 +21,7 @@ ACCEPTED = {
         "MISSING_DATA_COLLECTION_PERMISSIONS",
         'The "data_collection_permissions" property',
         "manifest.json",
-    ): "A Firefox rule. ATN uses the permission sensitiveDataUpload and the privacy policy.",
+    ): "A Firefox rule. Thunderbird has the permission sensitiveDataUpload.",
     (
         "MANIFEST_OPTIONAL_PERMISSIONS",
         '/optional_permissions: Invalid optional_permissions "sensitiveDataUpload"',

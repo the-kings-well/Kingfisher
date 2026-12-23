@@ -16,7 +16,7 @@ to find new CVEs.
 | ESLint `no-unsanitized`                            | HTML from strings into the DOM                                                          |
 | Hostile content (`addons/talk/tests/hostile.json`) | Scripts, bad links, HTML and direction overrides in messages, names and reactions       |
 | Privacy (e2e `test_zz_…`)                          | Requests to a host other than the Talk server                                           |
-| addons-linter (`tools/addons_lint.py`)             | Findings of the ATN validator                                                           |
+| addons-linter (`tools/addons_lint.py`)             | Errors in the manifest and unsafe code in the XPI                                       |
 
 ## Exceptions
 

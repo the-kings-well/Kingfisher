@@ -10,7 +10,7 @@ GET /_test/log returns the request log (method, path, query, ms, request and ans
 the request log and the recorded mentions and edits (the e2e tests do it before each test). POST /_test/fail
 {"method", "path", "status", "count"} answers the next `count` requests of that method and path with the status. POST /_test/slow {"method", "path", "ms"}
 adds a wait to the requests of that method whose path starts with `path`, until the next reset.
---demo: the data of the pictures for the ATN listing (demo.py).
+--demo: the data of the pictures for the install page (demo.py).
 --bench: the fixed data of the benchmark and the parity check (bench.py, parity.py): the history has fixed times
 (before midnight of today, UTC), and "Bench Room" has 200 messages with quotes, code, reactions and a thread.
 Run: python3 -I devtest/mockserver.py [--delay-ms 120] [--bench | --demo]

@@ -3,7 +3,7 @@
 
 Usage: python3 build.py [--update-url URL] [--out DIR]   (or: make talk)
   --update-url  Thunderbird checks this URL for updates (updates.json). The releases on GitHub set it
-                (tools/release.py). A build for addons.thunderbird.net and a local build leave it out.
+                (tools/release.py). A local build leaves it out.
   --out         the folder for the XPI (default: dist)
 
 Organisations set the settings with Thunderbird's policies (background/settings.mjs).

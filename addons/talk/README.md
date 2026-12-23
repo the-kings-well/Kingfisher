@@ -41,7 +41,7 @@ flowchart LR
 The add-on connects only to your Nextcloud server. It connects to Google or GIPHY only after you enable them, and to
 the servers of a call only in a call. Only your Nextcloud server gets your app password.
 
-The [privacy policy](atn/privacy-policy.md) lists the data that each service gets and the data on your computer.
+The [privacy policy](PRIVACY.md) lists the data that each service gets and the data on your computer.
 
 ## Safety
 
@@ -51,34 +51,49 @@ The [privacy policy](atn/privacy-policy.md) lists the data that each service get
   folder and never uploads to `Talk/`. It never overwrites a file.
 - **Calls:** Closing the call window leaves the call.
 
-## Roadmap
-
-The goal is a listing on addons.thunderbird.net (ATN). Until then, the GitHub releases are the distribution channel.
-
 ## Risk
 
-An update of Thunderbird or of its APIs can break the add-on.
+An update of Thunderbird or of its APIs can break the add-on. Calls and the hidden address toolbar use Experiments: code that
+works with Thunderbird internals. Thunderbird can block Experiments in its monthly versions in the future. Thunderbird ESR
+is the safest choice.
 
 ## Install
 
-1. Download the XPI file of the add-on from the GitHub release `talk-v<version>`.
-2. In Thunderbird, open **Add-ons and Themes**.
-3. Click the gear icon and select **Install Add-on From File**.
-4. Select the XPI file.
+**[Open the install page](https://the-kings-well.github.io/Kingfisher/)** and download the add-on. Then:
 
-Thunderbird installs new releases automatically from the update feed of the add-on.
+1. In Thunderbird, open **Add-ons and Themes**.
+2. Click the gear icon and select **Install Add-on From File**.
+3. Select the XPI file.
+
+Thunderbird shows a warning about full access to your computer. It shows this text for each add-on that uses an
+Experiment. See [what the Experiments do](../../docs/architecture.md#experiments).
+
+Thunderbird installs new versions automatically.
 
 ### Check a download (optional)
 
-Each release has a build provenance from GitHub. It shows that the release workflow made the XPI from the tagged
-commit of this repository. To check it, use the [GitHub CLI](https://cli.github.com/):
+The developer signs each version with an OpenPGP key. Download the XPI file and its signature (`.xpi.asc`) from the
+[release](https://github.com/the-kings-well/Kingfisher/releases), and the public key [KEYS.asc](../../KEYS.asc). Then:
 
 ```sh
-gh attestation verify kingfisher-talk-1.0.2.xpi --repo the-kings-well/Kingfisher
+gpg --import KEYS.asc
+gpg --verify kingfisher-talk-2.0.0.xpi.asc kingfisher-talk-2.0.0.xpi
 ```
 
-The builds are reproducible: you can build the XPI of a release again and compare it. See
-[Reproducible builds](../../docs/release.md#reproducible-builds).
+The result must be "Good signature", with this fingerprint:
+
+```text
+D4B4 272B C5D5 4B4F EA57  1B5F CC64 2647 EFE6 FC93
+```
+
+`gpg` also tells you that the key is not certified. This means only that you did not mark the key as trusted.
+
+You can also check that GitHub made the file from this repository, with the [GitHub CLI](https://cli.github.com/), or
+[build the file again](../../docs/release.md#reproducible-builds) and compare it:
+
+```sh
+gh attestation verify kingfisher-talk-2.0.0.xpi --repo the-kings-well/Kingfisher
+```
 
 ## Set up
 
@@ -88,16 +103,6 @@ The builds are reproducible: you can build the XPI of a release again and compar
 3. Type the server address (`https://…`), your login name and the app password.
 4. Click **Connect** and allow the access to your server.
 5. Click the Kingfisher button in the Spaces toolbar.
-
-### Update from version 1
-
-Version 1 used a chat account in the Thunderbird Chat tab. Version 2 cannot read its login.
-
-1. Set up the add-on again, as above.
-2. Open **Account Settings** and select the old account. Its name starts with `prpl-nctalk`.
-3. Click **Delete**. This also deletes its app password from Thunderbird.
-
-Deleting the account does not change your chats on the server.
 
 ## Settings for an organisation
 

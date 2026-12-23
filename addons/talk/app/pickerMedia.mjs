@@ -36,7 +36,7 @@ function recentFirst(items, idOf) {
 
 /**
  * Ask Thunderbird for the permissions of an outside service (in the click: a user action): its hosts, and
- * sensitiveDataUpload, which ATN requires for a service that the user did not set up. True when the add-on has them.
+ * sensitiveDataUpload, for a service that the user did not set up. True when the add-on has them.
  */
 function askHosts(origins) {
   return browser.permissions.request({ origins, permissions: ["sensitiveDataUpload"] }).catch(() => false);
