@@ -26,3 +26,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # The image stays on a long-term support (LTS) version of Node. Change to a new major version by hand.
+    ignore:
+      - dependency-name: "*node"
+        update-types: ["version-update:semver-major"]
