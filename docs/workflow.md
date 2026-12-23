@@ -12,7 +12,7 @@ flowchart LR
   issue["Issue #12"] --> branch["Branch<br>fix/12-thread-sender"]
   branch --> pr["Pull request<br>Closes #12"]
   pr --> ci["CI"]
-  ci --> main["Squash merge<br>into main"]
+  ci --> main["Merge<br>into main"]
   main --> closed["GitHub closes<br>issue #12"]
 ```
 
@@ -20,8 +20,17 @@ flowchart LR
 2. Make a branch from `main`: `<type>/<issue>-<short-name>`, for example `fix/12-thread-sender`. The types are the
    types of Conventional Commits. Without an issue, leave out the number.
 3. Open a pull request. Its title is a Conventional Commit. Write `Closes #<issue>` in its text.
-4. When CI passes, merge with "Squash and merge". The title becomes the commit on `main` and, for `feat`, `fix` and
-   `perf`, a line in the release notes. So a pull request has one purpose.
+4. When CI passes, merge the pull request. Each commit on `main` has a signature:
+
+   | Method                | Use it for                                 | Signature on `main`             |
+   | --------------------- | ------------------------------------------ | ------------------------------- |
+   | Create a merge commit | Several commits that each make sense alone | Yours, on each commit           |
+   | Squash and merge      | One change, or commits that fix each other | GitHub signs the one new commit |
+
+   Do not use "Rebase and merge": GitHub makes new commits without a signature.
+
+The `feat`, `fix` and `perf` commits on `main` are the lines of the release notes. So a pull request has one purpose, and
+its title and its commits are Conventional Commits. CI checks them.
 
 ## Milestones
 
@@ -40,7 +49,7 @@ when a released version needs a fix and `main` has changes that must not go out 
 
 | Setting                                      | Value                                                                                                                      |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| General → Pull Requests                      | Only "Allow squash merging", with the default message "Pull request title"                                                 |
+| General → Pull Requests                      | "Allow merge commits" and "Allow squash merging" (default message: "Pull request title"). "Allow rebase merging" is off    |
 | General → Automatically delete head branches | On                                                                                                                         |
 | Rules → Rulesets, for `main` and `release/*` | Require a pull request (0 approvals), the checks `check` and `title`, and signed commits. Block force pushes and deletions |
 

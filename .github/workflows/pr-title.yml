@@ -1,4 +1,5 @@
-# The title of a pull request becomes the commit on main (squash merge). A new title starts only this check.
+# The title and the commits of a pull request are Conventional Commits: with a squash merge the title becomes the commit
+# on main, with a merge commit the commits do. A new title starts only this check.
 name: Pull request
 
 on:
@@ -15,9 +16,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Conventional Commit
+      - name: Conventional Commits
         env:
           TITLE: ${{ github.event.pull_request.title }}
-        run: tools/check-title.sh "$TITLE"
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: |
+          tools/check-title.sh "$TITLE"
+          git log --no-merges --format=%s "$RANGE" | while IFS= read -r subject; do
+            tools/check-title.sh "$subject"
+          done
