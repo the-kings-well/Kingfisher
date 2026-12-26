@@ -1,12 +1,11 @@
 # Publishes the website on GitHub Pages: the install page, and the update feeds of all add-ons
-# (<site>/<addon>/updates.json, tools/release.py site). Runs when a release is published, and by hand. Each run makes
-# the site again from all releases. It fails when a release has no signature of the developer.
+# (<site>/<addon>/updates.json, tools/release.py site). Runs after a release (release.yml), and by hand. Each run makes
+# the site again from all releases. It fails when a release has no signature.
 # Needs GitHub Pages with the source "GitHub Actions". Without it, the site is not published and the run shows a warning.
 name: Website and update feeds
 
 on:
-  release:
-    types: [published]
+  workflow_call:
   workflow_dispatch:
 
 permissions:

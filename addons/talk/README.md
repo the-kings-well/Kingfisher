@@ -72,7 +72,7 @@ Thunderbird installs new versions automatically.
 
 ### Check a download (optional)
 
-The developer signs each version with an OpenPGP key. Download the XPI file and its signature (`.xpi.asc`) from the
+Each version has an OpenPGP signature of the release key. Download the XPI file and its signature (`.xpi.asc`) from the
 [release](https://github.com/the-kings-well/Kingfisher/releases), and the public key [KEYS.asc](../../KEYS.asc). Then:
 
 ```sh

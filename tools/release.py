@@ -11,7 +11,7 @@ Environment: GITHUB_REPOSITORY (owner/repo, set by GitHub Actions).
 
 The XPI of each version is in the release "<addon>-v<version>". The update feeds are on GitHub Pages. Each run makes
 them again from all releases. A feed contains only immutable releases: their files cannot change after they are
-published. Each release must have the signature of the developer (<xpi>.asc, tools/sign-release.sh). Thunderbird
+published. Each release must have a signature (<xpi>.asc, tools/sign-release.sh). Thunderbird
 can read the feeds and the XPI files only when the repo is public.
 """
 
