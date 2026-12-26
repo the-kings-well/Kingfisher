@@ -953,6 +953,25 @@ test("media server: publish to the own session, request the offers of people wit
   engine.stop();
 });
 
+test("media server: a person who joins later gets the state of the camera on the data channel, more than once", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sig = new FakeSignaling(true);
+  const engine = engineWith(sig, 7);
+  engine.start();
+  const people = (...ids) => sig.handlers.participants([ME, ...ids].map(sessionId => ({ sessionId, inCall: 7 })));
+  people();
+  const got = [];
+  engine.peers.get("self").channel = { readyState: "open", send: s => got.push(JSON.parse(s).type), close() {} };
+  const count = () => got.filter(x => x === "videoOn").length;
+  people(BOB);
+  t.mock.timers.tick(1000);
+  assert.equal(count(), 2, "at once, and again while the connection starts");
+  people();
+  t.mock.timers.tick(30000);
+  assert.equal(count(), 2, "not after the person left");
+  engine.stop();
+});
+
 // --- the call window layout: grid, stage and rail
 
 test("grid: the tiles fill the area at 16:9", () => {

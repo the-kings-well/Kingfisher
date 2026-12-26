@@ -621,13 +621,24 @@ export class CallEngine {
     this.signaling.send(id, { type: "nickChanged", roomType: "video", payload: { name: this.nick } });
   }
 
+  /**
+   * The own state for a new person in a call with a media server, again while their connection starts. On both ways: the
+   * web client reads the signaling, the Android app only the data channel (the media server sends it to everyone).
+   */
   _sendStateRepeated(id) {
-    this._sendStateTo(id);
+    const send = () => {
+      this._sendStateTo(id);
+      const self = this.peers.get("self");
+      if (self) {
+        this._sendStateOn(self);
+      }
+    };
+    send();
     for (const ms of STATE_REPEAT_MS) {
       const timer = setTimeout(() => {
         this._repeats.delete(timer);
         if (this.people.has(id)) {
-          this._sendStateTo(id);
+          send();
         }
       }, ms);
       this._repeats.add(timer);
