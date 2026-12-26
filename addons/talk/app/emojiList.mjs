@@ -1,5 +1,5 @@
 /*
- * The emoji list, as in Teams: all emoji in one list that scrolls (recent, the custom emoji, then every category),
+ * The emoji list: all emoji in one list that scrolls (recent, the custom emoji, then every category),
  * a category bar that follows the scrolling, and search. Used by the emoji picker of the input card (the page,
  * app/picker.mjs) and by "More reactions" of the hover bar (the view of the messages, app/hoverbar.mjs).
  *

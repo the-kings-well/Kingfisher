@@ -146,10 +146,10 @@ export class TalkSync {
 
   /**
    * store: {load(), save(text)}, the saved state of the account. platform: {setTimeout, clearTimeout}.
-   * log: the Logger of the account (core/talkLog.mjs). pollSeconds(): the account option. participantStatus(): true to ask for the
-   * status of the participants. active(): the token of the conversation in use, or null (it gets the long poll).
-   * inUse(token): true for the conversation that you opened last (its requests do not wait behind background work).
-   * openTokens(): the tokens of the open conversations with history (the catch-up checks them).
+   * log: the Logger of the account (core/talkLog.mjs). pollSeconds(): the account option. participantStatus(): true to
+   * ask for the status of the participants. active(): the token of the conversation in use, or null (it gets the long
+   * poll). inUse(token): true for the conversation that you opened last (its requests do not wait behind background
+   * work). openTokens(): the tokens of the open conversations with history (the catch-up checks them).
    * pushConnected(): true while the server sends pushes. fetchPushed(token): false when a push of the room needs only
    * the room list (no conversation shows the room).
    */

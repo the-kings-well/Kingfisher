@@ -1,8 +1,9 @@
 /*
- * Custom emoji (as in Teams): images in a shared folder of the user's Nextcloud files (account option
+ * Custom emoji: images in a shared folder of the user's Nextcloud files (account option
  * "emojiFolder"). All users who can write the folder can add emoji.
- * Talk has no custom emoji. In Kingfisher the text is ":name:". A message goes to the server with a Markdown image, which
- * Talk's web interface shows: see toMessage(). Nextcloud accepts only one standard emoji as a reaction: see toReaction().
+ * Talk has no custom emoji. In Kingfisher the text is ":name:". A message goes to the server with a Markdown image,
+ * which Talk's web interface shows: see toMessage(). Nextcloud accepts only one standard emoji as a reaction: see
+ * toReaction().
  *   <folder>/<name>.<png|gif|webp|jpg>   the image
  *   <folder>/<name>.json                 {name, addedBy, addedAt}: who added it (only they get "Delete")
  * EmojiService: one for each connection of an account (TalkSession.emoji).
@@ -205,8 +206,8 @@ export class EmojiService {
   }
 
   /**
-   * name -> {name, file, etag, id, size}. Cached for 2 minutes, also a missing folder (no request for each message or each
-   * open of the picker). No folder set: an empty list and no request.
+   * name -> {name, file, etag, id, size}. Cached for 2 minutes, also a missing folder (no request for each message or
+   * each open of the picker). No folder set: an empty list and no request.
    */
   async list(force = false) {
     const root = this.#root();

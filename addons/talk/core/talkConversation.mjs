@@ -14,9 +14,9 @@
  *   a sticker on its way has its picture (images, shown from the local copy).
  * - The start mark: a line with rid "nctalk-start" (msgstyle/main.css shows the Kingfisher on it).
  *
- * Events (on(type, fn)): reset (), older (entries: they go above the others), add (entry), update (entry), remove (rid), ticks (), title (), reply (), edit (),
- * unseen () (the count of new messages that the page did not show yet changed).
- * Nothing here logs message text or file names.
+ * Events (on(type, fn)): reset (), older (entries: they go above the others), add (entry), update (entry), remove
+ * (rid), ticks (), title (), reply (), edit (), unseen () (the count of new
+ * messages that the page did not show yet changed). Nothing here logs message text or file names.
  */
 import { fromReaction, fromReactions } from "./talkCustomEmoji.mjs";
 import { ROOM_TYPE as T, TOKEN_RE, randomReferenceId } from "./talkApi.mjs";

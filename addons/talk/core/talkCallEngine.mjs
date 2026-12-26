@@ -8,8 +8,9 @@
  * - Only people in the call get a connection: the call window shows everyone who gets your audio and video.
  * - Every connection has an audio and a video transceiver, also without a camera: the camera goes on and off with
  *   replaceTrack, without a new offer. A stopped camera is really off (its light too).
- * - Screen shares (roomType "screen") have their own connections, which carry only the picture of the screen. The sharer
- *   offers its screen to each person in the call; with a media server: once up, then the server offers it to each person.
+ * - Screen shares (roomType "screen") have their own connections, which carry only the picture of the screen. The
+ *   sharer offers its screen to each person in the call; with a media server: once up, then the server offers it to
+ *   each person.
  * Events: streams() changed ("streams"), a person's state ("peer"), speaking ("speaking"), mute from a moderator
  * ("forceMute"), the call ended ("ended"). Logs never contain SDP, candidates or session ids.
  */
@@ -682,8 +683,8 @@ export class CallEngine {
   }
 
   /**
-   * The own state for a new person in a call with a media server, again while their connection starts. On both ways: the
-   * web client reads the signaling, the Android app only the data channel (the media server sends it to everyone).
+   * The own state for a new person in a call with a media server, again while their connection starts. On both ways:
+   * the web client reads the signaling, the Android app only the data channel (the media server sends it to everyone).
    */
   _sendStateRepeated(id) {
     const send = () => {

@@ -25,8 +25,8 @@ pytest addons/talk/devtest/e2e
 `make check` also runs these tests. They write the organisation settings to
 `/opt/thunderbird/distribution/policies.json`, so they run only in the dev container.
 
-The container has the release version and the ESR of Thunderbird. `make check` runs the tests with both. To run them with
-the ESR:
+The container has the release version and the ESR of Thunderbird. `make check` runs the tests with both. To run them
+with the ESR:
 
 ```sh
 TB_DIR=/opt/thunderbird-esr pytest addons/talk/devtest/e2e

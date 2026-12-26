@@ -1,5 +1,5 @@
 /*
- * Mentions (@name), as in Teams: type @ in the input box and pick a person (or everyone) from the list
+ * Mentions (@name): type @ in the input box and pick a person (or everyone) from the list
  * (app/mentions.mjs). The input box shows "@Name". The message goes out with Talk's form @"id": the server makes a
  * mention of it ({mention-user1}: the person gets a notification, all Talk apps show the name).
  * MentionService: the suggestions, one for each connection of an account (TalkSession.mentions).

@@ -5,8 +5,8 @@
  * find the conversations, and checks them at once (onNews: TalkSync.tickNow) instead of at the next poll tick.
  * PushService: one for each connection of an account (TalkSession.push).
  *
- * The websocket goes only to the server of the account (same host and port, wss). Its first two messages are the login name
- * and the app password, as notify_push wants them. Without notify_push on the server the add-on polls as before.
+ * The websocket goes only to the server of the account (same host and port, wss). Its first two messages are the login
+ * name and the app password, as notify_push wants them. Without notify_push on the server the add-on polls as before.
  * The platform gives the WebSocket (platform.webSockets) and the wake-up after a sleep (platform.onWake).
  */
 import { TOKEN_RE } from "./talkApi.mjs";

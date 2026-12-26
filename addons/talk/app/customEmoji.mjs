@@ -48,7 +48,7 @@ export function setEmojiFace(el, session, emoji) {
 
 /**
  * Replace the known ":name:" in the text of a message (an element .text) with the images. Not inside code or links.
- * A message of only emoji (up to 5) shows them large, as in Teams. Loads the list one time when it is not there.
+ * A message of only emoji (up to 5) shows them large. Loads the list one time when it is not there.
  */
 export function renderCustomEmoji(text, session, retry = true) {
   if (!session?.emoji?.available()) {

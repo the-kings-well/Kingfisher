@@ -1,5 +1,5 @@
 /*
- * The input card of the Talk page, as in Teams: the reply or edit banner, the format row, the input box
+ * The input card of the Talk page: the reply or edit banner, the format row, the input box
  * (app/richbox.mjs) with the @ list (app/mentions.mjs), the files as chips, and the tools (Format, Emoji, GIFs,
  * Stickers, Attach files, Send). Files come from the file picker, a paste or a drop on the card or the messages;
  * GIFs and stickers come from the picker (app/picker.mjs). Send sends them with the text as the caption. Each
@@ -78,8 +78,8 @@ export class Composer {
 
   /**
    * root: #composer. els: {banner, format, input, chips, formatButton, emojiButton, gifButton, stickerButton,
-   * attachButton, sendButton, picker, mentionList}. confirm(title, body): Promise<boolean>. askLink(text): Promise of an address. menu: the page menu.
-   * onScrollKey(key): scroll the messages.
+   * attachButton, sendButton, picker, mentionList}. confirm(title, body): Promise<boolean>. askLink(text): Promise of
+   * an address. menu: the page menu. onScrollKey(key): scroll the messages.
    */
   constructor({ root, els, session, confirm, askLink, menu, onScrollKey }) {
     this.#root = root;
@@ -121,7 +121,7 @@ export class Composer {
       insert: text => this.#box.insertText(text),
       attach: (conv, att) => this.attach(conv, att),
     });
-    // As in Teams, the emoji button opens the picker on All (emoji, GIFs and stickers).
+    // The emoji button opens the picker on All (emoji, GIFs and stickers).
     for (const [button, mode] of [
       [els.emojiButton, "all"],
       [els.gifButton, "gifs"],
@@ -449,7 +449,7 @@ export class Composer {
   }
 
   /**
-   * One chip: a file (name and size), or a picture (the picture itself, as in Teams). A picture from the picker
+   * One chip: a file (name and size), or a picture (the picture itself). A picture from the picker
    * shows its upload and a failed upload.
    */
   #chip(st, f) {

@@ -628,7 +628,7 @@ body {
   opacity: 0.2;
 }
 
-/* Outline icons, as in Teams: drawn in the text colour (a mask of app/icons/*.svg). */
+/* Outline icons, drawn in the text colour (a mask of app/icons/*.svg). */
 .nctalk-icon {
   display: block;
   width: 20px;
@@ -1268,7 +1268,7 @@ body {
   font: inherit;
 }
 
-/* The emoji, GIF and sticker picker (app/picker.mjs), laid out as in Teams: underlined tabs, a filled search box,
+/* The emoji, GIF and sticker picker (app/picker.mjs): underlined tabs, a filled search box,
    rows with "See all" on the All tab, square tiles, a bottom bar with the credits. A panel as Thunderbird's. */
 #nctalk-emoji-panel {
   --nctalk-accent: var(--card-accent);

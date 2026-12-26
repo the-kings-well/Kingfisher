@@ -1,5 +1,5 @@
 /*
- * The hover bar of the messages (as in Teams): quick reactions, More reactions, Reply, Open thread and More
+ * The hover bar of the messages: quick reactions, More reactions, Reply, Open thread and More
  * options, above the message under the mouse. Its popovers (More reactions, More options) and the card of the
  * people who reacted (above a reaction pill) are HTML in the view of the messages, next to the bar. Esc, a click
  * outside or a scroll closes a popover. Each action uses the message of the bar and the conversation of the view.
@@ -69,7 +69,7 @@ const SVG = "http://www.w3.org/2000/svg";
 // Outline icons of the hover bar, in the style of app/icons/*.svg (20 x 20, line 1.4, round ends). Paths with fill
 // are dots.
 const ICONS = {
-  // Smiley with a small plus (Teams' "More reactions")
+  // Smiley with a small plus ("More reactions")
   react: [
     "M15.6 9.2A7 7 0 1 1 10.8 4.1",
     ["c", 6.6, 9, 1],
