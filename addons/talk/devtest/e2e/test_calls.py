@@ -12,7 +12,7 @@ import os
 import time
 
 import pytest
-from common import open_chat
+from common import ESCAPE, open_chat
 from conftest import E2E
 from lab import ADDON, poll
 from space import APP
@@ -296,6 +296,80 @@ resolve(true);
         " last = w.innerWidth * w.innerHeight; return same; });"
         " await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));",
     )
+
+
+def in_window(tb, page, *actions):
+    """Real mouse and key input (WebDriver actions) in the popup window of the page."""
+    m = tb.m
+    m.cmd("Marionette:SetContext", {"value": "chrome"})
+    main = m.cmd("WebDriver:GetWindowHandle")["value"]
+    try:
+        for handle in m.cmd("WebDriver:GetWindowHandles"):
+            m.cmd("WebDriver:SwitchToWindow", {"handle": handle})
+            box = m.js(
+                """
+const b = document.getElementById("requestFrame");
+if (!b?.currentURI?.spec.includes(args[0])) { resolve(null); return; }
+window.focus();
+b.focus();
+const r = b.getBoundingClientRect();
+resolve({ x: r.left, y: r.top });
+""",
+                page,
+            )
+            if box:
+                break
+        else:
+            raise AssertionError(f"no window {page}")
+        for action in actions:
+            if isinstance(action, str):
+                keys = [{"type": "keyDown", "value": action}, {"type": "keyUp", "value": action}]
+                m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "kb", "actions": keys}]})
+            else:
+                x, y = int(box["x"] + action[0]), int(box["y"] + action[1])
+                move = {"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}
+                click = [move, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]
+                mouse = {"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": click}
+                m.cmd("WebDriver:PerformActions", {"actions": [mouse]})
+            m.cmd("WebDriver:ReleaseActions", {})
+    finally:
+        m.cmd("WebDriver:SwitchToWindow", {"handle": main})
+
+
+PANEL = """
+const p = $("#device-panel").getBoundingClientRect(), b = $("#devices").getBoundingClientRect();
+const mid = r => r.left + r.width / 2;
+return { open: p.width > 0, off: Math.round(Math.abs(mid(p) - mid(b))), above: p.bottom <= b.top,
+  inside: p.left >= 0 && p.top >= 0 && p.right <= w.innerWidth, gear: [mid(b), b.top + b.height / 2],
+  panel: [p.left + 4, p.top + 4] };
+"""
+
+
+def test_the_device_panel_opens_above_its_button_and_closes(tb, no_calls):
+    mine = start_call(tb)
+    assert tb.wait(mine, "return w.nctalkCallState?.()?.joined && w.nctalkCallState().tiles;")
+    shut = "return $('#device-panel').getBoundingClientRect().width === 0;"
+    shown = "return $('#device-panel').getBoundingClientRect().width > 0 && !!$('#video-input input');"
+
+    def gear():
+        in_window(tb, mine, tb.page(mine, PANEL)["gear"])
+
+    resize(tb, mine, 900, 600)
+    for close in ("outside", ESCAPE, "gear"):
+        gear()
+        assert tb.wait(mine, shown), close
+        p = tb.page(mine, PANEL)
+        assert p["above"] and p["inside"] and p["off"] <= 1, p
+        in_window(tb, mine, p["panel"])
+        assert tb.page(mine, PANEL)["open"], "a click in the panel keeps it open"
+        in_window(tb, mine, {"outside": [20, 60], "gear": p["gear"]}.get(close, close))
+        assert tb.wait(mine, shut), close
+    assert tb.page(mine, STATE)["joined"], "the call goes on"
+    resize(tb, mine, 320, 500)
+    gear()
+    assert tb.wait(mine, shown)
+    p = tb.page(mine, PANEL)
+    assert p["above"] and p["inside"], p
 
 
 def test_the_tiles_keep_16_9_in_a_small_window(tb, no_calls):
