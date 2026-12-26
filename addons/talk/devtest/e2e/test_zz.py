@@ -10,6 +10,7 @@ from common import expected_badge
 from conftest import PROFILE, SERVER
 from lab import ADDON_ID, RUN, contacted_hosts, poll
 from space import APP, OPTIONS
+from test_calls import in_call, my_window, start_call
 
 UPDATES = os.path.join(RUN, "updates")  # the fake server serves it at /_test/updates/
 
@@ -39,6 +40,14 @@ def test_z_after_a_restart_the_add_on_connects_again(tb):
     assert tb.wait(APP, "return w.document.body.dataset.state === 'connected';")
     other = {h: n for h, n in contacted_hosts(tb.m).items() if h != SERVER}
     assert other == {}, f"requests to other hosts: {other}"
+
+
+def test_z_quitting_leaves_the_call(tb):
+    start_call(tb)
+    assert tb.wait(my_window(tb), "return w.nctalkCallState?.()?.joined;")
+    assert in_call(tb) == {"me": 7}
+    tb.restart()
+    assert in_call(tb) == {}
 
 
 def test_zz_an_update_installs_a_newer_version(tb):

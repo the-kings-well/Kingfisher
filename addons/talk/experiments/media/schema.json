@@ -28,6 +28,20 @@
             "type": "string"
           }
         ]
+      },
+      {
+        "name": "untilQuit",
+        "type": "function",
+        "async": true,
+        "description": "Resolves when Thunderbird quits. Thunderbird then waits for quitReady(), for at most 3 seconds.",
+        "parameters": []
+      },
+      {
+        "name": "quitReady",
+        "type": "function",
+        "async": true,
+        "description": "The page left the call: Thunderbird can quit.",
+        "parameters": []
       }
     ]
   }

@@ -501,10 +501,18 @@ async function deviceCheck() {
   $("grid").hidden = false;
 }
 
+/** Thunderbird quits: leave the call while it waits. */
+async function leaveOnQuit() {
+  await browser.kingfisherMedia.untilQuit();
+  await session.leave();
+  browser.kingfisherMedia.quitReady();
+}
+
 async function join() {
   const ability = session.ability;
   setStatus("Joining …");
   await browser.kingfisherMedia.enable();
+  leaveOnQuit().catch(e => session.log("quit", e));
   await session.prepare();
   if (ended) {
     return;
