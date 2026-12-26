@@ -84,7 +84,7 @@ gpg --verify kingfisher-talk-2.0.0.xpi.asc kingfisher-talk-2.0.0.xpi
 The result must be "Good signature", with this fingerprint:
 
 ```text
-3376 59AE 89D4 E5AF 484A  6A68 1408 47D8 EA62 60CD
+2B41 030C B074 68F7 F11B  F1BE 0E96 9183 AC1A B216
 ```
 
 `gpg` also tells you that the key is not certified. This means only that you did not mark the key as trusted.
