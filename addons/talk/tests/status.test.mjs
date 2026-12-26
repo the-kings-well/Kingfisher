@@ -127,3 +127,19 @@ test("the status text: the message first, the status in the tooltip", () => {
   assert.ok(t.title.startsWith("Busy · 📅 In a meeting"), t.title);
   assert.equal(statusText({ status: "dnd" }).label, "Do not disturb");
 });
+
+test("the status text: the time when the message clears, with the weekday when it is another day", () => {
+  const now = new Date();
+  const label = days =>
+    statusText({
+      status: "busy",
+      message: "Lunch",
+      clearAt: new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12, 5).getTime() / 1000,
+    }).label;
+  const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12),
+  );
+  assert.match(label(0), /^Lunch · until 12:05/);
+  assert.ok(label(1).startsWith("Lunch · until ") && label(1).includes(weekday), label(1));
+  assert.match(label(1), /12:05/);
+});
