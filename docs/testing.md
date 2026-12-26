@@ -21,13 +21,10 @@ flowchart TD
   end
 ```
 
-The tests use only the fake Nextcloud server. Never test with a real account.
-
 ## Unit tests
 
 `addons/talk/tests/*.test.mjs` has one file for each module or service. Run them with
-`sh addons/talk/tests/run.sh [files]` in the container. The tests import the modules directly. `tests/lib/` has the
-fakes:
+`sh addons/talk/tests/run.sh [files]` in the container. `tests/lib/` has the fakes:
 
 | File          | Function                                                                                               |
 | ------------- | ------------------------------------------------------------------------------------------------------ |
@@ -38,5 +35,5 @@ fakes:
 | `sockets.mjs` | A fake WebSocket, for push and the signaling server.                                                   |
 | `dom.mjs`     | The parts of the DOM that the modules of the pages use in the tests.                                   |
 
-A new module needs no entry in a list: `build.py` adds every file of its folders to the XPI, and `modules.test.mjs`
+A new module needs no entry in a list. `build.py` adds every file of its folders to the XPI, and `modules.test.mjs`
 loads every module.

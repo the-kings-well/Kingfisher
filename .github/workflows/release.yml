@@ -1,6 +1,8 @@
 # Releases one add-on. Trigger: the signed tag <addon>-v<version>, for example talk-v2.0.0.
-# 1. check: CI of the same commit. 2. build: the XPI and its provenance. 3. publish: signs the XPI with the release key and
-# publishes the GitHub release. 4. website: the install page and the update feed.
+# 1. check: CI of the same commit.
+# 2. build: the XPI and its provenance.
+# 3. publish: signs the XPI with the release key and publishes the GitHub release.
+# 4. website: the install page and the update feed.
 # Only the job "publish" gets the key (environment "release"). It runs no code of the build.
 name: Release
 
