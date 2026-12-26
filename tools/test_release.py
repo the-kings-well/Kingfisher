@@ -2,7 +2,9 @@
 
 import io
 import json
+import os
 import re
+import subprocess
 
 import pytest
 import release
@@ -102,3 +104,15 @@ def test_site_without_a_release_has_no_download(tmp_path, monkeypatch):
     feed, page = make_site(tmp_path, monkeypatch, [])
     assert feed == [] and "not available" in page
     assert '.xpi"' not in page and "gpg" not in page and "${" not in page
+
+
+def test_the_fingerprint_is_the_one_of_the_public_key(tmp_path):
+    keys = os.path.join(os.path.dirname(release.__file__), "..", "KEYS.asc")
+    out = subprocess.run(
+        ["gpg", "--homedir", str(tmp_path), "--batch", "--show-keys", "--with-colons", keys],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    fingerprints = [line.split(":")[9] for line in out.splitlines() if line.startswith("fpr:")]
+    assert fingerprints == [release.FINGERPRINT.replace(" ", "")]

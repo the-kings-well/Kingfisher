@@ -1,5 +1,5 @@
-// Calls: the call rules, ringing, a call from its start to its end, the call bar, the session requests, the signaling transports
-// (internal and the high-performance backend), the call engine with fake WebRTC, and the call window layout.
+// Calls: the call rules, ringing, a call from its start to its end, the call bar, the session requests, the signaling
+// transports (internal and the high-performance backend), the call engine with fake WebRTC, and the call window layout.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CAROL, FIN, NOTE, office } from "./lib/office.mjs";

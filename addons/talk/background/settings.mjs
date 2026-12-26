@@ -18,8 +18,8 @@ export function hostPattern(server) {
 
 /**
  * The options, in the order of the settings page. type: "string", "folder" (empty: the default), "password", "int"
- * (min, max), "bool" or "list" (values). managed: an organisation can set it. group: the section of the settings page. help: the text below the
- * input, for an effect or a condition that the label does not show.
+ * (min, max), "bool" or "list" (values). managed: an organisation can set it. group: the section of the settings page.
+ * help: the text below the input, for an effect or a condition that the label does not show.
  */
 export const OPTIONS = Object.freeze({
   server: { group: "account", label: "Nextcloud address", type: "string", default: "", managed: true },
@@ -139,8 +139,8 @@ export const OPTIONS = Object.freeze({
     group: "media",
     label: "GIF and sticker library",
     help:
-      "A folder in your Nextcloud Files with your own GIFs and stickers. Add them with gifkit (see the README): it " +
-      "makes the index that the picker reads.",
+      "A folder in your Nextcloud Files with your own GIFs and stickers. Add them with the script gifkit: see the guide " +
+      "of Kingfisher Talk.",
     type: "folder",
     default: "Talk/GIFs",
     managed: true,
@@ -193,7 +193,7 @@ export const OPTIONS = Object.freeze({
   debugLog: {
     group: "advanced",
     label: "Write a debug log",
-    help: "For troubleshooting. Goes to Thunderbird's Error Console, without message text, file names or passwords.",
+    help: "For troubleshooting. The log is in Thunderbird's Error Console. It has no message text, file names or passwords.",
     type: "bool",
     default: false,
   },

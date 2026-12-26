@@ -1,8 +1,8 @@
 /*
  * The Talk page in the Kingfisher Space: the conversation list with the chat card, the open conversation with the
- * call bar and the participants pane, the empty screen with the Kingfisher when no conversation is open, your status in the toolbar,
- * and the "New conversation" dialog (app/join.mjs). Escape closes the conversation. A notification click opens its
- * conversation (data-chat on the body: the open conversation).
+ * call bar and the participants pane, the empty screen with the Kingfisher when no conversation is open, your status in
+ * the toolbar, and the "New conversation" dialog (app/join.mjs). Escape closes the conversation. A notification click
+ * opens its conversation (data-chat on the body: the open conversation).
  */
 import { CallBar } from "./callBar.mjs";
 import { ChatCard } from "./chatCard.mjs";

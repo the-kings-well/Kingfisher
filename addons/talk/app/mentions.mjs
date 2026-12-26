@@ -1,5 +1,5 @@
 /*
- * The @ list of the input card, as in Teams: type @ and the start of a name, pick a person (or everyone) with a
+ * The @ list of the input card: type @ and the start of a name, pick a person (or everyone) with a
  * click, or with Up, Down and Enter or Tab. Escape closes the list. The input box gets a mention "@Name" (one unit);
  * the people you picked go with the next message (core/talkMentions.mjs mentionText makes Talk mentions of them).
  */

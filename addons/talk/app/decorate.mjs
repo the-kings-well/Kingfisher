@@ -1,6 +1,6 @@
 /*
  * The parts of a message bubble that the view adds to its text (app/conversation.mjs): the pictures of the message
- * with the picture viewer, and the reactions as pills on the bottom edge of the bubble (as in Teams). The elements
+ * with the picture viewer, and the reactions as pills on the bottom edge of the bubble. The elements
  * and classes are those of msgstyle/main.css.
  */
 import { hIn } from "./dom.mjs";
@@ -11,7 +11,7 @@ const VIEWER_SIZE = 2048; // px: the preview size for the viewer (GIFs: the file
 export const countLabel = n => `${n} ${n === 1 ? "reaction" : "reactions"}`;
 export const hintOf = (mine, emoji) => (mine ? "Click to remove yours" : `Click to react with ${emoji}`);
 
-/** Pill content: the count only when it is 2 or more (as in Teams). */
+/** Pill content: the count only when it is 2 or more. */
 export function pillParts(reactions, self) {
   const mine = new Set(self || []);
   return Object.entries(reactions || {})

@@ -3,8 +3,8 @@
 #
 # Usage: RELEASE_SIGNING_KEY=<private OpenPGP key, ASCII> tools/sign-release.sh <xpi>
 #
-# It makes <xpi>.asc and checks it as a user does: only with the public key of the repository (KEYS.asc). The key is only
-# in a temporary folder.
+# It makes <xpi>.asc and checks it as a user does: only with the public key of the repository (KEYS.asc). The key is
+# only in a temporary folder.
 set -eu
 if [ $# -ne 1 ] || [ ! -f "$1" ]; then
   sed -n '2,7s/^# \{0,1\}//p' "$0" >&2

@@ -1,9 +1,9 @@
-# KingsWell Kingfisher Talk (KKT)
+# KingsWell Kingfisher Talk
 
-KKT shows Nextcloud Talk in its own space in Thunderbird: chats, threads, files, reactions, stickers and calls. The
-Kingfisher button in the Spaces toolbar opens it and shows the number of unread messages.
+Kingfisher Talk shows Nextcloud Talk in its own space in Thunderbird: chats, threads, files, reactions, stickers and
+calls. The Kingfisher button in the Spaces toolbar opens it and shows the number of unread messages.
 
-KKT requires Thunderbird 153 or later, and a Nextcloud server with the Talk app.
+It requires Thunderbird 153 or later, and a Nextcloud server with the Talk app.
 
 ```mermaid
 flowchart LR
@@ -45,65 +45,26 @@ The [privacy policy](PRIVACY.md) lists the data that each service gets and the d
 
 ## Safety
 
-- **Sending:** These messages need a confirmation: messages to public rooms, long text, text that looks like a
-  secret, and text pasted from another chat. The setting **Where you can send messages** can limit sending to **Note to self**.
-- **Attachments:** The add-on uploads only to a private folder (default `Chat attachments`). It refuses a shared
-  folder and never uploads to `Talk/`. It never overwrites a file.
-- **Calls:** Closing the call window leaves the call. You select the screen or the window that you share. The button with the
-  screen is blue while you share.
+- **Sending:** The add-on asks you before it sends a message to a public room, a long text, a text that looks like a
+  secret, or a text from another chat. The setting **Where you can send messages** can limit sending to **Note to
+  self**.
+- **Attachments:** The add-on uploads only to a private folder (default: `Chat attachments`). It refuses a shared
+  folder and the folder `Talk`. It never overwrites a file.
+- **Calls:** When you close the call window, you leave the call. You select the screen or the window that you share. The
+  share button is blue while you share.
 
 ## Risk
 
-An update of Thunderbird or of its APIs can break the add-on. Calls and the hidden address toolbar use Experiments: code that
-works with Thunderbird internals. Thunderbird can block Experiments in its monthly versions in the future. Thunderbird ESR
-is the safest choice.
+An update of Thunderbird can break the add-on. Calls and the hidden address toolbar use Experiments: code that works
+with Thunderbird internals. Thunderbird can block Experiments in its monthly versions in the future. Thunderbird ESR is
+the safest choice.
 
-## Install
+## Install and set up
 
-**[Open the install page](https://the-kings-well.github.io/Kingfisher/)** and download the add-on. Then:
+The **[install page](https://the-kings-well.github.io/Kingfisher/)** has the download and the steps. It also tells how to
+check the download, and why Thunderbird shows a warning.
 
-1. In Thunderbird, open **Add-ons and Themes**.
-2. Click the gear icon and select **Install Add-on From File**.
-3. Select the XPI file.
-
-Thunderbird shows a warning about full access to your computer. It shows this text for each add-on that uses an
-Experiment. See [what the Experiments do](../../docs/architecture.md#experiments).
-
-Thunderbird installs new versions automatically.
-
-### Check a download (optional)
-
-Each version has an OpenPGP signature of the release key. Download the XPI file and its signature (`.xpi.asc`) from the
-[release](https://github.com/the-kings-well/Kingfisher/releases), and the public key [KEYS.asc](../../KEYS.asc). Then:
-
-```sh
-gpg --import KEYS.asc
-gpg --verify kingfisher-talk-2.0.0.xpi.asc kingfisher-talk-2.0.0.xpi
-```
-
-The result must be "Good signature", with this fingerprint:
-
-```text
-2B41 030C B074 68F7 F11B  F1BE 0E96 9183 AC1A B216
-```
-
-`gpg` also tells you that the key is not certified. This means only that you did not mark the key as trusted.
-
-You can also check that GitHub made the file from this repository, with the [GitHub CLI](https://cli.github.com/), or
-[build the file again](../../docs/release.md#reproducible-builds) and compare it:
-
-```sh
-gh attestation verify kingfisher-talk-2.0.0.xpi --repo the-kings-well/Kingfisher
-```
-
-## Set up
-
-1. In Nextcloud, make an app password: **Settings > Security > Devices & sessions**.
-2. After the installation, the settings of Kingfisher Talk open. You can also open them with **Settings** in the
-   Kingfisher space.
-3. Type the server address (`https://…`), your login name and the app password.
-4. Click **Connect** and allow the access to your server.
-5. Click the Kingfisher button in the Spaces toolbar.
+To open the settings later, click **Settings** in the Kingfisher space.
 
 ## Settings for an organisation
 
@@ -144,8 +105,7 @@ Never put passwords or API keys into the policies.
 ## Write messages
 
 The input box shows the formatting of your message. To format text, select **Format** (the pen icon) and use the format
-row: bold, italic, strikethrough, code, code block, quote, bulleted list, numbered list and link. Text that you paste
-from other programs keeps this formatting. Other Talk apps show the same formatting.
+row. Text that you paste from other programs keeps its formatting.
 
 You can also type Markdown. The box formats it at once and removes the signs:
 
@@ -173,8 +133,8 @@ To get the signs back, press Ctrl+Z.
 
 To end a list, press Enter in an empty list item. To end a code block, press Enter in its empty last line.
 
-To edit a message of yours, point to it and select **⋯ > Edit message**. The text goes into the input box. Talk
-allows edits for 24 hours after the message was sent. In **Note to self**, there is no time limit.
+To edit your message, point to it and select **⋯ > Edit message**. Talk allows edits for 24 hours. **Note to self** has
+no time limit.
 
 ## Stickers and GIFs
 
@@ -182,18 +142,19 @@ GIFs and stickers are off by default. To use them, select **GIFs and stickers** 
 
 - **Stickers:** the Noto animated emoji (Google, CC BY 4.0). Enable them with **Enable stickers**.
 - **GIF search:** through your Nextcloud server, when the admin installs the GIPHY app (`integration_giphy`).
-  Without the app, set your own GIPHY API key in the settings of the add-on.
+  Without the app, set your own **GIPHY API key** in the settings of the add-on.
 - **Library (optional):** your own stickers and GIFs, in a folder in your Nextcloud files.
 
-To make a library:
+To make a library, you need Python 3, `ffmpeg` and the Nextcloud desktop client:
 
-1. Add GIFs to the folder in your local Nextcloud sync folder:
+1. Download the script [gifkit.py](gifs/gifkit.py).
+2. Add each GIF to the folder in your local Nextcloud sync folder:
 
    ```sh
-   python3 -I gifs/gifkit.py --library ~/Nextcloud/Talk/GIFs add FILE.gif
+   python3 -I gifkit.py --library ~/Nextcloud/Talk/GIFs add cat.gif --title "Happy cat" --tags cat,happy
    ```
 
-2. If the folder is not `Talk/GIFs`, set **GIF and sticker library** in the settings of the add-on.
+3. If the folder is not `Talk/GIFs`, set **GIF and sticker library** in the settings of the add-on.
 
 ## Custom emoji
 
@@ -217,8 +178,4 @@ To delete an emoji that you added, right-click it in the ★ tab.
 
 ## Development
 
-- Test environment and fake server: [devtest/README.md](devtest/README.md)
-- Setup and coding standards: [CONTRIBUTING.md](../../CONTRIBUTING.md)
-- Structure of the add-on: [docs/architecture.md](../../docs/architecture.md)
-- Checks, security and releases: [testing](../../docs/testing.md), [security](../../docs/security.md),
-  [releases](../../docs/release.md)
+[CONTRIBUTING.md](../../CONTRIBUTING.md) has the setup, the coding standards and the list of the topic pages.

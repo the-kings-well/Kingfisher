@@ -15,13 +15,13 @@ to find new CVEs.
 | gitleaks                                           | Secrets in the repository                                                               |
 | ESLint `no-unsanitized`                            | HTML from strings into the DOM                                                          |
 | Hostile content (`addons/talk/tests/hostile.json`) | Scripts, bad links, HTML and direction overrides in messages, names and reactions       |
-| Privacy (e2e `test_zz_…`)                          | Requests to a host other than the Talk server                                           |
+| Privacy (e2e `test_zz.py`)                         | Requests to a host other than the Talk server                                           |
 | addons-linter (`tools/addons_lint.py`)             | Errors in the manifest and unsafe code in the XPI                                       |
 
 ## Exceptions
 
-Put a Trivy exception into `.trivyignore.yaml`. Each exception needs a reason (`statement`) and an expiry date
-(`expired_at`). Update the package if possible.
+Update the package if possible. If not, put an exception into `.trivyignore.yaml`, with a reason (`statement`) and an
+expiry date (`expired_at`).
 
 ## Pinned dependencies
 
@@ -31,13 +31,14 @@ Put a Trivy exception into `.trivyignore.yaml`. Each exception needs a reason (`
 | Base image                     | Digest     | `container/Containerfile`    |
 | Downloads (Thunderbird, tools) | SHA-256    | `container/Containerfile`    |
 | Python packages                | Hash       | `container/requirements.txt` |
+| npm packages                   | Hash       | `package-lock.json`          |
 
 Dependabot proposes updates after 7 days. To change the Python packages, edit `container/requirements.in` and follow
 the instructions at the top of that file.
 
 ## Update Trivy
 
-Verify the signature of each new Trivy version before you pin it (advisory GHSA-69fq-xp46-6x23).
+Verify the signature of each new Trivy version before you pin it. The reason is the advisory GHSA-69fq-xp46-6x23.
 
 1. Download `trivy_<v>_Linux-64bit.tar.gz` and `trivy_<v>_Linux-64bit.tar.gz.sigstore.json` from the Trivy release.
 2. Verify the signature:
@@ -51,6 +52,7 @@ Verify the signature of each new Trivy version before you pin it (advisory GHSA-
 
 3. Set `TRIVY_VERSION` and `TRIVY_SHA256` in `container/Containerfile`.
 
-## Signing
+## Keys
 
-Sign commits and tags on your local computer. Never put a private key into CI.
+Sign commits and tags on your computer. Never put your personal key into CI. CI has only the
+[release key](release.md#release-key).

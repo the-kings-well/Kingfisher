@@ -1,9 +1,10 @@
 /*
- * The picker of the input card, laid out as in Teams: the tabs All, Emoji, GIFs and Stickers, one search box, the
+ * The picker of the input card: the tabs All, Emoji, GIFs and Stickers, one search box, the
  * grid, and a bottom bar (the conversation of a GIF or sticker, the credits). A panel above its button, at the end
  * of the button. This file is the frame, the All tab (one row of each kind, with "See all") and the Emoji tab (the
  * emoji list with "Add" and "Delete" for custom emoji). The GIFs and Stickers tabs are in app/pickerMedia.mjs.
- * Without the setting gifsStickers, it is only the Emoji tab. A click outside, Escape or a second click on its button closes the panel.
+ * Without the setting gifsStickers, it is only the Emoji tab. A click outside, Escape or a second click on its button
+ * closes the panel.
  */
 import { loadEmoji } from "../core/talkEmojiData.mjs";
 import { h } from "./dom.mjs";

@@ -1,5 +1,5 @@
 /*
- * The input box of the Talk page, as in Teams: it shows the formatting (bold, lists, quotes, code, mentions) and no
+ * The input box of the Talk page: it shows the formatting (bold, lists, quotes, code, mentions) and no
  * Markdown signs. The box is a contenteditable <div>; its value is the Markdown of what it shows
  * (core/talkRichText.mjs). Markdown that you type becomes its format at once. The edit commands keep each change
  * in the undo history: Ctrl+Z gives the signs back. A known custom emoji (":name:") shows as its image, with the
@@ -421,7 +421,7 @@ export class RichBox {
   }
 
   /**
-   * Markdown that you typed becomes its format, as in Teams: "**bold**" when you type the last sign, "- ", "1. "
+   * Markdown that you typed becomes its format: "**bold**" when you type the last sign, "- ", "1. "
    * and "> " at the start of a line. The last ":" of a custom emoji makes its image.
    */
   #autoFormat(e) {
@@ -488,7 +488,7 @@ export class RichBox {
   }
 
   /**
-   * Enter: in a list or a code block a new line, as in Teams (an empty list item ends the list, an empty last line
+   * Enter: in a list or a code block a new line (an empty list item ends the list, an empty last line
    * ends the code block). On a line "```" or "```python": a code block. Else onEnter() (send).
    */
   #enterKey(e) {

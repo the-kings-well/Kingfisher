@@ -1,4 +1,5 @@
-// Sending: text from another conversation, a removed room, the safe mode, replies, a deleted thread, and the ticks of your messages.
+// Sending: text from another conversation, a removed room, the safe mode, replies, a deleted thread, and the ticks of
+// your messages.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CAROL, FIN, NOTE, SALARY, lastText, office, yes } from "./lib/office.mjs";

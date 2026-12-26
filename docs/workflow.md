@@ -16,9 +16,9 @@ flowchart LR
   main --> closed["GitHub closes<br>issue #12"]
 ```
 
-1. Open an issue, or take an existing one. A small change to the docs or the tools needs no issue.
+1. Open an issue, or use an existing one. A small change needs no issue.
 2. Make a branch from `main`: `<type>/<issue>-<short-name>`, for example `fix/12-thread-sender`. The types are the
-   types of Conventional Commits. Without an issue, leave out the number.
+   types of Conventional Commits. Without an issue, omit the number.
 3. Open a pull request. Its title is a Conventional Commit. Write `Closes #<issue>` in its text.
 4. When CI passes, merge the pull request. Each commit on `main` has a signature:
 
@@ -29,12 +29,8 @@ flowchart LR
 
    Do not use "Rebase and merge": GitHub makes new commits without a signature.
 
-The `feat`, `fix` and `perf` commits on `main` are the lines of the release notes. So a pull request has one purpose, and
-its title and its commits are Conventional Commits. CI checks them.
-
-## Milestones
-
-Each release has a milestone, for example `talk 2.0.0`. The issues in it must be closed before the release.
+The `feat`, `fix` and `perf` commits on `main` become the [release notes](release.md#make-a-release). For this reason, a
+pull request has one purpose. CI checks its title and its commits.
 
 ## Release branches
 
@@ -47,10 +43,14 @@ when a released version needs a fix and `main` has changes that must not go out 
 
 ## GitHub settings
 
-| Setting                                      | Value                                                                                                                      |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| General → Pull Requests                      | "Allow merge commits" and "Allow squash merging" (default message: "Pull request title"). "Allow rebase merging" is off    |
-| General → Automatically delete head branches | On                                                                                                                         |
-| Rules → Rulesets, for `main` and `release/*` | Require a pull request (0 approvals), the checks `check` and `title`, and signed commits. Block force pushes and deletions |
-
-GitHub applies rulesets to a private repository only with a paid plan.
+| Setting                                                      | Value                                                                                                                      |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| General → Pull Requests                                      | "Allow merge commits" and "Allow squash merging" (default message: "Pull request title"). "Allow rebase merging" is off    |
+| General → Automatically delete head branches                 | On                                                                                                                         |
+| Rules → Rulesets, for `main` and `release/*`                 | Require a pull request (0 approvals), the checks `check` and `title`, and signed commits. Block force pushes and deletions |
+| General → Releases → Release immutability                    | On                                                                                                                         |
+| Advanced Security                                            | Private vulnerability reporting, secret scanning and push protection: on                                                   |
+| Pages → Source                                               | GitHub Actions                                                                                                             |
+| Environments → `github-pages` → Deployment branches and tags | `main`, and the tag rule `*-v*`                                                                                            |
+| Environments → `release` → Deployment branches and tags      | Only the tag rule `*-v*`                                                                                                   |
+| Environments → `release` → Environment secrets               | `RELEASE_SIGNING_KEY` ([release key](release.md#release-key))                                                              |

@@ -14,8 +14,8 @@
       <img class="logo" src="logo.svg" alt="" width="160" height="120" />
       <h1>Nextcloud Talk, inside Thunderbird</h1>
       <p class="lead">
-        Kingfisher Talk puts your chats and calls next to your mail: messages, threads, files, reactions, and audio and
-        video calls with screen sharing.
+        Your chats and calls next to your mail: messages, threads, files, reactions, and audio and video calls with
+        screen sharing.
       </p>
       <!-- release -->
       <p><a class="download" href="${download}">Download version ${version}</a></p>
@@ -46,21 +46,24 @@
           <li>In Thunderbird, open the menu and select <b>Add-ons and Themes</b>.</li>
           <li>Click the gear icon, select <b>Install Add-on From File</b>, and select the file.</li>
         </ol>
-        <p>Thunderbird then installs new versions by itself.</p>
+        <p>Thunderbird installs new versions automatically.</p>
       </section>
 
       <section>
         <h2>Connect to your server</h2>
         <ol>
-          <li>In Nextcloud, open <b>Settings</b>, then <b>Security</b>, and create an app password.</li>
           <li>
-            In Thunderbird, the settings of Kingfisher Talk open after the installation. Enter your server, your login
-            name and the app password.
+            In Nextcloud, open <b>Settings</b>, then <b>Security</b>. Create an app password under
+            <b>Devices &amp; sessions</b>.
+          </li>
+          <li>
+            In Thunderbird, the settings of Kingfisher Talk open after the installation. Enter the
+            <b>Nextcloud address</b>, your <b>Login name</b> and the <b>App password</b>.
           </li>
           <li>Click <b>Connect</b> and allow the access to your server.</li>
           <li>Click the Kingfisher button in the toolbar on the left.</li>
         </ol>
-        <p>The <a href="${repository}/blob/main/addons/talk/README.md">guide</a> describes all functions.</p>
+        <p>The <a href="${repository}/blob/main/addons/talk/README.md">guide</a> tells how to use the add-on.</p>
       </section>
 
       <section class="note">
@@ -70,9 +73,9 @@
           shows this text for each add-on that uses an Experiment: code that works with the internals of Thunderbird.
         </p>
         <p>
-          Kingfisher Talk has two small Experiments, because Thunderbird has no other way to do these things. One lets
-          the call window use your camera and microphone, and the screen that you share. The other hides the address
-          toolbar above the Talk page.
+          Kingfisher Talk has two small Experiments, because Thunderbird has no other way to do these things. One is for
+          calls: your camera and microphone, the screen that you share, and a clean end of the call when Thunderbird
+          quits. The other hides the address toolbar above the Talk page.
           <a href="${repository}/blob/main/docs/architecture.md#experiments">Read what they do</a>.
         </p>
       </section>
@@ -109,8 +112,18 @@
 gpg --verify ${file}.asc ${file}</code></pre>
         <p>The result must be “Good signature”, with this fingerprint:</p>
         <pre><code>${fingerprint}</code></pre>
+        <p>
+          <code>gpg</code> also says that the key is not certified. This means only that you did not mark the key as
+          trusted.
+        </p>
         <p>The SHA-256 of the file:</p>
         <pre><code>${sha256}</code></pre>
+        <p>
+          You can also
+          <a href="${repository}/blob/main/docs/release.md#reproducible-builds"
+            >build the file yourself and compare it</a
+          >.
+        </p>
       </section>
       <!-- /release -->
     </main>
