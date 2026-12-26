@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CAROL, FIN, NOTE, office } from "./lib/office.mjs";
 import { clock, settle } from "./lib/clock.mjs";
-import { fakeTalk } from "./lib/talk.mjs";
+import { fakeTalk, ocs } from "./lib/talk.mjs";
 import { CookieJar, TalkApi, TalkError } from "../core/talkApi.mjs";
 import {
   PERMISSIONS,
@@ -227,6 +227,30 @@ test("the notifications are read once per call; again for the next call between 
   startCall(talk, CAROL, { callStartTime: Math.floor(Date.now() / 1000) + 1 });
   await tick();
   assert.equal(checks(talk, from), 1, "the next call: a check");
+});
+
+test("an error of the notifications: the next check rings", async () => {
+  const { talk, session } = await ringOffice();
+  let errors = 1;
+  talk.route("GET", NOTIFICATIONS, () => (errors-- > 0 ? ocs(503) : undefined));
+  callNote(talk, CAROL);
+  startCall(talk, CAROL);
+  await tick();
+  assert.ok(!session.calls.isRinging(CAROL), "the check failed");
+  await clock.advance(3000);
+  assert.ok(session.calls.isRinging(CAROL));
+});
+
+test("errors of the notifications: the checks stop when the call cannot ring any more", async () => {
+  const { talk } = await ringOffice();
+  talk.route("GET", NOTIFICATIONS, () => ocs(503));
+  callNote(talk, CAROL);
+  startCall(talk, CAROL);
+  await tick();
+  await clock.advance(45000);
+  const from = talk.requests.length;
+  await clock.advance(20000);
+  assert.equal(checks(talk, from), 0);
 });
 
 test("the ring stops when I join the call on another device", async () => {

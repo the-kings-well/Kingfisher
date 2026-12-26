@@ -18,6 +18,7 @@ import { stripBidi } from "./talkFormat.mjs";
 
 export const RING_MS = 45 * 1000;
 const RING_CHECK_MS = 300;
+const RING_RETRY_MS = 3000; // the next check after an error
 
 /** Talk attendee permissions (docs/constants.md). */
 export const PERMISSIONS = Object.freeze({
@@ -460,15 +461,25 @@ export class CallService {
     // A new call: also when the last one ended and this one started between two room lists.
     if (room.hasCall && (!before?.hasCall || before.callStartTime !== room.callStartTime)) {
       this.#pending.add(room.token);
-      this.platform.clearTimeout(this.#ringTimer);
-      this.#ringTimer = this.platform.setTimeout(() => this.#ringCheck(), RING_CHECK_MS);
+      this.#ringCheckIn(RING_CHECK_MS);
     }
     if (!!before?.hasCall !== !!room.hasCall || before?.participantFlags !== room.participantFlags) {
       this.changed(room.token);
     }
   }
 
-  /** Rooms with a new call: ring if Talk made a call notification for you. */
+  #ringCheckIn(ms) {
+    this.platform.clearTimeout(this.#ringTimer);
+    this.#ringTimer = this.platform.setTimeout(() => this.#ringCheck(), ms);
+  }
+
+  /** The call of the room can still ring. */
+  #ringable(token) {
+    const room = this.room(token);
+    return !!room?.hasCall && Date.now() - (Number(room.callStartTime) || 0) * 1000 <= RING_MS;
+  }
+
+  /** Rooms with a new call: ring if Talk made a call notification for you. After an error, check again. */
   async #ringCheck() {
     const tokens = [...this.#pending];
     this.#pending.clear();
@@ -480,6 +491,11 @@ export class CallService {
       list = await this.client.notifications({ signal: this.#signal });
     } catch (e) {
       this.log("notifications", e);
+      const again = this.#stopped ? [] : tokens.filter(t => this.#ringable(t));
+      again.forEach(t => this.#pending.add(t));
+      if (again.length) {
+        this.#ringCheckIn(RING_RETRY_MS);
+      }
       return;
     }
     this.ringFromNotifications(list, new Set(tokens));
