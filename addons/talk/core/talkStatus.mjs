@@ -110,7 +110,8 @@ function untilText(clearAt) {
   const today = new Date().toDateString() === d.toDateString();
   const fmt = new Intl.DateTimeFormat(
     undefined,
-    today ? { timeStyle: "short" } : { weekday: "short", timeStyle: "short" },
+    // Intl refuses "timeStyle" together with "weekday".
+    today ? { timeStyle: "short" } : { weekday: "short", hour: "numeric", minute: "2-digit" },
   );
   return `until ${fmt.format(d)}`;
 }
