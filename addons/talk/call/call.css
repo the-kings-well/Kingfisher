@@ -315,19 +315,27 @@ button img {
   text-align: center;
 }
 
+/* A popover: a click outside or Escape closes it. Its anchor is its button; at the edge of the window it moves inward. */
 #device-panel {
-  position: absolute;
-  right: 16px;
-  bottom: 76px;
-  display: flex;
+  position-area: top span-all;
+  inset: auto;
+  margin: 0 0 12px;
+  border: 0;
+  color: var(--text);
   flex-direction: column;
   gap: 8px;
   padding: 12px;
   background: var(--panel);
   border-radius: 10px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.5);
+  box-sizing: border-box;
+  max-width: 100vw;
   max-height: calc(100vh - 100px);
   overflow-y: auto;
+}
+
+#device-panel:popover-open {
+  display: flex;
 }
 
 #device-panel fieldset {

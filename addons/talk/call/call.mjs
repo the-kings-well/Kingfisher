@@ -492,9 +492,8 @@ function setup() {
   $("mic").addEventListener("click", toggleMic);
   $("cam").addEventListener("click", toggleCam);
   $("hangup").addEventListener("click", () => finish(""));
-  $("devices").addEventListener("click", () => {
-    $("device-panel").hidden = !$("device-panel").hidden;
-    if (!$("device-panel").hidden) {
+  $("device-panel").addEventListener("beforetoggle", e => {
+    if (e.newState === "open") {
       fillDevices().catch(() => {});
     }
   });
