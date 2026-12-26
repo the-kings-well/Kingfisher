@@ -482,3 +482,17 @@ return bg.e2eNotes.n;
     two = notes.replace("return bg.e2eNotes.n;", "return bg.e2eNotes.n - args[0];")
     assert tb.wait(APP, two.replace("- args[0];", "- args[0] === 2;"), start), tb.page(APP, two, start)
     tb.chrome("tabmail.switchToTab(tabOf(args[0])); resolve(true);", APP)
+
+
+def test_a_group_with_an_emoji_shows_its_icon(tb):
+    icon = """
+const img = $('#list .item[data-token="GroupTeam1"] .nctalk-avatar img');
+if (!img?.complete || !img.naturalWidth) return null;
+const c = new w.OffscreenCanvas(128, 128).getContext("2d");
+c.drawImage(img, 0, 0, 128, 128);
+const at = (x, y) => [...c.getImageData(x, y, 1, 1).data].slice(0, 3);
+let drawn = 0; // pixels of the emoji: another colour than the background
+for (let i = 24; i < 104; i += 4) drawn += at(i, i).join() !== at(2, 2).join();
+return { corner: at(2, 2), emoji: drawn > 5 };
+"""
+    assert tb.wait(APP, icon) == {"corner": [0, 0x82, 0xC9], "emoji": True}

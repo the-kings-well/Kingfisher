@@ -87,6 +87,14 @@ for i in range(1, 25):
     PEOPLE[f"user{i:02d}"] = f"Person {i:02d}"
 
 
+# The icon of a group with an emoji, as Talk makes it (spreed lib/Service/AvatarService.php).
+EMOJI_ICON = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg width="512" height="512" version="1.1" viewBox="0 0 500 500" xmlns="http://www.w3.org/2000/svg">
+<rect width="100%" height="100%" fill="#0082c9"></rect>
+<text x="50%" y="330" style="font-size:240px;font-family:'Segoe UI',sans-serif;text-anchor:middle;">\U0001f680</text>
+</svg>"""
+
+
 def png(color, w=64, h=64):
     """A one-colour PNG (avatar 64x64, or a picture in a message)."""
     raw = b"".join(b"\x00" + bytes(color) * w for _ in range(h))
@@ -1013,6 +1021,8 @@ class H(BaseHTTPRequestHandler):
             r = S.rooms.get(tok)
             if r and self.avatar:
                 return self.send(200, raw=self.avatar(tok, r["displayName"]), ctype="image/svg+xml")
+            if tok == "GroupTeam1":
+                return self.send(200, raw=EMOJI_ICON.encode(), ctype="image/svg+xml")
             if r and r["type"] == 2:
                 return self.send(200, raw=png([90, 140, 200]), ctype="image/png")
             return self.send(200, raw=b"<svg xmlns='http://www.w3.org/2000/svg'/>", ctype="image/svg+xml")

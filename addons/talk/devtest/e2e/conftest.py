@@ -3,8 +3,10 @@ Thunderbird policies, and a headless Thunderbird with the add-on. The tests star
 Nothing here talks to a real server or uses your own profile.
 """
 
+import json
 import os
 import shutil
+import subprocess
 import sys
 
 import pytest
@@ -29,10 +31,26 @@ E2E = os.path.join(RUN, "e2e")
 PROFILE = os.path.join(E2E, "profile")
 # The organisation settings of the session (policies.json).
 ORG = {"server": SERVER, "emojiFolder": "Kingfisher/Emoji"}
+DISPLAY_SIZE = [1280, 800]
 
 
 @pytest.fixture(scope="session")
-def tb():
+def display():
+    """A virtual display: the screen that the calls share. Thunderbird itself is headless and does not show on it."""
+    read, write = os.pipe()
+    screen = "x".join(map(str, [*DISPLAY_SIZE, 24]))
+    args = ["Xvfb", "-displayfd", str(write), "-screen", "0", screen, "-nolisten", "tcp"]
+    xvfb = subprocess.Popen(args, pass_fds=[write], stderr=subprocess.DEVNULL)
+    os.close(write)
+    with os.fdopen(read) as f:
+        os.environ["DISPLAY"] = f":{f.readline().strip()}"
+    yield
+    xvfb.terminate()
+    xvfb.wait(timeout=10)
+
+
+@pytest.fixture(scope="session")
+def tb(display):
     try:
         ports_free()
     except SystemExit as e:
@@ -79,12 +97,14 @@ def fresh_log(request):
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
-    """A screenshot of each failed test, in devtest/run/e2e/."""
+    """Of each failed test, in devtest/run/e2e/: a screenshot and the requests to the fake server."""
     outcome = yield
     report = outcome.get_result()
     space = item.funcargs.get("tb") if hasattr(item, "funcargs") else None
     if report.when == "call" and report.failed and space:
         try:
             space.m.screenshot(os.path.join(E2E, item.name + ".png"))
-        except Exception:  # noqa: BLE001 - a failed screenshot must not hide the test failure
+            with open(os.path.join(E2E, item.name + ".json"), "w", encoding="utf-8") as f:
+                json.dump(space.session.requests(), f, indent=1)
+        except Exception:  # noqa: BLE001 - a failed report must not hide the test failure
             pass

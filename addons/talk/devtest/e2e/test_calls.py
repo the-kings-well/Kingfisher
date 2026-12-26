@@ -13,7 +13,7 @@ import time
 
 import pytest
 from common import ESCAPE, open_chat
-from conftest import E2E
+from conftest import DISPLAY_SIZE, E2E
 from lab import ADDON, poll
 from space import APP
 
@@ -453,6 +453,86 @@ alex.signaling.send(to, { type: "unshareScreen", roomType: "screen" });
 pc.close();
 for (const t of stream.getTracks()) t.stop();
 """
+
+SHARE_PANEL = """
+const buttons = [...w.document.querySelectorAll("#share-panel:popover-open button")];
+return buttons.length ? buttons.map(b => { const r = b.getBoundingClientRect(); return { text: b.textContent, at: [r.left + 10, r.top + r.height / 2] }; }) : null;
+"""
+CENTER = "const r = $(args[0]).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];"
+MY_SCREEN = """
+const v = $(".tile.local.screen video");
+return !v || !v.videoWidth ? null : { size: [v.videoWidth, v.videoHeight], label: $(".tile.local.screen .name").textContent,
+  mirrored: w.getComputedStyle(v).transform !== "none", stage: !!$(".tile.on-stage"), on: $("#share").classList.contains("on") };
+"""
+THEIR_SCREEN = """
+const v = $(".tile.screen.on-stage:not(.local) video");
+return v?.videoWidth && !v.paused ? [v.videoWidth, v.videoHeight] : null;
+"""
+
+
+def share_my_screen(tb, mine):
+    """Real clicks: the share button, then the screen in the list. The virtual display is the screen (conftest.py)."""
+    in_window(tb, mine, tb.page(mine, CENTER, "#share"))
+    sources = tb.wait(mine, SHARE_PANEL)
+    assert [s["text"] for s in sources] == ["Entire screen"], sources
+    in_window(tb, mine, sources[0]["at"])
+    shown = tb.wait(mine, MY_SCREEN)
+    assert shown == {
+        "size": DISPLAY_SIZE,
+        "label": "Your screen",
+        "mirrored": False,
+        "stage": True,
+        "on": True,
+    }, shown
+
+
+@pytest.mark.parametrize("mode", ["internal", "hpb", "hpb-mcu"])
+def test_share_the_screen_and_stop(tb, no_calls, mode):
+    tb.session.server("/_test/signaling-mode", {"mode": mode})
+    mine = start_call(tb)
+    alex = alex_joins(tb)
+    wait_connected(tb, mine, alex)
+    share_my_screen(tb, mine)
+    size = tb.wait(alex, THEIR_SCREEN, seconds=20)
+    assert size and abs(size[0] / size[1] - DISPLAY_SIZE[0] / DISPLAY_SIZE[1]) < 0.02, size
+    in_window(tb, mine, tb.page(mine, CENTER, "#share"))
+    assert tb.wait(mine, "return !w.nctalkCallState().sharing && !$('.tile.screen');")
+    assert tb.wait(alex, "return !$('.tile.screen') && !$('#grid').classList.contains('presenting');")
+    assert tb.page(mine, STATE)["videoOn"], "the camera stays on"
+
+
+def test_a_person_who_joins_later_gets_the_shared_screen(tb, no_calls):
+    mine = start_call(tb)
+    assert tb.wait(mine, "return w.nctalkCallState?.()?.joined && !$('#share').disabled;")
+    share_my_screen(tb, mine)
+    alex = alex_joins(tb)
+    assert tb.wait(alex, THEIR_SCREEN, seconds=20)
+
+
+def test_no_screen_without_a_choice(tb, no_calls):
+    mine = start_call(tb)
+    assert tb.wait(mine, "return w.nctalkCallState?.()?.joined && !$('#share').disabled;")
+    share = tb.page(mine, CENTER, "#share")
+    for close in ([20, 60], ESCAPE, share):
+        in_window(tb, mine, share)
+        assert tb.wait(mine, SHARE_PANEL), close
+        in_window(tb, mine, close)
+        assert tb.wait(mine, "return !$('#share-panel:popover-open');"), close
+        assert not tb.page(
+            mine, "await sleep(500); return w.nctalkCallState().sharing || $('#share-panel:popover-open');"
+        )
+    # The Experiment refuses a request that did not ask for the list.
+    tb.page(
+        mine,
+        """
+$("#title").addEventListener("click", () => w.navigator.mediaDevices.getDisplayMedia({ video: true })
+  .then(() => (w.nctalkTestResult = "allowed"), e => (w.nctalkTestResult = e.name)), { once: true });
+return true;
+""",
+    )
+    in_window(tb, mine, tb.page(mine, CENTER, "#title"))
+    assert tb.wait(mine, "return w.nctalkTestResult;") == "NotAllowedError"
+
 
 # The layout of the call window: stage, rail and tiles.
 PRESENTING = """

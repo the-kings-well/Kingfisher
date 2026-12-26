@@ -180,6 +180,11 @@ button img {
   transform: scaleX(-1);
 }
 
+.tile.local.screen video {
+  object-fit: contain;
+  transform: none;
+}
+
 .tile .avatar {
   display: none;
 }
@@ -303,6 +308,10 @@ button img {
   background: #4a4f58;
 }
 
+#controls button.on {
+  background: var(--accent);
+}
+
 #controls #hangup {
   width: 64px;
   border-radius: 24px;
@@ -315,8 +324,26 @@ button img {
   text-align: center;
 }
 
-/* A popover: a click outside or Escape closes it. Its anchor is its button; at the edge of the window it moves inward. */
-#device-panel {
+@media (max-width: 440px) {
+  #controls {
+    gap: 6px;
+  }
+
+  #controls button {
+    flex: none;
+  }
+
+  #controls #hangup {
+    margin-left: 6px;
+  }
+
+  #count {
+    display: none;
+  }
+}
+
+/* Popovers: a click outside or Escape closes them. Each is above its button; at the edge of the window it moves inward. */
+.panel {
   position-area: top span-all;
   inset: auto;
   margin: 0 0 12px;
@@ -334,11 +361,19 @@ button img {
   overflow-y: auto;
 }
 
-#device-panel:popover-open {
+#share {
+  anchor-name: --share;
+}
+
+#share-panel {
+  position-anchor: --share;
+}
+
+.panel:popover-open {
   display: flex;
 }
 
-#device-panel fieldset {
+.panel fieldset {
   margin: 0;
   padding: 0;
   border: 0;
@@ -346,7 +381,7 @@ button img {
   gap: 2px;
 }
 
-#device-panel legend {
+.panel legend {
   padding: 0 0 4px;
   color: var(--muted);
 }
@@ -372,6 +407,15 @@ button img {
 
 #device-panel .none {
   color: var(--muted);
+}
+
+#share-panel button {
+  max-width: 320px;
+  padding: 4px 8px;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* --- ring window --- */

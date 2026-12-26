@@ -8,7 +8,8 @@
  * - Only people in the call get a connection: the call window shows everyone who gets your audio and video.
  * - Every connection has an audio and a video transceiver, also without a camera: the camera goes on and off with
  *   replaceTrack, without a new offer. A stopped camera is really off (its light too).
- * - Received screen shares (roomType "screen") show as their own stream. This client does not share a screen.
+ * - Screen shares (roomType "screen") have their own connections, which carry only the picture of the screen. The sharer
+ *   offers its screen to each person in the call; with a media server: once up, then the server offers it to each person.
  * Events: streams() changed ("streams"), a person's state ("peer"), speaking ("speaking"), mute from a moderator
  * ("forceMute"), the call ended ("ended"). Logs never contain SDP, candidates or session ids.
  */
@@ -51,6 +52,15 @@ export function acceptOffer({ mySession, from, haveLocalOffer }) {
   return !haveLocalOffer || from > mySession;
 }
 
+/**
+ * The offer of a screen with room for its full size. Gecko limits a sent picture to the "max-fs" of the answer, which a
+ * media server copies from the offer.
+ */
+export function screenSdp(sdp, { width = 0, height = 0 } = {}) {
+  const blocks = Math.ceil(width / 16) * Math.ceil(height / 16);
+  return sdp.replace(/max-fs=(\d+)/g, (all, n) => `max-fs=${Math.max(Number(n), blocks)}`);
+}
+
 /** The data channel and signaling payload "nickChanged": a string (guests) or {name, userid}. */
 export function nickOf(payload) {
   const name = typeof payload === "string" ? payload : payload?.name;
@@ -62,7 +72,7 @@ class Peer {
     this.engine = engine;
     this.id = id; // the other session (publisher: the own session)
     this.roomType = roomType;
-    this.kind = kind; // "mesh" | "publisher" | "subscriber"
+    this.kind = kind; // "mesh" | "publisher" | "subscriber" | "share" (mesh: the own screen to one person)
     this.sid = sid || String(Date.now()) + String(Math.floor(Math.random() * 1000));
     this.stream = null;
     this.state = "new";
@@ -81,8 +91,16 @@ class Peer {
     return this.engine.keyOf(this.id, this.roomType, this.kind);
   }
 
+  /** A connection with the own screen. */
+  get ownScreen() {
+    return this.roomType === "screen" && (this.kind === "publisher" || this.kind === "share");
+  }
+
   _send(type, payload) {
     const data = { type, roomType: this.roomType, sid: this.sid };
+    if (this.ownScreen) {
+      data.broadcaster = this.engine.mySession; // without it, the Talk web client takes the offer for its own screen
+    }
     if (payload !== undefined) {
       data.payload = payload;
     }
@@ -147,10 +165,19 @@ class Peer {
   }
 
   async offer() {
-    const sendOnly = this.kind === "publisher";
-    this._addTransceivers(sendOnly ? "sendonly" : "sendrecv");
-    this._useChannel(this.pc.createDataChannel("status"));
-    await this.pc.setLocalDescription(await this.pc.createOffer());
+    const screen = this.ownScreen ? this.engine.screenStream : null;
+    if (screen) {
+      this.pc.addTransceiver(screen.getVideoTracks()[0], { direction: "sendonly", streams: [screen] });
+    } else {
+      this._addTransceivers(this.kind === "publisher" ? "sendonly" : "sendrecv");
+      this._useChannel(this.pc.createDataChannel("status"));
+    }
+    const offer = await this.pc.createOffer();
+    const sdp = screen ? screenSdp(offer.sdp, screen.getVideoTracks()[0].getSettings()) : offer.sdp;
+    await this.pc.setLocalDescription({ type: "offer", sdp });
+    if (this.closed) {
+      return;
+    }
     this.offered = true;
     this._send("offer", { type: "offer", sdp: this.pc.localDescription.sdp, nick: this.engine.nick });
   }
@@ -237,7 +264,9 @@ export class CallEngine {
     this.remote = new Map(); // sessionId -> {audio, video, speaking, nick}
     this.audioOn = !!this.trackOf("audio");
     this.videoOn = !!this.trackOf("video");
-    this._timers = new Map(); // sessionId -> retry timer (offer or requestoffer)
+    this.screenStream = null; // the own screen while it is shared
+    this._screenTo = new Set(); // the sessions that got an offer of the own screen
+    this._timers = new Map(); // sessionId (own screen: the key of the connection) -> retry timer (offer or requestoffer)
     this._repeats = new Set(); // timers of _sendStateRepeated
     this._handlers = new Map();
     this._selfSeenInCall = false;
@@ -262,7 +291,10 @@ export class CallEngine {
   }
 
   keyOf(id, roomType, kind) {
-    return kind === "publisher" ? "self" : `${id}|${roomType}`;
+    if (kind === "publisher") {
+      return roomType === "screen" ? "self|screen" : "self";
+    }
+    return kind === "share" ? `${id}|share` : `${id}|${roomType}`;
   }
 
   trackOf(kind) {
@@ -295,6 +327,7 @@ export class CallEngine {
     this._timers.clear();
     this._early.clear();
     this._publishing = false;
+    this._screenTo.clear();
     this._streamsChanged();
   }
 
@@ -345,14 +378,16 @@ export class CallEngine {
       }
       this._connect(p);
     }
+    this._offerScreen();
     this._streamsChanged();
   }
 
   _dropPerson(id) {
     this.people.delete(id);
     this.remote.delete(id);
-    clearInterval(this._timers.get(id));
-    this._timers.delete(id);
+    this._screenTo.delete(id);
+    this._stopTimer(id);
+    this._stopTimer(this.keyOf(id, "screen", "share"));
     for (const [key, peer] of this.peers) {
       if (peer.id === id && peer.kind !== "publisher") {
         peer.close();
@@ -484,7 +519,7 @@ export class CallEngine {
       this._keepEarly(msg);
       return;
     }
-    const kind = fromSelf ? "publisher" : this.signaling.mcu ? "subscriber" : "mesh";
+    const kind = this._kindOf(msg, fromSelf);
     const key = this.keyOf(msg.from, msg.roomType, kind);
     const peer = this.peers.get(key);
     const sdp = typeof msg.payload?.sdp === "string" ? msg.payload.sdp : "";
@@ -494,12 +529,14 @@ export class CallEngine {
     } else if (msg.type === "answer" && sameSid && sdp) {
       await peer.remoteAnswer(sdp);
       this._nickFrom(msg.from, msg.payload?.nick);
-      if (!fromSelf) {
+      if (peer.ownScreen) {
+        this._stopTimer(peer.key);
+      } else if (!fromSelf) {
         this._stopTimer(msg.from);
       }
     } else if (msg.type === "candidate" && sameSid) {
       await peer.addCandidate(msg.payload?.candidate);
-    } else if (msg.type === "connectivityError" && peer && kind === "mesh") {
+    } else if (msg.type === "connectivityError" && peer && kind === "mesh" && msg.roomType === "video") {
       this._offerTo(msg.from);
     } else if (msg.type === "unshareScreen") {
       const screen = this.peers.get(this.keyOf(msg.from, "screen", kind));
@@ -509,6 +546,19 @@ export class CallEngine {
         this._streamsChanged();
       }
     }
+  }
+
+  /** The kind of the connection of a message. Mesh: two people can share their screens with each other; the sid tells. */
+  _kindOf(msg, fromSelf) {
+    if (fromSelf) {
+      return "publisher";
+    }
+    if (this.signaling.mcu) {
+      return "subscriber";
+    }
+    const share = msg.roomType === "screen" && this.peers.get(this.keyOf(msg.from, "screen", "share"));
+    const mine = share && (msg.sid ? msg.sid === share.sid : msg.type === "answer");
+    return mine && ["answer", "candidate"].includes(msg.type) ? "share" : "mesh";
   }
 
   /** Messages about a person: mute, unmute, nickChanged, control (forceMute). */
@@ -598,7 +648,17 @@ export class CallEngine {
     if (this._stopped || peer.closed) {
       return;
     }
-    if (peer.kind === "publisher") {
+    if (peer.ownScreen) {
+      if (peer.kind === "share") {
+        this._screenTo.delete(peer.id);
+      } else {
+        this._screenTo.clear();
+      }
+      this._stopTimer(peer.key);
+      this.peers.delete(peer.key);
+      peer.close();
+      this._offerScreen();
+    } else if (peer.kind === "publisher") {
       this._publishing = false;
       clearInterval(this._timers.get(this.mySession));
       this._publish();
@@ -621,13 +681,24 @@ export class CallEngine {
     this.signaling.send(id, { type: "nickChanged", roomType: "video", payload: { name: this.nick } });
   }
 
+  /**
+   * The own state for a new person in a call with a media server, again while their connection starts. On both ways: the
+   * web client reads the signaling, the Android app only the data channel (the media server sends it to everyone).
+   */
   _sendStateRepeated(id) {
-    this._sendStateTo(id);
+    const send = () => {
+      this._sendStateTo(id);
+      const self = this.peers.get("self");
+      if (self) {
+        this._sendStateOn(self);
+      }
+    };
+    send();
     for (const ms of STATE_REPEAT_MS) {
       const timer = setTimeout(() => {
         this._repeats.delete(timer);
         if (this.people.has(id)) {
-          this._sendStateTo(id);
+          send();
         }
       }, ms);
       this._repeats.add(timer);
@@ -710,6 +781,70 @@ export class CallEngine {
     this._broadcastChannel({ type: this.videoOn ? "videoOn" : "videoOff" });
   }
 
+  /** Share a screen (a stream with one video track) with everyone in the call, or stop (null). */
+  setScreen(stream) {
+    const old = this.screenStream;
+    if (old) {
+      for (const id of this._screenTo) {
+        this.signaling.send(id, { type: "unshareScreen", roomType: "screen" });
+      }
+      this._screenTo.clear();
+      for (const [key, peer] of this.peers) {
+        if (peer.ownScreen) {
+          this._stopTimer(key);
+          peer.close();
+          this.peers.delete(key);
+        }
+      }
+      old.getTracks().forEach(t => t.stop());
+    }
+    this.screenStream = stream;
+    this._offerScreen();
+    this._streamsChanged();
+  }
+
+  /** The own screen to the people in the call who do not have it yet. */
+  _offerScreen() {
+    if (!this.screenStream || this._stopped) {
+      return;
+    }
+    const { mcu } = this.signaling;
+    for (const id of this.people.keys()) {
+      if (this._screenTo.has(id)) {
+        continue;
+      }
+      this._screenTo.add(id);
+      if (mcu) {
+        if (!this.peers.has("self|screen")) {
+          this._offerScreenOn(this.mySession, "publisher");
+        }
+        this.signaling.sendOffer(id, "screen");
+      } else {
+        this._offerScreenOn(id, "share");
+      }
+    }
+  }
+
+  /** One connection with the own screen. Again every 10 s until the other side answers. */
+  _offerScreenOn(id, kind) {
+    const key = this.keyOf(id, "screen", kind);
+    const start = () => {
+      this.peers.get(key)?.close();
+      const peer = new Peer(this, { id, roomType: "screen", kind });
+      this.peers.set(key, peer);
+      peer.offer().catch(e => this.log(`screen offer failed (${e.name})`));
+    };
+    start();
+    this._stopTimer(key);
+    this._timers.set(
+      key,
+      setInterval(() => {
+        this.log("no answer: offer the screen again");
+        start();
+      }, RETRY_MS),
+    );
+  }
+
   /** Another microphone: the new track goes to all connections. */
   async setAudioTrack(track) {
     for (const t of this.localStream.getAudioTracks()) {
@@ -727,7 +862,7 @@ export class CallEngine {
 
   async _replace(kind, track) {
     for (const peer of this.peers.values()) {
-      if (peer.kind === "subscriber" || peer.closed) {
+      if (peer.kind === "subscriber" || peer.roomType === "screen" || peer.closed) {
         continue;
       }
       for (const t of peer.pc.getTransceivers()) {
@@ -740,7 +875,11 @@ export class CallEngine {
 
   /** The streams to show: {key, sessionId, roomType, stream, local}. */
   streams() {
-    const out = [{ key: "self", sessionId: this.mySession, roomType: "video", stream: this.localStream, local: true }];
+    const own = { sessionId: this.mySession, local: true };
+    const out = [{ ...own, key: "self", roomType: "video", stream: this.localStream }];
+    if (this.screenStream) {
+      out.push({ ...own, key: "self|screen", roomType: "screen", stream: this.screenStream });
+    }
     for (const id of this.people.keys()) {
       const peer = this.peers.get(this.keyOf(id, "video", this.signaling.mcu ? "subscriber" : "mesh"));
       out.push({ key: `${id}|video`, sessionId: id, roomType: "video", stream: peer?.stream || null, local: false });
@@ -778,7 +917,7 @@ export class CallEngine {
       p.close();
     }
     this.peers.clear();
-    for (const t of this.localStream.getTracks()) {
+    for (const t of [...this.localStream.getTracks(), ...(this.screenStream?.getTracks() || [])]) {
       t.stop();
     }
   }

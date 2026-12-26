@@ -75,11 +75,15 @@ An Experiment uses Thunderbird internals: its header comment lists them. Check t
 
 ### kingfisherMedia
 
-Thunderbird has no permission prompt for the camera and the microphone, and it refuses
-WebRTC connections of web pages: `getUserMedia()` gets no answer. No WebExtension API changes this. The Experiment has one
-function, `enable()`. It answers these requests only for the page that calls it, a page of this add-on in its own window,
-until the page closes. The call window calls it after the user starts, joins or accepts a call. The Experiment gives no
-access to screens or windows.
+Thunderbird has no permission prompt for the camera and the microphone, and it refuses WebRTC connections of web
+pages: `getUserMedia()` gets no answer. No WebExtension API changes this. `enable()` answers these requests only for
+the page that calls it, a page of this add-on in its own window, until the page closes. The call window calls it after
+the user starts, joins or accepts a call.
+
+Thunderbird also has no list of screens and windows for `getDisplayMedia()`. `screenSources()` gives the call window
+this list after a click on the share button, and `chooseSource()` allows the one source that the user selects. On
+systems with their own dialog (Wayland, newer macOS versions), that dialog asks the user. The Experiment refuses all
+other requests for a screen.
 
 ### kingfisherSpace
 

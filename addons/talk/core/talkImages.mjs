@@ -4,11 +4,32 @@
  * ImageService: one for each connection of an account (TalkSession.images).
  */
 import { TalkError, TOKEN_RE, davPath, readAtMost } from "./talkApi.mjs";
+import { oneEmoji } from "./talkStatus.mjs";
 
 export const IMAGE_TYPES = new Set(["image/gif", "image/png", "image/jpeg", "image/webp"]);
 export const MEDIA_MAX = 8 * 1024 * 1024;
 const AVATAR_MAX = 1024 * 1024;
+const EMOJI_SVG_MAX = 4096;
 const USER_AVATAR_AGE = 86400 * 1000; // a user can change the picture at any time (no version in Talk)
+
+/**
+ * The icon of a room with an emoji. Talk makes it as an SVG: one emoji on one colour. The add-on shows no SVG of the
+ * server: it takes only the emoji and the colour, and draws its own. null: another picture.
+ * @returns {{bytes: Uint8Array, type: string, drawn: true} | null}
+ */
+export function emojiIcon({ bytes }) {
+  const svg = bytes.length <= EMOJI_SVG_MAX ? new TextDecoder().decode(bytes) : "";
+  const colour = /<rect\b[^>]*\sfill="#([0-9a-f]{6})"/i.exec(svg)?.[1];
+  const text = /<text\b[^>]*>([^<&]{1,40})<\/text>/.exec(svg)?.[1].trim();
+  const emoji = oneEmoji(text);
+  if (!colour || !emoji) {
+    return null;
+  }
+  const own =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><rect width="128" height="128" fill="#${colour}"/>` +
+    `<text x="64" y="68" font-size="80" text-anchor="middle" dominant-baseline="central">${emoji}</text></svg>`;
+  return { bytes: new TextEncoder().encode(own), type: "image/svg+xml", drawn: true };
+}
 
 /** The picture files of a message (rich-object parameters of type "file"), for the view. */
 export function imagesOf(m) {
@@ -94,15 +115,18 @@ export class ImageService {
 
   /**
    * The URL of the room's avatar (Talk's own picture: the person's photo in one-to-one rooms, the custom picture of
-   * a group). Raster images only: Talk's generated SVG avatars are refused, the list then shows initials.
+   * a group), or its emoji. Talk's other SVG icons are refused, the list then shows initials.
    */
   roomAvatar(token) {
     const room = this.#room(token);
     if (!room || !TOKEN_RE.test(token)) {
       return Promise.reject(new Error("no room"));
     }
-    const key = `avatar:${this.#client.server}:${token}:${room.avatarVersion || ""}`;
-    return this.#media.avatarURL(key, () => this.#client.roomAvatar(token, { maxBytes: AVATAR_MAX, background: true }));
+    const key = `room:${this.#client.server}:${token}:${room.avatarVersion || ""}`;
+    return this.#media.avatarURL(key, async () => {
+      const image = await this.#client.roomAvatar(token, { maxBytes: AVATAR_MAX, background: true });
+      return IMAGE_TYPES.has(image.type) ? image : emojiIcon(image) || image;
+    });
   }
 
   /** The URL of a Nextcloud user's avatar (own server only, raster only). Others: rejected (initials). */

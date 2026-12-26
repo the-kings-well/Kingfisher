@@ -6,7 +6,7 @@ This policy applies only to the Thunderbird add-on KingsWell Kingfisher Talk.
 
 Kingfisher Talk connects Thunderbird to the Nextcloud server that you set. Your data goes to this server. The
 developer gets no data. The add-on has no telemetry, no analytics, no crash reports and no advertising. In a call, your
-audio and video go to the call servers that your Nextcloud server names, or directly to the other people in the call.
+audio, video and shared screen go to the call servers that your Nextcloud server names, or directly to the other people in the call.
 Google and GIPHY get data only after you enable their services.
 
 ## Data that goes to your Nextcloud server
@@ -35,18 +35,18 @@ of Nextcloud, the server sends your GIF search words to GIPHY. Ask the operator 
 ## Data in a call
 
 A call starts only when you start it, join it or accept it. The add-on uses the camera and the microphone only while the
-call window is open. It does not record. All audio and video is encrypted on the network.
+call window is open. It shares a screen or a window only after you select it, until you stop. It does not record. All audio and video is encrypted on the network.
 
 The administrator of your Nextcloud server sets the servers of the calls. They can be on other hosts than your Nextcloud
 server.
 
-| Receiver                                           | When                           | Data                                                                              | Purpose                |
-| -------------------------------------------------- | ------------------------------ | --------------------------------------------------------------------------------- | ---------------------- |
-| Signaling server                                   | The administrator installed it | Your IP address, a ticket for the call, the call signaling                        | To set up the call     |
-| Media server                                       | The administrator installed it | Your IP address, your audio and video                                             | To send them to others |
-| STUN server (default: `stun.nextcloud.com`)        | In each call                   | Your IP address                                                                   | To find a connection   |
-| TURN server                                        | The administrator set one      | Your IP address. When a direct connection fails: your audio and video (encrypted) | To pass them on        |
-| The other people in the call, without media server | In each such call              | Your IP address, your audio and video                                             | To talk to them        |
+| Receiver                                           | When                           | Data                                                                                             | Purpose                |
+| -------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------- |
+| Signaling server                                   | The administrator installed it | Your IP address, a ticket for the call, the call signaling                                       | To set up the call     |
+| Media server                                       | The administrator installed it | Your IP address, your audio, video and shared screen                                             | To send them to others |
+| STUN server (default: `stun.nextcloud.com`)        | In each call                   | Your IP address                                                                                  | To find a connection   |
+| TURN server                                        | The administrator set one      | Your IP address. When a direct connection fails: your audio, video and shared screen (encrypted) | To pass them on        |
+| The other people in the call, without media server | In each such call              | Your IP address, your audio, video and shared screen                                             | To talk to them        |
 
 These servers do not get your app password.
 

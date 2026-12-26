@@ -18,6 +18,7 @@ import { stripBidi } from "./talkFormat.mjs";
 
 export const RING_MS = 45 * 1000;
 const RING_CHECK_MS = 300;
+const RING_RETRY_MS = 3000; // the next check after an error
 
 /** Talk attendee permissions (docs/constants.md). */
 export const PERMISSIONS = Object.freeze({
@@ -26,17 +27,18 @@ export const PERMISSIONS = Object.freeze({
   JOIN_CALL: 4,
   PUBLISH_AUDIO: 16,
   PUBLISH_VIDEO: 32,
+  PUBLISH_SCREEN: 64,
 });
 
 const MODERATOR_TYPES = new Set([1, 2, 6]); // owner, moderator, guest moderator
 
 /**
  * What the user can do with calls in the room.
- * @returns {{start: boolean, join: boolean, audio: boolean, video: boolean, reason: string}}
+ * @returns {{start: boolean, join: boolean, audio: boolean, video: boolean, screen: boolean, reason: string}}
  *   reason: why calls are not possible ("" when they are, or when the room never has calls).
  */
 export function callAbility({ room, callConfig = {}, sendMode = "all" }) {
-  const none = reason => ({ start: false, join: false, audio: false, video: false, reason });
+  const none = reason => ({ start: false, join: false, audio: false, video: false, screen: false, reason });
   if (!room || room.type === ROOM_TYPE.NOTE_TO_SELF || room.type === ROOM_TYPE.CHANGELOG) {
     return none("");
   }
@@ -61,7 +63,14 @@ export function callAbility({ room, callConfig = {}, sendMode = "all" }) {
   const join = has(PERMISSIONS.JOIN_CALL);
   const start = join && has(PERMISSIONS.START_CALL);
   const reason = !join ? "You may not join calls in this conversation." : "";
-  return { start, join, audio: has(PERMISSIONS.PUBLISH_AUDIO), video: has(PERMISSIONS.PUBLISH_VIDEO), reason };
+  return {
+    start,
+    join,
+    audio: has(PERMISSIONS.PUBLISH_AUDIO),
+    video: has(PERMISSIONS.PUBLISH_VIDEO),
+    screen: has(PERMISSIONS.PUBLISH_SCREEN),
+    reason,
+  };
 }
 
 /** Recording consent: needed when the server requires it, or when it is optional and the room requires it. */
@@ -452,15 +461,25 @@ export class CallService {
     // A new call: also when the last one ended and this one started between two room lists.
     if (room.hasCall && (!before?.hasCall || before.callStartTime !== room.callStartTime)) {
       this.#pending.add(room.token);
-      this.platform.clearTimeout(this.#ringTimer);
-      this.#ringTimer = this.platform.setTimeout(() => this.#ringCheck(), RING_CHECK_MS);
+      this.#ringCheckIn(RING_CHECK_MS);
     }
     if (!!before?.hasCall !== !!room.hasCall || before?.participantFlags !== room.participantFlags) {
       this.changed(room.token);
     }
   }
 
-  /** Rooms with a new call: ring if Talk made a call notification for you. */
+  #ringCheckIn(ms) {
+    this.platform.clearTimeout(this.#ringTimer);
+    this.#ringTimer = this.platform.setTimeout(() => this.#ringCheck(), ms);
+  }
+
+  /** The call of the room can still ring. */
+  #ringable(token) {
+    const room = this.room(token);
+    return !!room?.hasCall && Date.now() - (Number(room.callStartTime) || 0) * 1000 <= RING_MS;
+  }
+
+  /** Rooms with a new call: ring if Talk made a call notification for you. After an error, check again. */
   async #ringCheck() {
     const tokens = [...this.#pending];
     this.#pending.clear();
@@ -472,6 +491,11 @@ export class CallService {
       list = await this.client.notifications({ signal: this.#signal });
     } catch (e) {
       this.log("notifications", e);
+      const again = this.#stopped ? [] : tokens.filter(t => this.#ringable(t));
+      again.forEach(t => this.#pending.add(t));
+      if (again.length) {
+        this.#ringCheckIn(RING_RETRY_MS);
+      }
       return;
     }
     this.ringFromNotifications(list, new Set(tokens));

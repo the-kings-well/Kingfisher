@@ -159,7 +159,7 @@ test("a send counts for the recent order", async () => {
   assert.ok(session.activityOf(session.rooms.get(NOTE)) > before);
 });
 
-test("network errors: the session stays connected, tries again after 10, 30, 60, 60 s, and stops after 3 min", async () => {
+test("network errors: the session stays connected, tries again after 2, 10, 30, 60, 60 s, and stops after 3 min", async () => {
   const { talk, session } = await allOpen();
   let down = true;
   talk.route("GET", ROOM_LIST, () => {
@@ -168,27 +168,27 @@ test("network errors: the session stays connected, tries again after 10, 30, 60,
     }
   });
   const from = talk.requests.length;
-  await clock.advance(170000); // ticks at 10 s, then 20, 50, 110 and 170 s
+  await clock.advance(172000); // ticks at 10 s, then 12, 22, 52, 112 and 172 s
   const times = since(talk, from, r => r.path === ROOM_LIST).map(r => r.at);
   assert.deepEqual(
     times.slice(1).map((t, i) => t - times[i]),
-    [10000, 30000, 60000, 60000],
+    [2000, 10000, 30000, 60000, 60000],
   );
   assert.ok(session.connected, "no disconnect");
   down = false;
   const back = talk.requests.length;
-  await clock.advance(70000); // the retry at 230 s works, the next tick follows at 240 s
+  await clock.advance(70000); // the retry at 232 s works, the next tick follows at 242 s
   const after = since(talk, back, r => r.path === ROOM_LIST || isCatchUp(r));
   assert.deepEqual(after.filter(isCatchUp).map(tokenOf).sort(), [...ALL].sort(), "then every open room");
   const lists = since(talk, back, r => r.path === ROOM_LIST).map(r => r.at);
   assert.equal(lists[1] - lists[0], 10000, "the normal interval again");
   down = true;
   const again = talk.requests.length;
-  await clock.advance(20000); // the tick at 250 s fails, the retry follows at 260 s
+  await clock.advance(20000); // the tick at 252 s fails, the retry follows at 254 s
   const retry = since(talk, again, r => r.path === ROOM_LIST).map(r => r.at);
-  assert.equal(retry[1] - retry[0], 10000, "after a recovery: the first wait again");
+  assert.equal(retry[1] - retry[0], 2000, "after a recovery: the first wait again");
   assert.ok(session.connected);
-  await clock.advance(4 * 60 * 1000); // retries at 290, 350, 410 and 470 s: 220 s after the first error
+  await clock.advance(4 * 60 * 1000); // retries at 264, 294, 354, 414 and 474 s: 222 s after the first error
   assert.ok(!session.connected, "network errors for 3 minutes: disconnected");
 });
 

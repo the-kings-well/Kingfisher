@@ -311,6 +311,10 @@ export class InternalSignaling extends SignalingBase {
     // Only with an HPB media server.
   }
 
+  sendOffer() {
+    // Only with an HPB media server.
+  }
+
   close() {
     this._closed = true;
     this._pollAbort?.abort();
@@ -690,10 +694,19 @@ export class ExternalSignaling extends SignalingBase {
 
   /** Asks the media server for an offer with the media of the session (feature "mcu"). */
   requestOffer(to, roomType = "video") {
+    this._askServer("requestoffer", to, roomType);
+  }
+
+  /** Asks the media server to offer the own media to the session: a screen share, which others cannot know of. */
+  sendOffer(to, roomType) {
+    this._askServer("sendoffer", to, roomType);
+  }
+
+  _askServer(type, to, roomType) {
     if (!this._closed && isSessionId(to)) {
       this._send({
         type: "message",
-        message: { recipient: { type: "session", sessionid: to }, data: { type: "requestoffer", roomType } },
+        message: { recipient: { type: "session", sessionid: to }, data: { type, roomType } },
       });
     }
   }

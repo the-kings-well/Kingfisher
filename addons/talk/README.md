@@ -49,7 +49,8 @@ The [privacy policy](PRIVACY.md) lists the data that each service gets and the d
   secret, and text pasted from another chat. The setting **Where you can send messages** can limit sending to **Note to self**.
 - **Attachments:** The add-on uploads only to a private folder (default `Chat attachments`). It refuses a shared
   folder and never uploads to `Talk/`. It never overwrites a file.
-- **Calls:** Closing the call window leaves the call.
+- **Calls:** Closing the call window leaves the call. You select the screen or the window that you share. The button with the
+  screen is blue while you share.
 
 ## Risk
 
