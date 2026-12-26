@@ -1,6 +1,7 @@
-# Releases one add-on. Trigger: the tag <addon>-v<version>, for example talk-v2.0.0.
-# Makes a draft of the GitHub release with the XPI. The developer adds the signature (tools/sign-release.sh) and publishes
-# the release. Then website.yml updates the install page and the update feed.
+# Releases one add-on. Trigger: the signed tag <addon>-v<version>, for example talk-v2.0.0.
+# 1. check: CI of the same commit. 2. build: the XPI and its provenance. 3. publish: signs the XPI with the release key and
+# publishes the GitHub release. 4. website: the install page and the update feed.
+# Only the job "publish" gets the key (environment "release"). It runs no code of the build.
 name: Release
 
 on:
@@ -15,12 +16,12 @@ jobs:
     # CI of the same commit.
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
 
-  release:
+  build:
     needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
     env:
@@ -28,39 +29,78 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      - name: Add-on and version from the tag
+      - name: The tag is signed
         run: |
-          tag="${GITHUB_REF_NAME}"
-          echo "ADDON=${tag%-v*}" >> "$GITHUB_ENV"
-          echo "VERSION=${tag##*-v}" >> "$GITHUB_ENV"
+          object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '.object | select(.type == "tag") | .sha')
+          [ -n "$object" ] || { echo "::error::$GITHUB_REF_NAME is not a signed tag (git tag -s)"; exit 1; }
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" --jq .verification.verified)" = true ] ||
+            { echo "::error::GitHub cannot verify the signature of $GITHUB_REF_NAME"; exit 1; }
 
       # No caches in a release, to prevent cache poisoning. The image is built again. The fonts are downloaded
       # again and checked against their SHA-256 (tools/fetch_fluent.py).
       - name: Build
         run: |
+          addon="${GITHUB_REF_NAME%-v*}"
           TARGET=ci tools/dev.sh image
-          prepare="addons/$ADDON/tools/prepare.sh"
+          prepare="addons/$addon/tools/prepare.sh"
           tools/dev.sh run sh -c "[ ! -x $prepare ] || $prepare"
           tools/dev.sh run env GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
-            python3 -I tools/release.py build "$ADDON" "$VERSION"
+            python3 -I tools/release.py build "$addon" "${GITHUB_REF_NAME##*-v}"
+          mkdir release
+          cp "addons/$addon/dist/kingfisher-$addon-${GITHUB_REF_NAME##*-v}.xpi" release/
 
       # Build provenance: a signed statement that this workflow run made the XPI from this commit.
-      # Check: gh attestation verify <xpi> --repo <owner>/<repo>. GitHub offers it for private repos on Enterprise only.
+      # Check: gh attestation verify <xpi> --repo <owner>/<repo>.
       - name: Provenance
-        if: github.event.repository.visibility == 'public'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: addons/${{ env.ADDON }}/dist/kingfisher-${{ env.ADDON }}-${{ env.VERSION }}.xpi
+          subject-path: release/*.xpi
 
-      - name: No provenance
-        if: github.event.repository.visibility != 'public'
-        run: echo "::warning::The repository is private. The XPI has no build provenance."
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
 
-      - name: Draft of the GitHub release
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: tools/sign-release.sh release/*.xpi
+
+      # gh makes a draft, adds the files, then publishes it. A published release is immutable.
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 -I tools/release.py notes "$ADDON" "$GITHUB_REF_NAME" > notes.md
-          gh release create "$GITHUB_REF_NAME" --draft "addons/$ADDON/dist/kingfisher-$ADDON-$VERSION.xpi" \
-            --title "KingsWell Kingfisher $ADDON $VERSION" --notes-file notes.md
+          addon="${GITHUB_REF_NAME%-v*}"
+          python3 -I tools/release.py notes "$addon" "$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag release/*.xpi release/*.xpi.asc \
+            --title "KingsWell Kingfisher $addon ${GITHUB_REF_NAME##*-v}" --notes-file notes.md
+
+  website:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/website.yml # zizmor: ignore[self-repository]

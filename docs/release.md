@@ -10,43 +10,61 @@ Each add-on has its own version (`addons/<addon>/manifest.json`) and its own tag
 1. Close all issues of the milestone. Set the version in `addons/<addon>/manifest.json`, and merge the change into
    `main` with a pull request (`chore(talk): release 2.0.1`).
 2. Install the build of `main` in your Thunderbird and test it.
-3. Push a signed tag `<addon>-v<version>`, for example `talk-v2.0.0`. Push only the tag. The tag version must be the
-   manifest version. The workflow makes a draft of the GitHub release, with the XPI.
-4. Download the XPI from the draft and sign it: `tools/sign-release.sh talk 2.0.0 ~/Downloads/kingfisher-talk-2.0.0.xpi`.
-5. Add the file `.xpi.asc` to the draft, and publish the release. A published release is immutable: nobody can add or
-   change its files.
+3. Push a signed tag `<addon>-v<version>`. Push only the tag. The tag version must be the manifest version:
+
+   ```sh
+   git tag -s talk-v2.0.0 -m "Kingfisher Talk 2.0.0"
+   git push origin talk-v2.0.0
+   ```
+
+The workflow "Release" (`.github/workflows/release.yml`) does the rest. A published release is immutable: nobody can add or
+change its files.
 
 ```mermaid
 flowchart LR
-  tag["Signed tag<br>talk-v2.0.0"] --> ci["CI: make check,<br>XPI, draft release"]
-  ci --> sign["Your computer: build again,<br>compare, sign"]
-  sign --> publish["Publish the release<br>(immutable)"]
-  publish --> site["GitHub Pages: install page<br>and talk/updates.json"]
+  tag["Signed tag<br>talk-v2.0.0"] --> check["check:<br>all checks of CI"]
+  check --> build["build:<br>XPI and provenance"]
+  build --> publish["publish:<br>signature, GitHub release"]
+  publish --> site["website: install page<br>and talk/updates.json"]
   site -->|"checks every 24 h"| tb["Thunderbird<br>updates the add-on"]
 ```
 
 The release notes are the subjects of the `feat`, `fix` and `perf` commits that change `addons/<addon>/`, since the
 previous tag of the add-on.
 
-If the workflow fails or the draft is wrong, delete the draft and the tag, and start again with step 3. After you publish,
-a fix needs a new version.
+If the workflow fails before "publish", delete the tag and start again with step 3. After that, a fix needs a new version.
 
 ## Signature
 
-The OpenPGP key of the developer signs each XPI. The public key is in `KEYS.asc`. The private key stays on the computer of
-the developer.
+CI signs each XPI with the release key, an OpenPGP key only for this purpose. The signature is the file `.xpi.asc` in the
+release. The public key is `KEYS.asc`. It is all that a user needs to
+[check a download](../addons/talk/README.md#check-a-download-optional).
 
-`tools/sign-release.sh` builds the XPI again from the tag and signs only the same file. So the signature also confirms that
-the XPI contains the source of the tag. Thunderbird does not check this signature. For updates, it checks the SHA-256 in
-the update feed.
+The private key is the secret `RELEASE_SIGNING_KEY` of the environment `release`. Only the job "publish" gets it, and only
+for a release tag. `tools/sign-release.sh` signs the XPI, and stops when the key does not fit `KEYS.asc`.
 
-Each XPI of a public repository also has a build provenance of GitHub (`gh attestation verify`).
+Thunderbird does not check this signature. For updates, it checks the SHA-256 in the update feed. Each XPI also has a build
+provenance of GitHub (`gh attestation verify`).
 
-When the key changes, update `KEYS.asc`, `FINGERPRINT` in `tools/release.py` and `addons/talk/README.md`.
+### Release key
+
+To make the key, or a new one:
+
+```sh
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-generate-key 'Kingfisher releases <michael.king@kingswell.dev>' ed25519 sign never
+gpg --armor --export > KEYS.asc
+gpg --armor --export-secret-keys | gh secret set RELEASE_SIGNING_KEY --env release
+gpg --fingerprint
+```
+
+GitHub never shows the secret again. Keep a copy of the private key (`gpg --armor --export-secret-keys`) in your password
+manager, then delete the folder `$GNUPGHOME`. Put the fingerprint into `FINGERPRINT` in `tools/release.py` and into
+`addons/talk/README.md`, and merge it together with `KEYS.asc`.
 
 ## Install page and update feeds
 
-The workflow "Website and update feeds" (`.github/workflows/website.yml`) runs when a release is published. It makes the
+The workflow "Website and update feeds" (`.github/workflows/website.yml`) runs after each release. It makes the
 install page (`website/`) and the update feeds again from all releases. The page and the feeds contain only immutable
 releases, and the workflow fails when a release has no signature. Thunderbird reads the feeds and the XPI files only when
 the repository is public.
@@ -64,11 +82,13 @@ echo '{"tag_name":"talk-v2.0.0","immutable":true,"assets":[{"name":"kingfisher-t
 
 Settings in the GitHub repository:
 
-| Setting                                                      | Value                           |
-| ------------------------------------------------------------ | ------------------------------- |
-| General → Releases → Release immutability                    | On                              |
-| Pages → Source                                               | GitHub Actions                  |
-| Environments → `github-pages` → Deployment branches and tags | `main`, and the tag rule `*-v*` |
+| Setting                                                      | Value                                               |
+| ------------------------------------------------------------ | --------------------------------------------------- |
+| General → Releases → Release immutability                    | On                                                  |
+| Pages → Source                                               | GitHub Actions                                      |
+| Environments → `github-pages` → Deployment branches and tags | `main`, and the tag rule `*-v*`                     |
+| Environments → `release` → Deployment branches and tags      | Only the tag rule `*-v*`                            |
+| Environments → `release` → Environment secrets               | `RELEASE_SIGNING_KEY` ([release key](#release-key)) |
 
 Without Pages, the workflow shows a warning and publishes nothing. After you turn Pages on, run "Website and update feeds"
 once by hand.

@@ -11,7 +11,7 @@ Environment: GITHUB_REPOSITORY (owner/repo, set by GitHub Actions).
 
 The XPI of each version is in the release "<addon>-v<version>". The update feeds are on GitHub Pages. Each run makes
 them again from all releases. A feed contains only immutable releases: their files cannot change after they are
-published. Each release must have the signature of the developer (<xpi>.asc, tools/sign-release.sh). Thunderbird
+published. Each release must have a signature (<xpi>.asc, tools/sign-release.sh). Thunderbird
 can read the feeds and the XPI files only when the repo is public.
 """
 
@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBSITE = os.path.join(ROOT, "website")
 # The add-on of the install page, and the OpenPGP key that signs its releases (KEYS.asc).
 PAGE_ADDON = "talk"
-FINGERPRINT = "D4B4 272B C5D5 4B4F EA57  1B5F CC64 2647 EFE6 FC93"
+FINGERPRINT = "3376 59AE 89D4 E5AF 484A  6A68 1408 47D8 EA62 60CD"
 
 
 def repo():

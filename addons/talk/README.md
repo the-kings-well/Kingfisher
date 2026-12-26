@@ -73,7 +73,7 @@ Thunderbird installs new versions automatically.
 
 ### Check a download (optional)
 
-The developer signs each version with an OpenPGP key. Download the XPI file and its signature (`.xpi.asc`) from the
+Each version has an OpenPGP signature of the release key. Download the XPI file and its signature (`.xpi.asc`) from the
 [release](https://github.com/the-kings-well/Kingfisher/releases), and the public key [KEYS.asc](../../KEYS.asc). Then:
 
 ```sh
@@ -84,7 +84,7 @@ gpg --verify kingfisher-talk-2.0.0.xpi.asc kingfisher-talk-2.0.0.xpi
 The result must be "Good signature", with this fingerprint:
 
 ```text
-D4B4 272B C5D5 4B4F EA57  1B5F CC64 2647 EFE6 FC93
+3376 59AE 89D4 E5AF 484A  6A68 1408 47D8 EA62 60CD
 ```
 
 `gpg` also tells you that the key is not certified. This means only that you did not mark the key as trusted.
