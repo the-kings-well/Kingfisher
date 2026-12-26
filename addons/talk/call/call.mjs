@@ -25,6 +25,7 @@ let engine = null;
 let meter = null;
 const localStream = new MediaStream();
 let ended = false;
+let askingScreen = false; // between the click on the share button and the choice of a screen
 const tiles = new Map(); // stream key -> tile element
 
 function pref(name) {
@@ -194,7 +195,7 @@ function render() {
     if (item.local) {
       who = { name: session.calls.myName || "You", actorType: "users", actorId: session.calls.myId };
       audioOn = engine.audioOn;
-      videoOn = engine.videoOn;
+      videoOn = item.roomType === "screen" || engine.videoOn;
     } else {
       const p = personOf(item.sessionId);
       const state = engine.remote.get(item.sessionId) || {};
@@ -205,7 +206,7 @@ function render() {
       audioOn = state.audio !== false;
       videoOn = item.roomType === "screen" || (state.video !== false && !!item.stream?.getVideoTracks().length);
     }
-    const label = item.roomType === "screen" ? `${who.name} (screen)` : item.local ? `${who.name} (you)` : who.name;
+    const label = labelOf(item, who.name);
     name.textContent = label;
     tile.title = label;
     muted.hidden = audioOn || item.roomType === "screen";
@@ -222,6 +223,13 @@ function render() {
   $("count").textContent = people === 1 ? "Only you" : `${people} people`;
 }
 
+function labelOf({ roomType, local }, name) {
+  if (roomType === "screen") {
+    return local ? "Your screen" : `${name} (screen)`;
+  }
+  return local ? `${name} (you)` : name;
+}
+
 /**
  * The grid, or with a screen share the stage and the rail. A tile goes into the rail only while a screen share is on
  * the stage. Tiles move only when their place changes: a move of a video element in the same task keeps it playing.
@@ -230,7 +238,13 @@ function layout() {
   const grid = $("grid");
   const rail = $("rail");
   const all = [...tiles.entries()];
-  const stage = stageKey(all.map(([key, tile]) => ({ key, screen: tile.classList.contains("screen") })));
+  const stage = stageKey(
+    all.map(([key, { classList }]) => ({
+      key,
+      screen: classList.contains("screen"),
+      local: classList.contains("local"),
+    })),
+  );
   grid.classList.toggle("presenting", !!stage);
   rail.hidden = !stage;
   for (const [key, tile] of all) {
@@ -269,6 +283,91 @@ function updateControls() {
   $("cam").disabled = !ability.video;
   $("mic").setAttribute("aria-pressed", String(!audioOn));
   $("cam").setAttribute("aria-pressed", String(videoOn));
+  const sharing = !!engine?.screenStream;
+  $("share").disabled = !engine || !ability.screen;
+  $("share").classList.toggle("on", sharing);
+  $("share").title = sharing ? "Stop sharing your screen" : "Share your screen";
+  $("share").setAttribute("aria-pressed", String(sharing));
+}
+
+// --- the own screen ---
+
+/** Share a screen or a window, or stop. The list of them is in the share panel, or the system asks. */
+async function toggleScreen() {
+  if (askingScreen || !engine) {
+    return;
+  }
+  if (engine.screenStream) {
+    stopScreen();
+    return;
+  }
+  askingScreen = true;
+  try {
+    browser.kingfisherMedia
+      .screenSources()
+      .then(showSources)
+      .catch(e => session.log("screen list", e));
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    const [track] = stream.getVideoTracks();
+    if (ended) {
+      track.stop();
+      return;
+    }
+    // The window closed, or the sharing stopped in the system.
+    track.addEventListener("ended", () => engine.screenStream === stream && stopScreen());
+    engine.setScreen(stream);
+  } catch (e) {
+    if (e.name === "NotFoundError") {
+      setStatus("No screen to share");
+    } else if (e.name !== "NotAllowedError") {
+      session.log(`screen: ${e.name}`);
+      setStatus("Sharing the screen failed.");
+    }
+  } finally {
+    askingScreen = false;
+    $("share-panel").hidePopover();
+    updateControls();
+  }
+}
+
+function stopScreen() {
+  engine.setScreen(null);
+  updateControls();
+}
+
+/** The share panel: a button for each screen and window. The titles of the windows go into the page as text only. */
+function showSources(sources) {
+  if (!sources.length || !askingScreen) {
+    return;
+  }
+  const panel = $("share-panel");
+  panel.replaceChildren();
+  const screens = sources.filter(s => s.kind === "screen");
+  const group = (title, list, nameOf) => {
+    if (!list.length) {
+      return;
+    }
+    const set = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    legend.textContent = title;
+    set.append(legend);
+    list.forEach((s, i) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.value = s.id;
+      button.textContent = button.title = nameOf(s, i);
+      set.append(button);
+    });
+    panel.append(set);
+  };
+  group("Screen", screens, (s, i) => (screens.length === 1 ? "Entire screen" : `Screen ${i + 1}`));
+  group(
+    "Window",
+    sources.filter(s => s.kind === "window"),
+    s => s.name || "Window without a title",
+  );
+  panel.showPopover();
+  panel.querySelector("button").focus();
 }
 
 async function toggleMic() {
@@ -492,6 +591,17 @@ function setup() {
   $("mic").addEventListener("click", toggleMic);
   $("cam").addEventListener("click", toggleCam);
   $("hangup").addEventListener("click", () => finish(""));
+  $("share").addEventListener("click", toggleScreen);
+  $("share-panel").addEventListener("click", e => {
+    if (e.target.value) {
+      browser.kingfisherMedia.chooseSource(e.target.value);
+    }
+  });
+  $("share-panel").addEventListener("toggle", e => {
+    if (e.newState === "closed" && askingScreen) {
+      browser.kingfisherMedia.chooseSource(""); // closed without a choice
+    }
+  });
   $("device-panel").addEventListener("beforetoggle", e => {
     if (e.newState === "open") {
       fillDevices().catch(() => {});
@@ -539,6 +649,7 @@ window.nctalkCallState = () => ({
   ).length,
   audioOn: !!engine?.audioOn,
   videoOn: !!engine?.videoOn,
+  sharing: !!engine?.screenStream,
   tiles: tiles.size,
 });
 

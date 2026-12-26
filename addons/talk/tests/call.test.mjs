@@ -17,7 +17,7 @@ import {
   ringKey,
   shouldRing,
 } from "../core/talkCall.mjs";
-import { CallEngine, acceptOffer, connectAction, hasStreams, nickOf } from "../core/talkCallEngine.mjs";
+import { CallEngine, acceptOffer, connectAction, hasStreams, nickOf, screenSdp } from "../core/talkCallEngine.mjs";
 import {
   ExternalSignaling,
   InternalSignaling,
@@ -127,12 +127,12 @@ test("the nick of a peer has no bidi characters; the call flags", () => {
 
 // --- abilities, consent, ringing rules
 const room = (extra = {}) => ({ token: "abcd1234", type: 1, name: "bob", hasCall: false, permissions: 254, ...extra });
-const can = a => [a.start, a.join, a.audio, a.video].map(Number).join("");
+const can = a => [a.start, a.join, a.audio, a.video, a.screen].map(Number).join("");
 
 test("what the user may do in a call: the room, the permissions and the server settings", () => {
-  assert.equal(can(callAbility({ room: room() })), "1111");
+  assert.equal(can(callAbility({ room: room() })), "11111");
   const note = callAbility({ room: room({ type: 6 }) });
-  assert.equal(can(note), "0000", "note to self");
+  assert.equal(can(note), "00000", "note to self");
   assert.equal(note.reason, "", "note to self: no reason");
   assert.match(callAbility({ room: room(), sendMode: "note-to-self" }).reason, /Only Note to self/);
   assert.ok(!callAbility({ room: room(), callConfig: { enabled: false } }).join, "calls off on the server");
@@ -141,9 +141,9 @@ test("what the user may do in a call: the room, the permissions and the server s
   assert.ok(!callAbility({ room: room({ lobbyState: 1, participantType: 3 }) }).join, "lobby, not a moderator");
   assert.ok(callAbility({ room: room({ lobbyState: 1, participantType: 2 }) }).join, "lobby, moderator");
   const perms = PERMISSIONS.CUSTOM | PERMISSIONS.JOIN_CALL | PERMISSIONS.PUBLISH_AUDIO;
-  assert.equal(can(callAbility({ room: room({ permissions: perms }) })), "0110", "join, audio only");
+  assert.equal(can(callAbility({ room: room({ permissions: perms }) })), "01100", "join, audio only");
   assert.notEqual(callAbility({ room: room({ permissions: 1 }) }).reason, "", "may not join: a reason");
-  assert.equal(can(callAbility({ room: room({ permissions: undefined }) })), "1111", "old Talk: all");
+  assert.equal(can(callAbility({ room: room({ permissions: undefined }) })), "11111", "old Talk: all");
 });
 
 test("the recording consent: off, required, or optional by room", () => {
@@ -760,7 +760,11 @@ const fakeWin = { RTCPeerConnection: FakePC, MediaStream: class {} };
 const track = kind => ({ kind, readyState: "live", enabled: true, stop() {} });
 const stream = () => {
   const tracks = [track("audio"), track("video")];
-  return { getTracks: () => tracks };
+  return {
+    getTracks: () => tracks,
+    getVideoTracks: () => tracks.filter(t => t.kind === "video"),
+    removeTrack: t => tracks.splice(tracks.indexOf(t), 1),
+  };
 };
 class FakeSignaling {
   constructor(mcu) {
@@ -768,6 +772,7 @@ class FakeSignaling {
     this.sessionId = ME;
     this.sent = [];
     this.requests = [];
+    this.offers = [];
     this.handlers = {};
   }
   on(ev, fn) {
@@ -781,6 +786,9 @@ class FakeSignaling {
   }
   requestOffer(to) {
     this.requests.push(to);
+  }
+  sendOffer(to, roomType) {
+    this.offers.push(`${roomType} ${to}`);
   }
 }
 const engineWith = (sig, flags, extra = {}) =>
@@ -953,6 +961,104 @@ test("media server: publish to the own session, request the offers of people wit
   engine.stop();
 });
 
+test("media server: a person who joins later gets the state of the camera on the data channel, more than once", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sig = new FakeSignaling(true);
+  const engine = engineWith(sig, 7);
+  engine.start();
+  const people = (...ids) => sig.handlers.participants([ME, ...ids].map(sessionId => ({ sessionId, inCall: 7 })));
+  people();
+  const got = [];
+  engine.peers.get("self").channel = { readyState: "open", send: s => got.push(JSON.parse(s).type), close() {} };
+  const count = () => got.filter(x => x === "videoOn").length;
+  people(BOB);
+  t.mock.timers.tick(1000);
+  assert.equal(count(), 2, "at once, and again while the connection starts");
+  people();
+  t.mock.timers.tick(30000);
+  assert.equal(count(), 2, "not after the person left");
+  engine.stop();
+});
+
+const screenShare = () => {
+  const t = { ...track("video"), stopped: false, getSettings: () => ({ width: 3840, height: 2160 }) };
+  t.stop = () => (t.stopped = true);
+  return { t, getTracks: () => [t], getVideoTracks: () => [t] };
+};
+
+test("mesh: the own screen goes to everyone in the call, also to a person who joins later, until it stops", async () => {
+  const [A, Z] = ["session-a-0000", "session-zz-9999"];
+  const sig = new FakeSignaling(false);
+  const engine = engineWith(sig, 1);
+  engine.start();
+  const people = (...ids) => sig.handlers.participants([ME, ...ids].map(sessionId => ({ sessionId, inCall: 1 })));
+  const offers = to => sig.sent.filter(m => m.type === "offer" && m.to === to);
+  people(A);
+  const screen = screenShare();
+  engine.setScreen(screen);
+  await settle();
+  const [offer] = offers(A);
+  assert.equal(offer?.roomType, "screen");
+  assert.equal(offer.broadcaster, ME, "the Talk web client needs the broadcaster");
+  const { pc } = engine.peers.get(`${A}|share`);
+  assert.deepEqual(
+    pc.transceivers.map(x => [x.t, x.o.direction]),
+    [[screen.t, "sendonly"]],
+    "only the picture of the screen",
+  );
+  people(A, Z);
+  await settle();
+  assert.equal(offers(Z).length, 1, "a new person gets the screen");
+  assert.equal(offers(A).length, 1, "the others get no second offer");
+  // A shares a screen too: each answer goes to its own connection.
+  await sig.handlers.message({ from: A, type: "offer", roomType: "screen", sid: "7", payload: { sdp: SDP } });
+  await sig.handlers.message({ from: A, type: "answer", roomType: "screen", sid: offer.sid, payload: { sdp: SDP } });
+  await settle();
+  assert.ok(engine.peers.get(`${A}|share`).answered && engine.peers.get(`${A}|screen`).answered);
+  const { sender } = pc.transceivers[0];
+  sender.track = screen.t;
+  sender.replaceTrack = () => assert.fail("the camera must not replace the screen");
+  await engine.setVideo(null);
+  engine.setScreen(null);
+  const stops = sig.sent.filter(m => m.type === "unshareScreen").map(m => m.to);
+  assert.deepEqual(stops, [A, Z], "everyone knows that it stopped");
+  assert.ok(screen.t.stopped && pc.closed);
+  assert.deepEqual([...engine.peers.keys()], [`${A}|screen`], "the screen of the other stays");
+  engine.stop();
+});
+
+test("media server: the own screen goes up once, and the server offers it to each person", async () => {
+  const sig = new FakeSignaling(true);
+  const engine = engineWith(sig, 1);
+  engine.start();
+  const people = (...ids) => sig.handlers.participants([ME, ...ids].map(sessionId => ({ sessionId, inCall: 1 })));
+  people(BOB);
+  engine.setScreen(screenShare());
+  people(BOB, "session-carol-1");
+  await settle();
+  const offers = sig.sent.filter(m => m.type === "offer");
+  assert.deepEqual(
+    offers.map(m => [m.to, m.roomType]),
+    [[ME, "screen"]],
+  );
+  assert.deepEqual(sig.offers, [`screen ${BOB}`, "screen session-carol-1"]);
+  const answer = { from: ME, type: "answer", roomType: "screen", sid: offers[0].sid, payload: { sdp: SDP } };
+  await sig.handlers.message(answer);
+  assert.ok(engine.peers.get("self|screen").answered);
+  assert.deepEqual(
+    engine.streams().map(s => s.key),
+    ["self", "self|screen", `${BOB}|video`, "session-carol-1|video"],
+  );
+  engine.stop();
+});
+
+test("the offer of a large screen allows its full size; a small one keeps the limit", () => {
+  const sdp = "a=fmtp:120 max-fs=12288;max-fr=60\r\n";
+  assert.equal(screenSdp(sdp, { width: 3840, height: 2160 }), "a=fmtp:120 max-fs=32400;max-fr=60\r\n");
+  assert.equal(screenSdp(sdp, { width: 1920, height: 1080 }), sdp);
+  assert.equal(screenSdp(sdp), sdp);
+});
+
 // --- the call window layout: grid, stage and rail
 
 test("grid: the tiles fill the area at 16:9", () => {
@@ -986,10 +1092,13 @@ test("rail: 20 % of the width, 160 to 280 px; the stage keeps one half of a narr
 });
 
 test("stage: the newest screen share; no screen share, no stage", () => {
-  const tile = (key, screen = false) => ({ key, screen });
+  const tile = (key, screen = false, local = false) => ({ key, screen, local });
   assert.equal(stageKey([tile("self"), tile("b|video")]), null);
   assert.equal(stageKey([tile("self"), tile("b|video"), tile("b|screen", true)]), "b|screen");
   assert.equal(stageKey([tile("self"), tile("b|screen", true), tile("c|video"), tile("c|screen", true)]), "c|screen");
+  const mine = tile("self|screen", true, true);
+  assert.equal(stageKey([tile("self"), tile("b|video"), mine]), "self|screen", "the own screen");
+  assert.equal(stageKey([tile("self"), tile("b|screen", true), mine]), "b|screen", "the others go first");
 });
 
 // --- the logs (this test runs last: it reads the log lines of all tests above)

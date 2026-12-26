@@ -37,6 +37,16 @@ ACCEPTED = {
         "kingfisherMedia.enable ",
         "call/call.mjs",
     ): "The Experiment of the add-on (experiments/media/).",
+    (
+        "UNSUPPORTED_API",
+        "kingfisherMedia.screenSources ",
+        "call/call.mjs",
+    ): "The Experiment of the add-on (experiments/media/).",
+    (
+        "UNSUPPORTED_API",
+        "kingfisherMedia.chooseSource ",
+        "call/call.mjs",
+    ): "The Experiment of the add-on (experiments/media/).",
 }
 
 

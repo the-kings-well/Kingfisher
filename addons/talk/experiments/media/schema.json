@@ -9,6 +9,25 @@
         "async": true,
         "description": "Allow camera, microphone, speakers and peer connections in this page, until it closes.",
         "parameters": []
+      },
+      {
+        "name": "screenSources",
+        "type": "function",
+        "async": true,
+        "description": "The screens and windows ({id, kind, name}) of the next getDisplayMedia() request of this page. Empty: there are none, or the system asks the user.",
+        "parameters": []
+      },
+      {
+        "name": "chooseSource",
+        "type": "function",
+        "async": true,
+        "description": "Answer the request of screenSources(): share this source. An empty id refuses the request.",
+        "parameters": [
+          {
+            "name": "id",
+            "type": "string"
+          }
+        ]
       }
     ]
   }

@@ -31,8 +31,8 @@ COOKIES = {}  # cookie value -> {"user", "rooms": {token: talk session}}
 SESSIONS = {}  # talk session -> {"user", "token", "inCall", "queue": [], "seen": version, "hpb": hpb session}
 VERSION = {}  # token -> participant change counter
 HPB = {}  # hpb session -> {"client", "user", "talk", "token"}
-PUBS = {}  # fake media server: publisher hpb session -> {"offer": data, "subs": set()}
-WAITING = {}  # publisher hpb session -> subscribers that asked for its offer
+PUBS = {}  # fake media server: (publisher hpb session, room type) -> {"offer": data, "subs": set()}
+WAITING = {}  # (publisher hpb session, room type) -> subscribers that asked for its offer
 CTX = {}  # state, notifs, notify_call, ws_send, people (set by setup)
 
 
@@ -376,7 +376,8 @@ def hpb_ws(h):
         if me in HPB:
             token = HPB[me]["token"]
             del HPB[me]
-            PUBS.pop(me, None)
+            for room_type in ("video", "screen"):
+                PUBS.pop((me, room_type), None)
             for k in hpb_in_room(token):
                 hpb_send(k, {"type": "event", "event": {"target": "room", "type": "leave", "leave": [me]}})
 
@@ -430,26 +431,28 @@ def hpb_message(me, message):
     data = message.get("data", {})
     mcu = MODE["mode"] == "hpb-mcu"
     kind = data.get("type")
-    if mcu and kind == "requestoffer":
-        pub = PUBS.get(to)
+    room_type = data.get("roomType", "video")
+    if mcu and kind in ("requestoffer", "sendoffer"):
+        publisher, sub = (to, me) if kind == "requestoffer" else (me, to)
+        pub = PUBS.get((publisher, room_type))
         if pub:
-            pub["subs"] = {me}
-            deliver(me, to, pub["offer"])
+            pub["subs"] = {sub}
+            deliver(sub, publisher, pub["offer"])
         else:
-            WAITING.setdefault(to, set()).add(me)
+            WAITING.setdefault((publisher, room_type), set()).add(sub)
         return
     if mcu and to == me:
         # The own publisher connection: an offer is kept for the subscriber, candidates go to it.
         if kind == "offer":
-            PUBS[me] = {"offer": data, "subs": set()}
-            for sub in WAITING.pop(me, set()):
-                PUBS[me]["subs"] = {sub}
+            pub = PUBS[me, room_type] = {"offer": data, "subs": set()}
+            for sub in WAITING.pop((me, room_type), set()):
+                pub["subs"] = {sub}
                 deliver(sub, me, data)
         elif kind in ("candidate", "endOfCandidates"):
-            for sub in PUBS.get(me, {}).get("subs", ()):
+            for sub in PUBS.get((me, room_type), {}).get("subs", ()):
                 deliver(sub, me, data)
         return
-    if mcu and kind in ("answer", "candidate", "endOfCandidates") and to in PUBS:
+    if mcu and kind in ("answer", "candidate", "endOfCandidates") and (to, room_type) in PUBS:
         # A subscriber answers the "media server": the publisher gets it from its own session.
         deliver(to, to, data)
         return
