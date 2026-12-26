@@ -33,6 +33,9 @@
     <footer id="controls">
       <button id="mic" type="button" title="Microphone (Ctrl+M)"><img alt="" src="icons/mic.svg" /></button>
       <button id="cam" type="button" title="Camera (Ctrl+E)"><img alt="" src="icons/camera.svg" /></button>
+      <button id="share" type="button" title="Share your screen" disabled>
+        <img alt="" src="icons/screen.svg" />
+      </button>
       <button id="devices" type="button" title="Devices" popovertarget="device-panel">
         <img alt="" src="icons/settings.svg" />
       </button>
@@ -41,7 +44,8 @@
         <img alt="" src="icons/hangup.svg" />
       </button>
     </footer>
-    <div id="device-panel" popover>
+    <div id="share-panel" class="panel" popover aria-label="Share your screen"></div>
+    <div id="device-panel" class="panel" popover>
       <fieldset>
         <legend>Microphone</legend>
         <div id="audio-input" class="devices" role="radiogroup"></div>

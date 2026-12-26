@@ -39,10 +39,10 @@ export function railWidth({ width, gap = TILE_GAP }) {
 }
 
 /**
- * The tile on the stage: the newest screen share. null: no screen share, the grid layout.
- * @param {{key: string, screen: boolean}[]} tiles  in the order in which they came
+ * The tile on the stage: the newest screen share of the others, else the own screen. null: no screen share, the grid.
+ * @param {{key: string, screen: boolean, local: boolean}[]} tiles  in the order in which they came
  */
 export function stageKey(tiles) {
   const screens = tiles.filter(t => t.screen);
-  return screens.length ? screens[screens.length - 1].key : null;
+  return (screens.findLast(t => !t.local) ?? screens[0])?.key ?? null;
 }

@@ -5,6 +5,7 @@ Nothing here talks to a real server or uses your own profile.
 
 import os
 import shutil
+import subprocess
 import sys
 
 import pytest
@@ -29,10 +30,26 @@ E2E = os.path.join(RUN, "e2e")
 PROFILE = os.path.join(E2E, "profile")
 # The organisation settings of the session (policies.json).
 ORG = {"server": SERVER, "emojiFolder": "Kingfisher/Emoji"}
+DISPLAY_SIZE = [1280, 800]
 
 
 @pytest.fixture(scope="session")
-def tb():
+def display():
+    """A virtual display: the screen that the calls share. Thunderbird itself is headless and does not show on it."""
+    read, write = os.pipe()
+    screen = "x".join(map(str, [*DISPLAY_SIZE, 24]))
+    args = ["Xvfb", "-displayfd", str(write), "-screen", "0", screen, "-nolisten", "tcp"]
+    xvfb = subprocess.Popen(args, pass_fds=[write], stderr=subprocess.DEVNULL)
+    os.close(write)
+    with os.fdopen(read) as f:
+        os.environ["DISPLAY"] = f":{f.readline().strip()}"
+    yield
+    xvfb.terminate()
+    xvfb.wait(timeout=10)
+
+
+@pytest.fixture(scope="session")
+def tb(display):
     try:
         ports_free()
     except SystemExit as e:

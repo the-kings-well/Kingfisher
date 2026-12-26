@@ -26,17 +26,18 @@ export const PERMISSIONS = Object.freeze({
   JOIN_CALL: 4,
   PUBLISH_AUDIO: 16,
   PUBLISH_VIDEO: 32,
+  PUBLISH_SCREEN: 64,
 });
 
 const MODERATOR_TYPES = new Set([1, 2, 6]); // owner, moderator, guest moderator
 
 /**
  * What the user can do with calls in the room.
- * @returns {{start: boolean, join: boolean, audio: boolean, video: boolean, reason: string}}
+ * @returns {{start: boolean, join: boolean, audio: boolean, video: boolean, screen: boolean, reason: string}}
  *   reason: why calls are not possible ("" when they are, or when the room never has calls).
  */
 export function callAbility({ room, callConfig = {}, sendMode = "all" }) {
-  const none = reason => ({ start: false, join: false, audio: false, video: false, reason });
+  const none = reason => ({ start: false, join: false, audio: false, video: false, screen: false, reason });
   if (!room || room.type === ROOM_TYPE.NOTE_TO_SELF || room.type === ROOM_TYPE.CHANGELOG) {
     return none("");
   }
@@ -61,7 +62,14 @@ export function callAbility({ room, callConfig = {}, sendMode = "all" }) {
   const join = has(PERMISSIONS.JOIN_CALL);
   const start = join && has(PERMISSIONS.START_CALL);
   const reason = !join ? "You may not join calls in this conversation." : "";
-  return { start, join, audio: has(PERMISSIONS.PUBLISH_AUDIO), video: has(PERMISSIONS.PUBLISH_VIDEO), reason };
+  return {
+    start,
+    join,
+    audio: has(PERMISSIONS.PUBLISH_AUDIO),
+    video: has(PERMISSIONS.PUBLISH_VIDEO),
+    screen: has(PERMISSIONS.PUBLISH_SCREEN),
+    reason,
+  };
 }
 
 /** Recording consent: needed when the server requires it, or when it is optional and the room requires it. */
