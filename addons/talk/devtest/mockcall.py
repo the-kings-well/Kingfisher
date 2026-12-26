@@ -80,7 +80,8 @@ def changed(token):
             room["callFlag"] |= f
         room["participantFlags"] = max(mine or [0])
         if room["hasCall"] and not was:
-            room["callStartTime"] = now()
+            # Each call starts in a second of its own: the add-on knows a declined call by its start time.
+            room["callStartTime"] = room["_lastStart"] = max(now(), room.get("_lastStart", 0) + 1)
         if not room["hasCall"]:
             room["callStartTime"] = 0
         room["lastActivity"] = now()
