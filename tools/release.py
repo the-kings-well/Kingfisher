@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBSITE = os.path.join(ROOT, "website")
 # The add-on of the install page, and the OpenPGP key that signs its releases (KEYS.asc).
 PAGE_ADDON = "talk"
-FINGERPRINT = "D4B4 272B C5D5 4B4F EA57  1B5F CC64 2647 EFE6 FC93"
+FINGERPRINT = "3376 59AE 89D4 E5AF 484A  6A68 1408 47D8 EA62 60CD"
 
 
 def repo():
