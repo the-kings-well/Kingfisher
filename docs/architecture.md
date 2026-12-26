@@ -85,6 +85,10 @@ this list after a click on the share button, and `chooseSource()` allows the one
 systems with their own dialog (Wayland, newer macOS versions), that dialog asks the user. The Experiment refuses all
 other requests for a screen.
 
+When Thunderbird quits, it stops the add-on before a request can go out, and no WebExtension API delays this. The others in
+the call then see a frozen picture. `untilQuit()` tells the call window that Thunderbird quits. Thunderbird waits until
+the call window left the call (`quitReady()`), for at most 3 seconds, and only while a call window is open.
+
 ### kingfisherSpace
 
 It hides Thunderbird's address toolbar (back, forward, the `moz-extension:` address)

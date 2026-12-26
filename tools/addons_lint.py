@@ -47,6 +47,16 @@ ACCEPTED = {
         "kingfisherMedia.chooseSource ",
         "call/call.mjs",
     ): "The Experiment of the add-on (experiments/media/).",
+    (
+        "UNSUPPORTED_API",
+        "kingfisherMedia.untilQuit ",
+        "call/call.mjs",
+    ): "The Experiment of the add-on (experiments/media/).",
+    (
+        "UNSUPPORTED_API",
+        "kingfisherMedia.quitReady ",
+        "call/call.mjs",
+    ): "The Experiment of the add-on (experiments/media/).",
 }
 
 
