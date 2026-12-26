@@ -6,6 +6,7 @@ import { FIN, NOTE, lastText, office, yes } from "./lib/office.mjs";
 import { clock } from "./lib/clock.mjs";
 import { ocs } from "./lib/talk.mjs";
 import { AVATAR_MAX_AGE, AVATAR_RETRY_MS, mediaCache } from "../background/mediaCache.mjs";
+import { emojiIcon } from "../core/talkImages.mjs";
 import { folderPrivacy, safeFileName } from "../core/talkFiles.mjs";
 
 const ME = "/remote.php/dav/files/me";
@@ -184,6 +185,30 @@ test("user avatars: from your server, one request for each person, never for gue
   assert.match(await session.images.userAvatar("users", "bob"), /^blob:/);
   await session.images.userAvatar("users", "bob");
   assert.equal(avatars(), 1);
+});
+
+test("the icon of a room with an emoji: drawn here from the emoji and the colour; other SVG files are refused", () => {
+  const svg = (text, fill = "#1a2B3c", more = "") =>
+    `<?xml version="1.0"?><svg width="512" xmlns="http://www.w3.org/2000/svg"><rect width="100%" fill="${fill}"></rect>` +
+    `<text x="50%" style="font-size:240px;font-family:'Segoe UI'">${text}</text>${more}</svg>`;
+  const icon = s => emojiIcon({ bytes: new TextEncoder().encode(s) });
+  const shown = s => new TextDecoder().decode(icon(s).bytes);
+  for (const emoji of ["🚀", "❤️", "👩‍💻", "🇩🇪", "👍🏽"]) {
+    assert.ok(shown(svg(emoji)).includes(`>${emoji}</text>`), emoji);
+  }
+  assert.match(shown(svg("🚀")), /fill="#1a2B3c"/);
+  const evil = shown(svg("🚀", "#112233", '<script>x</script><image href="https://evil.example/x.png"/>'));
+  assert.ok(!/script|image|evil/.test(evil), "nothing else of the file");
+  for (const bad of [
+    svg("AB"),
+    svg("🚀🚀"),
+    svg("🚀&lt;"),
+    svg("🚀", "url(#x)"),
+    "<svg/>",
+    svg("🚀") + " ".repeat(5000),
+  ]) {
+    assert.equal(icon(bad), null, bad.slice(0, 200));
+  }
 });
 
 test("the avatar cache: from the disk after a restart, until its age; no picture is kept too; no SVG", async () => {

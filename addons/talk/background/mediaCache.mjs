@@ -10,6 +10,9 @@ const MAX_BYTES = 64 * 1024 * 1024;
 export const AVATAR_MAX_AGE = 30 * 86400 * 1000;
 export const AVATAR_RETRY_MS = 60 * 1000; // after a network error
 
+/** An image that the pages can show. drawn: the add-on made it (core/talkImages.mjs, emojiIcon). */
+const usable = ({ type, drawn }) => IMAGE_TYPES.has(type) || drawn === true;
+
 export function mediaCache({ maxBytes = MAX_BYTES, disk = null } = {}) {
   const entries = new Map(); // key -> {url, blob}; the most recently used last
   const pending = new Map(); // key -> Promise<url>
@@ -17,10 +20,11 @@ export function mediaCache({ maxBytes = MAX_BYTES, disk = null } = {}) {
   let used = 0;
 
   /** image: {type} with bytes or a blob (a local file). */
-  const store = (key, { bytes, blob, type }) => {
-    if (!IMAGE_TYPES.has(type)) {
+  const store = (key, image) => {
+    if (!usable(image)) {
       throw new Error("not an image");
     }
+    const { bytes, blob, type } = image;
     return storeBlob(key, new Blob([blob ?? bytes], { type }));
   };
 
@@ -97,7 +101,7 @@ export function mediaCache({ maxBytes = MAX_BYTES, disk = null } = {}) {
           return storeBlob(key, saved.blob);
         }
         const image = await load();
-        if (!IMAGE_TYPES.has(image.type)) {
+        if (!usable(image)) {
           entry.none = true;
           disk?.put(key, entry.at, null);
           throw new Error("not an image");
