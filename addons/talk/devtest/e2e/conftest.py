@@ -3,6 +3,7 @@ Thunderbird policies, and a headless Thunderbird with the add-on. The tests star
 Nothing here talks to a real server or uses your own profile.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -96,12 +97,14 @@ def fresh_log(request):
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
-    """A screenshot of each failed test, in devtest/run/e2e/."""
+    """Of each failed test, in devtest/run/e2e/: a screenshot and the requests to the fake server."""
     outcome = yield
     report = outcome.get_result()
     space = item.funcargs.get("tb") if hasattr(item, "funcargs") else None
     if report.when == "call" and report.failed and space:
         try:
             space.m.screenshot(os.path.join(E2E, item.name + ".png"))
-        except Exception:  # noqa: BLE001 - a failed screenshot must not hide the test failure
+            with open(os.path.join(E2E, item.name + ".json"), "w", encoding="utf-8") as f:
+                json.dump(space.session.requests(), f, indent=1)
+        except Exception:  # noqa: BLE001 - a failed report must not hide the test failure
             pass

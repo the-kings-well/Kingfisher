@@ -44,8 +44,9 @@ const SWEEP_MS = 60 * 1000;
 const SWEEP_PUSH_MS = 5 * 60 * 1000;
 // A tick with a network error (no connection, timeout, HTTP 429 or 5xx) does not stop the connection: at each
 // disconnect, Thunderbird writes "Your account is disconnected." into every open one-to-one conversation. The tick
-// tries again after RETRY_MS. The connection stops only after OUTAGE_MS of network errors in sequence.
-const RETRY_MS = [10000, 30000, 60000];
+// tries again after RETRY_MS (the first time soon: a call rings only for a short time). The connection stops only
+// after OUTAGE_MS of network errors in sequence.
+const RETRY_MS = [2000, 10000, 30000, 60000];
 const OUTAGE_MS = 3 * 60 * 1000;
 // System messages after which the participant list is loaded again.
 const PARTICIPANT_EVENTS = new Set([
