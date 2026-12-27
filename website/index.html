@@ -3,11 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'"
+    />
     <title>Kingfisher Talk: Nextcloud Talk in Thunderbird</title>
     <meta name="description" content="Nextcloud Talk chats and calls in their own space in Thunderbird." />
+    <meta property="og:title" content="Kingfisher Talk: Nextcloud Talk in Thunderbird" />
+    <meta property="og:description" content="Nextcloud Talk chats and calls in their own space in Thunderbird." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="${site}" />
+    <meta property="og:image" content="${site}chat.png" />
     <link rel="icon" href="logo.svg" />
     <link rel="stylesheet" href="style.css" />
+    <script src="copy.js" defer></script>
   </head>
   <body>
     <header>
@@ -18,10 +27,10 @@
         screen sharing.
       </p>
       <!-- release -->
-      <p><a class="download" href="${download}">Download version ${version}</a></p>
+      <p><a class="download" href="${file}" download>Download version ${version}</a></p>
       <p class="small">
-        For Thunderbird ${thunderbird} or later, and a Nextcloud server with the Talk app. In Firefox, right-click the
-        button and select <b>Save Link As</b>.
+        For Thunderbird ${thunderbird} or later, and a Nextcloud server with the Talk app.<br />
+        <a href="${repository}/releases/tag/${tag}">Release notes</a> · <a href="#check">Check the download</a>
       </p>
       <!-- /release -->
       <!-- no release -->
@@ -40,12 +49,28 @@
       </figure>
 
       <section>
+        <h2>What it does</h2>
+        <ul class="cards">
+          <li><b>Chats</b> Threads, replies, reactions, mentions and formatted text.</li>
+          <li><b>Calls</b> Audio and video in their own window, with screen sharing.</li>
+          <li><b>Files</b> Attachments go to a private folder in your Nextcloud.</li>
+          <li><b>Your status</b> See the status of other people, and change yours.</li>
+          <li><b>Emoji and GIFs</b> Custom emoji, stickers and GIFs. They are off until you enable them.</li>
+          <li><b>For organisations</b> Set the server and other values for all users with policies.</li>
+        </ul>
+      </section>
+
+      <section>
         <h2>Install</h2>
         <ol>
-          <li>Download the file. Its name ends with <code>.xpi</code>.</li>
+          <li>Download the file with the button above. Its name ends with <code>.xpi</code>.</li>
           <li>In Thunderbird, open the menu and select <b>Add-ons and Themes</b>.</li>
           <li>Click the gear icon, select <b>Install Add-on From File</b>, and select the file.</li>
         </ol>
+        <p>
+          If nothing happens after step 3, wait a few minutes. Thunderbird first asks its own add-on server about each
+          add-on, and that server is sometimes slow.
+        </p>
         <p>Thunderbird installs new versions automatically.</p>
       </section>
 
@@ -101,23 +126,33 @@
       </section>
 
       <!-- release -->
-      <section>
+      <section id="check">
         <h2>Check the download (optional)</h2>
         <p>
-          Each version has an OpenPGP signature. Download the
-          <a href="${signature}">signature</a> and the <a href="${repository}/blob/main/KEYS.asc">public key</a>, then
-          run:
+          Each version has an OpenPGP signature. It shows that the file comes from the developer and that nobody changed
+          it.
         </p>
-        <pre><code>gpg --import KEYS.asc
+        <p class="files">
+          <a href="${file}.asc" download>Signature</a>
+          <a href="KEYS.asc" download>Public key</a>
+        </p>
+        <p>On Linux and macOS, these commands download the three files and check the signature. They need GnuPG.</p>
+        <pre><code>curl -O ${site}${file}
+curl -O ${site}${file}.asc
+curl -O ${site}KEYS.asc
+gpg --import KEYS.asc
 gpg --verify ${file}.asc ${file}</code></pre>
         <p>The result must be “Good signature”, with this fingerprint:</p>
         <pre><code>${fingerprint}</code></pre>
         <p>
           <code>gpg</code> also says that the key is not certified. This means only that you did not mark the key as
-          trusted.
+          trusted. The same key is in the <a href="${repository}/blob/main/KEYS.asc">source code</a>.
         </p>
-        <p>The SHA-256 of the file:</p>
+        <h3>Without GnuPG</h3>
+        <p>Compare the SHA-256 of your file with this value. Upper case and lower case are the same.</p>
         <pre><code>${sha256}</code></pre>
+        <p>In PowerShell on Windows, this command shows the SHA-256 of your file:</p>
+        <pre><code>Get-FileHash ${file}</code></pre>
         <p>
           You can also
           <a href="${repository}/blob/main/docs/release.md#reproducible-builds"

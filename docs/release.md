@@ -65,14 +65,17 @@ with `KEYS.asc`.
 ## Install page and update feeds
 
 The workflow "Website and update feeds" (`.github/workflows/website.yml`) runs after each release. It makes the install
-page (`website/`) and the update feeds from all immutable releases. It fails when a release has no signature. You can
-also start it by hand.
+page (`website/`) and the update feeds from all immutable releases. It fails when a release has no signature. After a
+change of `website/`, start it by hand.
 
-To see the install page on your computer, with a sample release:
+The page has a copy of the newest XPI and its signature, because Firefox does not save an XPI from GitHub: it tries to
+install it. The update feeds link to the files on GitHub.
+
+To make the site on your computer, with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-echo '{"tag_name":"talk-v2.0.0","immutable":true,"assets":[{"name":"kingfisher-talk-2.0.0.xpi","digest":"sha256:'$(printf 'a%.0s' $(seq 64))'"},{"name":"kingfisher-talk-2.0.0.xpi.asc"}]}' |
-  GITHUB_REPOSITORY=the-kings-well/Kingfisher python3 -I tools/release.py site /tmp/kingfisher-site
+export GITHUB_REPOSITORY=the-kings-well/Kingfisher
+gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[]' | python3 -I tools/release.py site /tmp/kingfisher-site
 ```
 
 `addons/talk/devtest/demo.py` makes the pictures of the page. Copy them into `website/`.
