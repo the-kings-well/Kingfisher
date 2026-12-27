@@ -1,5 +1,6 @@
 """Unit tests for tools/release.py (no network)."""
 
+import hashlib
 import io
 import json
 import os
@@ -32,7 +33,9 @@ def test_feed_url_points_to_github_pages_and_download_url_to_the_release(monkeyp
     )
 
 
-DIGEST = "sha256:" + "a" * 64
+XPI = b"the add-on"
+SHA256 = hashlib.sha256(XPI).hexdigest()
+DIGEST = f"sha256:{SHA256}"
 
 
 def rel(tag, immutable=True, assets=None, **extra):
@@ -81,7 +84,14 @@ def test_feed_stops_when_a_release_has_no_signature(monkeypatch):
         release.feed_for("talk", "talk@kingfisher", [unsigned])
 
 
-def make_site(tmp_path, monkeypatch, releases):
+def make_site(tmp_path, monkeypatch, releases, xpi=XPI):
+    def download(tag, names, folder):
+        for name in names:
+            assert f"-{tag.removeprefix('talk-v')}.xpi" in name
+            with open(os.path.join(folder, name), "wb") as f:
+                f.write(xpi)
+
+    monkeypatch.setattr(release, "download", download)
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/Kingfisher")
     monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(json.dumps(r) for r in releases)))
     release.site(str(tmp_path))
@@ -93,11 +103,19 @@ def test_site_offers_the_newest_version_of_the_feed(tmp_path, monkeypatch):
     feed, page = make_site(tmp_path, monkeypatch, [rel("talk-v2.0.10"), rel("talk-v2.0.9")])
     link = "https://github.com/owner/Kingfisher/releases/download/talk-v2.0.10/kingfisher-talk-2.0.10.xpi"
     assert feed[-1]["update_link"] == link
-    assert f'href="{link}"' in page and f'href="{link}.asc"' in page
-    assert "a" * 64 in page and release.FINGERPRINT in page
+    assert SHA256 in page and release.FINGERPRINT in page
     assert "2.0.9" not in page and "not available" not in page and "<!--" not in page and "${" not in page
     for name in re.findall(r'(?:src|href)="([\w.-]+)"', page):
         assert (tmp_path / name).is_file(), name
+    # Only a file of the same site, with "download": Firefox saves it.
+    files = ["kingfisher-talk-2.0.10.xpi", "kingfisher-talk-2.0.10.xpi.asc", "KEYS.asc"]
+    assert re.findall(r'href="([^"]+)" download>', page) == files
+    assert all(f"curl -O https://owner.github.io/Kingfisher/{name}\n" in page for name in files)
+
+
+def test_site_stops_when_the_file_is_not_the_one_of_the_release(tmp_path, monkeypatch):
+    with pytest.raises(SystemExit, match="not the file of the release"):
+        make_site(tmp_path, monkeypatch, [rel("talk-v2.0.0")], xpi=b"other")
 
 
 def test_site_without_a_release_has_no_download(tmp_path, monkeypatch):

@@ -3,11 +3,11 @@
 
   release.py build ADDON VERSION   check the version; make ADDON with the update URL
   release.py notes ADDON TAG       release notes: the Conventional Commit subjects since the last tag of ADDON
-  release.py site SITE             the website: the install page (website/) and the update feeds of all add-ons,
-                                   SITE/<addon>/updates.json. Reads the releases from stdin, one JSON object per line
+  release.py site SITE             the website: the install page (website/) with the files of the newest version, and
+                                   the update feeds of all add-ons, SITE/<addon>/updates.json. Reads the releases from stdin, one JSON object per line
                                    (gh api --paginate repos/OWNER/REPO/releases --jq '.[]')
 
-Environment: GITHUB_REPOSITORY (owner/repo, set by GitHub Actions).
+Environment: GITHUB_REPOSITORY (owner/repo, set by GitHub Actions). "site" needs the GitHub CLI (gh).
 
 The XPI of each version is in the release "<addon>-v<version>". The update feeds are on GitHub Pages. Each run makes
 them again from all releases. A feed contains only immutable releases: their files cannot change after they are
@@ -170,13 +170,12 @@ def install_page(updates):
     with open(os.path.join(WEBSITE, "index.html"), encoding="utf-8") as f:
         page = f.read()
     page = part(part(page, "release", bool(updates)), "no release", not updates)
-    values = {"repository": f"https://github.com/{repo()}"}
+    values = {"repository": f"https://github.com/{repo()}", "site": site_url()}
     if updates:
         new = updates[-1]
         values |= {
             "version": new["version"],
-            "download": new["update_link"],
-            "signature": new["update_link"] + ".asc",
+            "tag": f"{PAGE_ADDON}-v{new['version']}",
             "file": xpi_name(PAGE_ADDON, new["version"]),
             "sha256": new["update_hash"].removeprefix("sha256:"),
             "fingerprint": FINGERPRINT,
@@ -187,11 +186,26 @@ def install_page(updates):
     return string.Template(page).substitute({k: html.escape(v) for k, v in values.items()})
 
 
+def download(tag, names, folder):
+    patterns = [arg for name in names for arg in ("--pattern", name)]
+    subprocess.run(["gh", "release", "download", tag, "--repo", repo(), "--dir", folder, *patterns], check=True)
+
+
+def copy_release(update, site):
+    """The XPI and its signature on the website. Firefox installs an XPI from GitHub as its own add-on and does not save
+    it. The attribute "download" of a link prevents this, but only for a file of the same site."""
+    name = xpi_name(PAGE_ADDON, update["version"])
+    download(f"{PAGE_ADDON}-v{update['version']}", [name, f"{name}.asc"], site)
+    if f"sha256:{sha256(os.path.join(site, name))}" != update["update_hash"]:
+        sys.exit(f"{name}: not the file of the release")
+
+
 def site(site):
     releases = [json.loads(line) for line in sys.stdin if line.strip()]
     os.makedirs(site, exist_ok=True)
-    for name in ("style.css", "chat.png", "incoming-call.png"):
+    for name in ("style.css", "copy.js", "chat.png", "incoming-call.png"):
         shutil.copy(os.path.join(WEBSITE, name), site)
+    shutil.copy(os.path.join(ROOT, "KEYS.asc"), site)
     shutil.copy(os.path.join(ROOT, "media", "logo", "kingfisher-logo.svg"), os.path.join(site, "logo.svg"))
     for addon in all_addons():
         addon_id = manifest(addon)["browser_specific_settings"]["gecko"]["id"]
@@ -201,6 +215,8 @@ def site(site):
             json.dump(feed, f, indent=2)
         print(f"{addon}: {len(feed['addons'][addon_id]['updates'])} versions")
         if addon == PAGE_ADDON:
+            if feed["addons"][addon_id]["updates"]:
+                copy_release(feed["addons"][addon_id]["updates"][-1], site)
             with open(os.path.join(site, "index.html"), "w", encoding="utf-8") as f:
                 f.write(install_page(feed["addons"][addon_id]["updates"]))
 

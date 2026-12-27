@@ -116,6 +116,11 @@ export default [
     },
   },
   {
+    // The install page.
+    files: ["website/**/*.js"],
+    languageOptions: { ecmaVersion: "latest", sourceType: "script", globals: globals.browser },
+  },
+  {
     // Thunderbird profile prefs for the devtest profile.
     files: ["addons/*/devtest/user.js"],
     languageOptions: { sourceType: "script", globals: { user_pref: "readonly" } },
